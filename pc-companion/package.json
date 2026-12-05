@@ -1,0 +1,13 @@
+{
+  "name": "linkora-pc-companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Retired PC companion retained only for Linkora protocol regression tests.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

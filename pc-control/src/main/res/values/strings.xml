@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extension_name">Linkora Server Management</string>
+    <string name="listener_channel_name">Server Management</string>
+    <string name="listener_channel_description">Shown while this phone serves the Linkora dashboard on your local network.</string>
+    <string name="listener_title">Linkora Panel is available</string>
+    <string name="listener_text">The phone dashboard stays available on your LAN while the screen is off.</string>
+</resources>

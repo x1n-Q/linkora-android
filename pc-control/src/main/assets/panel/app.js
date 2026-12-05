@@ -1,0 +1,1203 @@
+"use strict";
+
+const endpoints = ["overview", "projects", "runtimes", "processes", "storage", "network", "logs", "events", "database", "device", "settings"];
+const state = { data: {}, view: "overview", projectKind: null, loading: false, refreshQueued: false, revision: 0, uploadDraft: false, publishingLoading: false, databaseLoading: false, databaseImporting: false, databaseTables: null, databaseTable: null };
+const view = document.querySelector("#view");
+const notice = document.querySelector("#notice");
+const projectDialog = document.querySelector("#project-dialog");
+const uploadInput = document.querySelector("#upload-files");
+const uploadKind = document.querySelector("#upload-kind");
+const uploadState = document.querySelector("#upload-state");
+const uploadProgress = document.querySelector("#upload-progress");
+const uploadProjectButton = document.querySelector("#upload-project");
+const uploadDialog = document.querySelector("#upload-dialog");
+const uploadDialogSummary = document.querySelector("#upload-dialog-summary");
+const uploadDialogStatus = document.querySelector("#upload-dialog-status");
+const uploadDialogStart = document.querySelector("#upload-dialog-start");
+const renameDialog = document.querySelector("#rename-dialog");
+const renameInput = document.querySelector("#rename-project-name");
+const renameStatus = document.querySelector("#rename-status");
+const renameSave = document.querySelector("#rename-save");
+const themeToggle = document.querySelector("#theme-toggle");
+const themeLabel = document.querySelector("#theme-label");
+const themeColor = document.querySelector("#theme-color");
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+let authPollTimer = null;
+
+function applyTheme(theme, persist = false) {
+  const resolved = theme === "dark" ? "dark" : "light";
+  const next = resolved === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = resolved;
+  themeLabel.textContent = `${next[0].toUpperCase()}${next.slice(1)} mode`;
+  themeToggle.setAttribute("aria-label", `Switch to ${next} mode`);
+  themeToggle.title = `Switch to ${next} mode`;
+  themeColor.content = resolved === "dark" ? "#171916" : "#f4f2ec";
+  if (persist) {
+    try { localStorage.setItem("linkora-panel-theme", resolved); } catch (_) { /* Storage is optional. */ }
+  }
+}
+
+applyTheme(document.documentElement.dataset.theme);
+
+const esc = (value) => String(value ?? "--").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const bytes = (value) => {
+  if (value == null || Number.isNaN(Number(value))) return "--";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = Number(value), i = 0;
+  while (size >= 1024 && i < units.length - 1) { size /= 1024; i += 1; }
+  return `${size >= 10 || i === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[i]}`;
+};
+const duration = (seconds) => {
+  if (seconds == null) return "--";
+  const s = Math.max(0, Number(seconds));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+};
+const percent = (used, total) => total > 0 ? Math.max(0, Math.min(100, Math.round(used / total * 100))) : 0;
+const badge = (label, good = true) => `<span class="badge ${good ? "" : "off"}">${esc(label)}</span>`;
+const empty = (message) => `<div class="empty">${esc(message)}</div>`;
+const phpMariaDbSnippet = `$dsn = sprintf(
+    'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+    getenv('DB_HOST'),
+    getenv('DB_PORT'),
+    getenv('DB_DATABASE')
+);
+
+$database = new PDO(
+    $dsn,
+    getenv('DB_USERNAME'),
+    getenv('DB_PASSWORD'),
+    [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]
+);`;
+
+async function request(path, options = {}) {
+  const { timeoutMs = 5000, ...fetchOptions } = options;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(path, { cache: "no-store", ...fetchOptions, signal: controller.signal });
+    const data = await response.json().catch(() => ({ message: `HTTP ${response.status}` }));
+    if (!response.ok) throw new Error(data.message || data.error || `HTTP ${response.status}`);
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function refresh(showLoading = false) {
+  if (state.loading) {
+    state.refreshQueued = true;
+    return;
+  }
+  state.loading = true;
+  const refreshRevision = state.revision;
+  if (showLoading && !Object.keys(state.data).length) view.innerHTML = '<div class="loading">Reading the phone...</div>';
+  try {
+    const fresh = {};
+    const failures = [];
+    try {
+      const snapshot = await request("/api/snapshot", { timeoutMs: 8000 });
+      for (const name of endpoints) {
+        if (snapshot[name] && typeof snapshot[name] === "object") {
+          fresh[name] = snapshot[name];
+        } else {
+          failures.push({ name, error: new Error(`${name} is missing from the phone snapshot.`) });
+        }
+      }
+    } catch (_) {
+      // Compatibility fallback for an older main app paired with a newer panel.
+      // Serial reads keep the small Android listener within its connection cap.
+      for (const name of endpoints) {
+        try {
+          fresh[name] = await request(`/api/${name}${name === "logs" ? "?limit=80" : ""}`);
+        } catch (error) {
+          failures.push({ name, error });
+        }
+      }
+    }
+    if (Object.keys(fresh).length) {
+      const stale = refreshRevision !== state.revision;
+      if (!stale) state.data = { ...state.data, ...fresh };
+      setConnection(true);
+      if (failures.length) {
+        showNotice(`Phone online. ${failures.length} section${failures.length === 1 ? "" : "s"} will retry automatically.`, true);
+      } else {
+        hideNotice();
+      }
+      // File inputs cannot be restored by JavaScript. Keep the Projects DOM in
+      // place while a folder is being chosen or is waiting to be uploaded.
+      if (!stale && !state.databaseImporting && (state.view !== "projects" || !state.uploadDraft)) render();
+    } else {
+      const reason = failures[0]?.error?.message || "The phone did not answer.";
+      setConnection(false);
+      showNotice(reason, true);
+      if (!Object.keys(state.data).length) view.innerHTML = empty("The Linkora app is unavailable. Check the phone and refresh.");
+    }
+  } finally {
+    state.loading = false;
+    if (state.view === "database" && state.data.database?.running && !state.databaseTables && !state.databaseLoading) {
+      queueMicrotask(() => loadDatabaseTables());
+    }
+    if (state.refreshQueued) {
+      state.refreshQueued = false;
+      queueMicrotask(() => refresh(false));
+    }
+  }
+}
+
+function setConnection(online) {
+  document.querySelector("#connection-dot").className = `status-dot ${online ? "online" : "error"}`;
+  document.querySelector("#connection-label").textContent = online ? "Phone online" : "Phone unavailable";
+  const ov = state.data.overview || {};
+  const androidVersion = String(ov.androidVersion || "").replace(/^Android\s+/i, "");
+  document.querySelector("#host-name").textContent = ov.deviceModel || "Android phone";
+  document.querySelector("#host-version").textContent = ov.appVersion ? `Android ${androidVersion} | Linkora ${ov.appVersion}` : "Linkora";
+}
+function showNotice(message, error = false) { notice.hidden = false; notice.className = `notice ${error ? "error" : ""}`; notice.textContent = message; }
+function hideNotice() { notice.hidden = true; }
+
+function showUploadComplete(kind, fileCount, result) {
+  const labels = { static: "static website", node: "Node.js project", php: "PHP project" };
+  const label = labels[kind] || "project";
+  const command = result.launchCommand || (kind === "static" ? "Linkora static server" : "the detected runtime command");
+  const entry = result.entryPoint ? ` Entry point: ${result.entryPoint}.` : "";
+  uploadDialog.dataset.projectKind = kind;
+  uploadDialogSummary.textContent = `${fileCount} file${fileCount === 1 ? "" : "s"} from your ${label} are now stored on this Android phone.`;
+  uploadDialogStatus.className = "modal-status";
+  uploadDialogStatus.textContent = `Ready to run with ${command}.${entry}`;
+  uploadDialogStart.hidden = false;
+  uploadDialogStart.disabled = false;
+  uploadDialogStart.textContent = "Start project now";
+  if (typeof uploadDialog.showModal === "function") uploadDialog.showModal();
+  else uploadDialog.setAttribute("open", "");
+}
+
+async function startUploadedProject() {
+  const kind = uploadDialog.dataset.projectKind;
+  if (!kind) return;
+  uploadDialogStart.disabled = true;
+  uploadDialogStart.textContent = "Starting...";
+  uploadDialogStatus.className = "modal-status";
+  uploadDialogStatus.textContent = "The Android phone is starting the project runtime.";
+  try {
+    const result = await request("/api/server/start", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const project = await waitForServerState(kind, true);
+    if (!project) {
+      const detail = await latestRuntimeFailure(kind);
+      throw new Error(detail || "The start request was accepted, but the phone did not report a running server within 8 seconds.");
+    }
+    uploadDialogStatus.textContent = `${project.name} is running on the Android phone at ${project.localUrl}.`;
+    uploadDialogStart.hidden = true;
+    showNotice(`${project.name} is running on the Android phone.`);
+    render();
+  } catch (error) {
+    uploadDialogStatus.className = "modal-status error";
+    uploadDialogStatus.textContent = error.message || "The phone could not start this project.";
+    uploadDialogStart.disabled = false;
+    uploadDialogStart.textContent = "Try starting again";
+  }
+}
+
+function closeUploadDialog() {
+  if (typeof uploadDialog.close === "function") uploadDialog.close();
+  else uploadDialog.removeAttribute("open");
+}
+
+function openUploadedProject() {
+  const kind = uploadDialog.dataset.projectKind;
+  closeUploadDialog();
+  state.uploadDraft = false;
+  if (kind) location.hash = `project/${encodeURIComponent(kind)}`;
+}
+
+const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+async function waitForServerState(kind, shouldRun, attempts = 12) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await sleep(650);
+    const projects = await request("/api/projects");
+    state.data.projects = projects;
+    const project = (projects.projects || []).find(item => item.kind === kind);
+    if (project && project.running === shouldRun) return project;
+  }
+  return null;
+}
+
+async function waitForDatabaseState(shouldRun, attempts = 24) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await sleep(650);
+    const database = await request("/api/database");
+    state.data.database = database;
+    if (database.running === shouldRun) return database;
+    if (/error|failed/i.test(database.phase || "")) {
+      throw new Error(database.message || "MariaDB could not change state.");
+    }
+  }
+  return null;
+}
+
+async function loadDatabaseTables(force = false) {
+  if (state.databaseLoading || (!force && state.databaseTables)) return;
+  if (!state.data.database?.running) {
+    state.databaseTables = null;
+    state.databaseTable = null;
+    if (state.view === "database") render();
+    return;
+  }
+  state.databaseLoading = true;
+  if (state.view === "database") render();
+  try {
+    state.databaseTables = await request("/api/database/tables", { timeoutMs: 7000 });
+    const selected = state.databaseTable?.table;
+    if (selected && !(state.databaseTables.tables || []).some(table => table.name === selected)) {
+      state.databaseTable = null;
+    }
+  } catch (error) {
+    state.databaseTables = null;
+    showNotice(error.message || "The phone could not read the database tables.", true);
+  } finally {
+    state.databaseLoading = false;
+    if (state.view === "database") render();
+  }
+}
+
+async function openDatabaseTable(tableName, button) {
+  button.disabled = true;
+  state.databaseLoading = true;
+  render();
+  try {
+    state.databaseTable = await request("/api/database/table", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ table: tableName }),
+      timeoutMs: 7000,
+    });
+  } catch (error) {
+    showNotice(error.message || "The phone could not read this table.", true);
+  } finally {
+    state.databaseLoading = false;
+    render();
+  }
+}
+
+async function importDatabase(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const area = input.closest("[data-database-import-area]");
+  const status = area?.querySelector("[data-database-import-status]");
+  const replace = !!area?.querySelector("[data-database-import-replace]")?.checked;
+  const maximumBytes = 64 * 1024 * 1024;
+  if (!file.name.toLowerCase().endsWith(".sql")) {
+    showNotice("Choose a MariaDB or MySQL .sql dump.", true);
+    input.value = "";
+    return;
+  }
+  if (!file.size || file.size > maximumBytes) {
+    showNotice("The SQL dump must be smaller than 64 MB.", true);
+    input.value = "";
+    return;
+  }
+  state.databaseImporting = true;
+  input.disabled = true;
+  if (status) status.textContent = `Preparing ${file.name}...`;
+  try {
+    const upload = await request("/api/database/import", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "begin", fileName: file.name, totalBytes: file.size, replace }),
+      timeoutMs: 12000,
+    });
+    const chunkBytes = 64 * 1024;
+    for (let offset = 0; offset < file.size; offset += chunkBytes) {
+      const chunk = file.slice(offset, Math.min(file.size, offset + chunkBytes));
+      const result = await request("/api/database/import", {
+        method: "POST",
+        headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "chunk",
+          uploadId: upload.uploadId,
+          offset,
+          encoding: "base64",
+          content: await fileBase64(chunk),
+        }),
+        timeoutMs: 15000,
+      });
+      const progress = Math.min(100, Math.round(result.receivedBytes / result.totalBytes * 100));
+      if (status) status.textContent = `Uploading ${file.name}: ${progress}%`;
+    }
+    if (status) status.textContent = "Importing tables on the Android phone...";
+    const result = await request("/api/database/import", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "finish", uploadId: upload.uploadId }),
+      timeoutMs: 120000,
+    });
+    state.databaseTables = null;
+    state.databaseTable = null;
+    showNotice(result.message || `Imported ${file.name}.`);
+    if (state.view === "database") await loadDatabaseTables(true);
+    else await refresh(false);
+  } catch (error) {
+    showNotice(error.message || "The phone could not import this SQL dump.", true);
+    if (status) status.textContent = error.message || "Import failed.";
+  } finally {
+    state.databaseImporting = false;
+    input.disabled = false;
+    input.value = "";
+  }
+}
+
+async function latestRuntimeFailure(kind) {
+  const logs = await request("/api/logs?limit=80").catch(() => null);
+  if (!logs) return null;
+  state.data.logs = logs;
+  const lines = (logs.lines || []).filter(line => line.source === kind);
+  const failure = [...lines].reverse().find(line => /fail|error|invalid|missing|refused|unavailable/i.test(line.text || ""));
+  return failure?.text || null;
+}
+
+function metric(label, value, detail, amount) {
+  return `<article class="metric"><div class="metric-label">${esc(label)}</div><div class="metric-value">${esc(value)}</div><div class="metric-detail">${esc(detail)}</div><div class="bar"><span style="width:${amount}%"></span></div></article>`;
+}
+
+function renderOverview() {
+  const ov = state.data.overview || {}, storage = state.data.storage || {}, db = state.data.database || {};
+  const ramUsed = Math.max(0, (ov.ramTotalBytes || 0) - (ov.ramAvailableBytes || 0));
+  const diskUsed = Math.max(0, (storage.volumeTotalBytes || 0) - (storage.volumeAvailableBytes || 0));
+  const project = (state.data.projects?.projects || []).find(item => item.kind === state.data.projects?.active);
+  const projectAction = !project
+    ? `<button class="button" type="button" data-open-project-dialog>Add your first project</button>`
+    : project.running
+      ? `<a class="button button-link" href="#project/${encodeURIComponent(project.kind)}">Manage running project</a><button class="button danger" type="button" data-action="server/stop">Stop</button>`
+      : project.runtimeReady
+        ? `<button class="button" type="button" data-run-project="${esc(project.kind)}">Run project</button><a class="button secondary button-link" href="#project/${encodeURIComponent(project.kind)}">Project settings</a>`
+        : `<a class="button button-link" href="#runtimes">Set up ${esc(project.kind)} runtime</a><a class="button secondary button-link" href="#project/${encodeURIComponent(project.kind)}">Project settings</a>`;
+  return `
+    <section class="workspace-command">
+      <div class="workspace-state"><span class="status-dot ${project?.running ? "online" : ""}"></span><div><p class="eyebrow">${project ? "Active project" : "Ready for a project"}</p><h2>${esc(project?.name || "Run a website from this Android phone")}</h2><p>${project ? (project.running ? `${project.kind} is running on the phone.` : `${project.kind} is ready but not running.`) : "Upload a Static, Node.js, or PHP project from this PC."}</p></div></div>
+      <div class="workspace-actions">${projectAction}<button class="button secondary" type="button" data-open-project-dialog>Add project</button></div>
+    </section>
+    <div class="section-head resource-heading"><div><h2>Phone resources</h2><p>Live capacity reported by ${esc(ov.deviceModel || "the Android host")}.</p></div>${badge(ov.activeServerRunning ? "Server running" : "Server stopped", !!ov.activeServerRunning)}</div>
+    <div class="grid metrics">
+      ${metric("Memory", bytes(ramUsed), `${bytes(ov.ramAvailableBytes)} available`, percent(ramUsed, ov.ramTotalBytes))}
+      ${metric("Storage", bytes(diskUsed), `${bytes(storage.volumeAvailableBytes)} available`, percent(diskUsed, storage.volumeTotalBytes))}
+      ${metric("Battery", ov.batteryPercent == null ? "--" : `${ov.batteryPercent}%`, ov.batteryCharging ? "Charging" : "On battery", ov.batteryPercent || 0)}
+      ${metric("App uptime", duration(ov.appUptimeSeconds), `Thermal: ${ov.thermalStatus || "unavailable"}`, Math.min(100, (ov.appUptimeSeconds || 0) / 864))}
+    </div>
+    <div class="grid overview-layout">
+      <section class="panel"><div class="panel-title-row"><h3>Project details</h3>${project ? `<a class="text-link" href="#projects">All projects</a>` : ""}</div><dl class="facts">
+        <dt>Name</dt><dd>${esc(ov.activeProjectName)}</dd><dt>Type</dt><dd>${esc(ov.activeProjectKind)}</dd>
+        <dt>Location</dt><dd>${esc(project?.location || "--")}</dd><dt>Local URL</dt><dd>${esc(project?.localUrl || ov.localNetworkUrl || "Not running")}</dd>
+        <dt>Entry point</dt><dd>${esc(project?.entryPoint || "--")}</dd><dt>Files</dt><dd>${esc(project?.fileCount ?? "--")}</dd>
+      </dl></section>
+      <section class="panel"><div class="panel-title-row"><h3>Database</h3><a class="text-link" href="#database">Open database</a></div><p class="status-copy">${esc(db.message || "MariaDB is optional and currently unavailable.")}</p><div class="action-row project-actions">
+        <button class="button" data-action="database/start" ${db.running || db.installState !== "installed" ? "disabled" : ""}>Start MariaDB</button><button class="button danger" data-action="database/stop" ${db.running ? "" : "disabled"}>Stop</button>
+      </div></section>
+    </div>`;
+}
+
+function table(headers, rows) {
+  if (!rows.length) return empty("Nothing to show yet.");
+  return `<div class="table-wrap"><table><thead><tr>${headers.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
+function renderProjects() {
+  const data = state.data.projects || {}, cards = (data.projects || []).map(p => {
+    const active = p.kind === data.active;
+    const primary = p.running
+      ? `<a class="button button-link" href="#project/${encodeURIComponent(p.kind)}">Manage</a>`
+      : p.runtimeReady
+        ? `<button class="button" type="button" data-run-project="${esc(p.kind)}">Run project</button>`
+        : `<a class="button button-link" href="#runtimes">Set up runtime</a>`;
+    return `<article class="project-card ${active ? "active" : ""}">
+      <div class="project-card-head"><div><span class="project-kind">${esc(p.kind)}</span><h3>${esc(p.name)}</h3></div>${p.running ? badge("Running") : active ? badge("Active", false) : ""}</div>
+      <p>${esc(p.location)}</p>
+      <dl class="project-card-facts"><div><dt>Runtime</dt><dd>${p.runtimeReady ? "Ready" : "Missing"}</dd></div><div><dt>Files</dt><dd>${esc(p.fileCount)}</dd></div><div><dt>Storage</dt><dd>${bytes(p.storageBytes)}</dd></div></dl>
+      <div class="project-card-actions">${primary}<a class="button secondary button-link" href="#project/${encodeURIComponent(p.kind)}">Settings</a>${p.running ? `<button class="button danger" type="button" data-action="server/stop">Stop</button>` : ""}</div>
+    </article>`;
+  }).join("");
+  return `<div class="section-head"><div><h2>Projects on this phone</h2><p>Choose a project to run, configure, or publish.</p></div><button class="button" type="button" data-open-project-dialog>Add project</button></div>
+    ${cards ? `<div class="project-cards">${cards}</div>` : `<section class="empty-projects"><h3>No projects yet</h3><p>Choose a folder from this PC and Linkora will copy it to the phone.</p><button class="button" type="button" data-open-project-dialog>Add your first project</button></section>`}`;
+}
+
+function renderPublishing(project, active, network, connector) {
+  const publishing = state.data.publishing;
+  const tunnelOnline = active && network.tunnelState === "running" && network.tunnelHostname;
+  if (tunnelOnline) {
+    return `<p class="status-copy">This project is publicly available through Linkora.</p>
+      <a class="public-url" href="https://${esc(network.tunnelHostname)}" target="_blank" rel="noopener">https://${esc(network.tunnelHostname)}</a>
+      <div class="panel-footer"><a class="button secondary button-link" href="https://${esc(network.tunnelHostname)}" target="_blank" rel="noopener">Open public site</a><button class="button danger" type="button" data-publish-stop>Stop public access</button></div>`;
+  }
+  if (!active) {
+    return `<p class="status-copy">Make this project active before publishing it. The active project owns the phone's local service port.</p><div class="panel-footer"><button class="button" type="button" data-activate-project="${esc(project.kind)}">Make active</button></div>`;
+  }
+  if (connector.installState !== "installed") {
+    return `<p class="status-copy">Install the Linkora Connector Runtime Pack before publishing this project.</p>`;
+  }
+  if (state.publishingLoading && !publishing) {
+    return `<p class="status-copy">Checking the Linkora account and available hostnames...</p>`;
+  }
+  if (!publishing) {
+    return `<p class="status-copy">Connect this phone to your Linkora account, then choose a free hostname for the running project.</p><div class="panel-footer"><button class="button" type="button" data-publish-load>Set up public access</button></div>`;
+  }
+  if (publishing.state === "awaiting_approval") {
+    return `<p class="status-copy">Approve this phone from your PC browser. Your password is entered only on linkora.top.</p>
+      <div class="device-code"><span>Device code</span><strong>${esc(publishing.userCode)}</strong></div>
+      <div class="panel-footer"><a class="button button-link" href="${esc(publishing.verificationUrl)}" target="_blank" rel="noopener">Continue sign in</a><button class="button secondary" type="button" data-account-poll>I've approved it</button></div>`;
+  }
+  if (publishing.state !== "signed_in") {
+    return `<p class="status-copy">Sign in from this PC to reserve or connect a free Linkora hostname. The access token will remain encrypted on the phone.</p><div class="panel-footer"><button class="button" type="button" data-account-start>Sign in to Linkora</button></div>`;
+  }
+  const existing = (publishing.hostnames || []).map(hostname => `
+    <div class="publish-row"><div><strong>${esc(hostname.hostname)}</strong><small>${esc(hostname.status || "Available")}</small></div><button class="button secondary" type="button" data-publish-connect="${esc(hostname.id)}" ${hostname.tunnelId ? "" : "disabled"}>Connect</button></div>`).join("");
+  const pools = (publishing.pools || []).map(pool => `<option value="${esc(pool.id)}">.${esc(pool.domain)}</option>`).join("");
+  const reserve = pools
+    ? `<div class="publish-form"><label class="field">New hostname<input type="text" data-publish-label maxlength="63" placeholder="my-project" autocomplete="off"></label><label class="field">Domain<select data-publish-pool>${pools}</select></label><button class="button" type="button" data-publish-claim>${project.running ? "Reserve and publish" : "Start, reserve and publish"}</button></div>`
+    : `<p class="status-copy">No active Linkora domain pool is available.</p>`;
+  return `<div class="publish-account"><div><span>Signed in</span><strong>${esc(publishing.email)}</strong><small>Up to ${esc(publishing.hostnameQuota)} free hostnames</small></div><button class="text-button" type="button" data-account-signout>Sign out</button></div>
+    ${existing ? `<div class="publish-list"><p class="publish-label">Existing Linkora hostnames</p>${existing}</div>` : ""}
+    <div class="publish-list"><p class="publish-label">New Linkora hostname</p>${reserve}</div>`;
+}
+
+function renderDatabaseSetup(project) {
+  if (project.kind !== "php") return "";
+  const database = state.data.database || {};
+  const installed = database.installState === "installed";
+  const running = !!database.running;
+  const host = database.host || "127.0.0.1";
+  const port = database.port || 3307;
+  const databaseName = database.databaseName || "linkora";
+  const databaseState = running ? "Running" : installed ? (database.phase || "Stopped") : "Runtime missing";
+  const setupState = [
+    ["1", "MariaDB Runtime Pack", installed ? `Installed ${database.version || ""}`.trim() : "Install it on the phone", installed],
+    ["2", "Database service", running ? `Listening on ${host}:${port}` : "Start MariaDB", running],
+    ["3", "PHP project", project.running ? "Running with database variables" : "Start the project", project.running],
+  ].map(item => `<li class="setup-step ${item[3] ? "complete" : ""}"><span>${item[0]}</span><div><strong>${esc(item[1])}</strong><small>${esc(item[2])}</small></div></li>`).join("");
+  const controls = installed
+    ? `<button class="button" type="button" data-action="database/start" ${running ? "disabled" : ""}>Start MariaDB</button><button class="button danger" type="button" data-action="database/stop" ${running ? "" : "disabled"}>Stop MariaDB</button><a class="button secondary button-link" href="#database">Browse database</a>`
+    : `<a class="button secondary button-link" href="#runtimes">View runtime status</a>`;
+  return `<section class="panel database-panel">
+    <div class="panel-title-row"><div><p class="eyebrow">Project database</p><h3>MariaDB connection</h3></div>${running ? badge("Running") : badge(databaseState, false)}</div>
+    <p class="status-copy">${esc(database.message || "MariaDB is optional for this PHP project.")}</p>
+    <ol class="setup-steps">${setupState}</ol>
+    <div class="action-row project-actions">${controls}</div>
+    ${running ? `<div class="database-import-inline" data-database-import-area>
+      <div><strong>Import an existing database</strong><small>Choose a MariaDB or MySQL .sql dump, up to 64 MB.</small></div>
+      <label class="database-replace"><input type="checkbox" data-database-import-replace> Replace current tables</label>
+      <label class="button secondary file-button">Import SQL<input type="file" accept=".sql,text/sql,application/sql" data-database-import></label>
+      <span class="database-import-status" data-database-import-status>Imports run inside MariaDB on this phone.</span>
+    </div>` : ""}
+    <div class="database-layout">
+      <div>
+        <h4>Connection values</h4>
+        <dl class="facts project-facts"><dt>Host</dt><dd><code>${esc(host)}</code></dd><dt>Port</dt><dd><code>${esc(port)}</code></dd><dt>Database</dt><dd><code>${esc(databaseName)}</code></dd><dt>Username</dt><dd><code>DB_USERNAME</code> is injected securely</dd><dt>Password</dt><dd><code>DB_PASSWORD</code> is injected securely</dd><dt>Access</dt><dd>PHP on this Android phone only</dd></dl>
+        <p class="database-note">Use the environment variables in your code. Do not use the phone's LAN address for MariaDB; the database intentionally listens only on phone loopback.</p>
+      </div>
+      <div>
+        <div class="code-title"><h4>PDO connection</h4><button class="text-button copy-button" type="button" data-copy-php-database>Copy code</button></div>
+        <pre class="code-block"><code>${esc(phpMariaDbSnippet)}</code></pre>
+        <div class="env-list" aria-label="Injected database environment variables"><code>DB_HOST</code><code>DB_PORT</code><code>DB_DATABASE</code><code>DB_USERNAME</code><code>DB_PASSWORD</code></div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderProject() {
+  const projects = state.data.projects || {};
+  const project = (projects.projects || []).find(item => item.kind === state.projectKind);
+  if (!project) {
+    return `<div class="detail-toolbar"><a class="back-link" href="#projects">Back to projects</a></div>${empty("This project is no longer available on the phone.")}`;
+  }
+  const active = project.kind === projects.active;
+  const runtime = (state.data.runtimes?.runtimes || []).find(item => item.id === project.kind) || {};
+  const connector = (state.data.runtimes?.runtimes || []).find(item => item.id === "connector") || {};
+  const network = state.data.network || {};
+  const tunnelOnline = active && network.tunnelState === "running" && network.tunnelHostname;
+  const runtimeLogs = (state.data.logs?.lines || []).filter(line => line.source === project.kind);
+  const controls = active
+    ? `<button class="button" type="button" data-action="server/start" ${project.running || !project.runtimeReady ? "disabled" : ""}>Start</button><button class="button secondary" type="button" data-action="server/restart" ${project.runtimeReady ? "" : "disabled"}>Restart</button><button class="button danger" type="button" data-action="server/stop" ${project.running ? "" : "disabled"}>Stop</button>`
+    : `<button class="button" type="button" data-activate-project="${esc(project.kind)}">Make active</button>`;
+  const publishContent = renderPublishing(project, active, network, connector);
+  const fileRows = (project.files || []).map(file => `<li><code>${esc(file)}</code></li>`).join("");
+  const logRows = runtimeLogs.length
+    ? runtimeLogs.map(line => `<span class="log-line"><span class="log-source">${esc(line.source)}</span><span>${esc(line.text)}</span></span>`).join("")
+    : "No runtime output for this project yet.";
+  const databaseSetup = renderDatabaseSetup(project);
+  const nextAction = !project.runtimeReady
+    ? `<a class="button button-link" href="#runtimes">Set up runtime</a>`
+    : !active
+      ? `<button class="button" type="button" data-run-project="${esc(project.kind)}">Activate and run</button>`
+      : project.running
+        ? `<button class="button secondary" type="button" data-action="server/restart">Restart</button><button class="button danger" type="button" data-action="server/stop">Stop</button>`
+        : `<button class="button" type="button" data-action="server/start">Start project</button>`;
+  return `
+    <div class="detail-toolbar"><a class="back-link" href="#projects">Back to projects</a>${active ? badge("Active project") : badge("Inactive", false)}</div>
+    <div class="section-head project-heading"><div><p class="eyebrow">${esc(project.kind)} project</p><h2>${esc(project.name)}</h2><p>${esc(project.location)}</p></div><button class="button secondary" type="button" data-project-rename="${esc(project.kind)}">Rename</button></div>
+    <section class="project-commandbar"><div><span class="status-dot ${project.running ? "online" : ""}"></span><div><strong>${project.running ? "Project is online" : !project.runtimeReady ? "Runtime setup required" : active ? "Project is ready to start" : "Project is not active"}</strong><small>${project.running ? `Running for ${duration(project.uptimeSeconds)} on the Android phone.` : !project.runtimeReady ? `Install the ${project.kind} runtime before starting.` : active ? "Start it when you are ready to serve requests." : "Linkora will activate this project and stop the currently active project."}</small></div></div><div class="action-row">${nextAction}${tunnelOnline ? `<a class="button button-link" href="https://${esc(network.tunnelHostname)}" target="_blank" rel="noopener">Open website</a>` : `<a class="button secondary button-link" href="#public-access">Public access</a>`}</div></section>
+    <div class="project-stats">
+      <div class="project-stat"><span>Server</span><strong>${project.running ? "Running" : "Stopped"}</strong><small>${project.running ? `${duration(project.uptimeSeconds)} uptime` : "Not serving requests"}</small></div>
+      <div class="project-stat"><span>Runtime</span><strong>${esc(runtime.version || runtime.installState || "Unavailable")}</strong><small>${esc(runtime.message || "No runtime status")}</small></div>
+      <div class="project-stat"><span>Memory</span><strong>${project.memoryMb == null ? "--" : `${esc(project.memoryMb)} MB`}</strong><small>${project.running ? "Current runtime use" : "Starts with the server"}</small></div>
+      <div class="project-stat"><span>Storage</span><strong>${bytes(project.storageBytes)}</strong><small>${esc(project.fileCount)} visible entries</small></div>
+    </div>
+    <div class="grid project-layout">
+      <section class="panel"><div class="panel-title-row"><h3>Project server</h3>${project.runtimeReady ? badge("Runtime ready") : badge("Runtime missing", false)}</div><p class="status-copy">${active ? "This project owns the phone's local service port." : "Only the active project can use the phone's local service port."}</p><div class="action-row project-actions">${controls}</div><dl class="facts project-facts"><dt>Internal URL</dt><dd>${esc(project.localUrl || "Not available")}</dd><dt>Entry point</dt><dd>${esc(project.entryPoint || "Built-in server")}</dd><dt>Launch command</dt><dd>${esc(project.launchCommand || "Managed by Linkora")}</dd><dt>Dependencies</dt><dd>${project.hasDependencies ? "Declared in project" : "None detected"}</dd></dl></section>
+      <section id="public-access" class="panel"><div class="panel-title-row"><h3>Public access</h3>${tunnelOnline ? badge("Online") : badge(network.tunnelState || "Not published", false)}</div>${publishContent}<dl class="facts project-facts"><dt>Connector</dt><dd>${connector.installState === "installed" ? `Installed ${esc(connector.version || "")}` : "Connector pack required"}</dd><dt>Management panel</dt><dd>Works without a Linkora account</dd><dt>Public hostname</dt><dd>Authorized from this PC</dd></dl></section>
+    </div>
+    ${databaseSetup}
+    <div class="grid project-layout lower">
+      <section class="panel"><div class="panel-title-row"><h3>Project files</h3><span class="muted-text">${esc(project.fileCount)} entries</span></div>${fileRows ? `<ul class="file-list">${fileRows}</ul>` : empty("No files were reported.")}</section>
+      <section class="panel"><div class="panel-title-row"><h3>Runtime output</h3><a class="text-link" href="#logs">All logs</a></div><pre class="log project-log">${logRows}</pre></section>
+    </div>`;
+}
+function renderRuntimes() {
+  const rows = (state.data.runtimes?.runtimes || []).map(r => `<tr><td><strong>${esc(r.displayName)}</strong><small>${esc(r.message)}</small></td><td>${esc(r.version || "--")}</td><td>${esc(r.installState)}</td><td>${r.running ? badge("Running") : badge(r.phase || "Stopped", false)}</td><td>${r.port || "--"}</td><td>${r.memoryMb == null ? "--" : `${esc(r.memoryMb)} MB`}</td></tr>`);
+  return `<div class="section-head"><div><h2>Runtime packs</h2><p>Installed software and current phone processes.</p></div></div>${table(["Runtime", "Version", "Install", "State", "Port", "Memory"], rows)}`;
+}
+function renderProcesses() {
+  const data = state.data.processes || {}, rows = (data.processes || []).map(p => `<tr><td>${esc(p.pid)}</td><td><strong>${esc(p.name)}</strong><small>${esc(p.role)}</small></td><td>${esc(p.state)}</td><td>${p.rssKb == null ? "--" : bytes(p.rssKb * 1024)}</td><td>${duration(p.uptimeSeconds)}</td><td>${esc(p.command)}</td></tr>`);
+  return `<div class="section-head"><div><h2>Linkora processes</h2><p>${esc(data.scopeNote || "Phone process status")}</p></div></div>${table(["PID", "Process", "State", "Memory", "Uptime", "Command"], rows)}`;
+}
+function renderStorage() {
+  const s = state.data.storage || {};
+  return `<div class="section-head"><div><h2>Phone storage</h2><p>${esc(s.scopeNote || "Storage visible to Linkora")}</p></div></div><section class="panel"><dl class="facts"><dt>Total</dt><dd>${bytes(s.volumeTotalBytes)}</dd><dt>Available</dt><dd>${bytes(s.volumeAvailableBytes)}</dd><dt>Linkora private data</dt><dd>${bytes(s.appPrivateBytes)}</dd><dt>Node projects</dt><dd>${bytes(s.nodeProjectsBytes)}</dd><dt>PHP projects</dt><dd>${bytes(s.phpProjectsBytes)}</dd><dt>MariaDB data</dt><dd>${bytes(s.mariaDbDataBytes)}</dd><dt>Runtime downloads</dt><dd>${bytes(s.runtimeDownloadsBytes)}</dd><dt>Cache</dt><dd>${bytes(s.cacheBytes)}</dd></dl></section>`;
+}
+function renderDatabase() {
+  const database = state.data.database || {};
+  const installed = database.installState === "installed";
+  const running = !!database.running;
+  const tables = state.databaseTables?.tables || [];
+  const selected = state.databaseTable;
+  const tableItems = tables.map(item => {
+    const active = selected?.table === item.name;
+    const detail = `${item.estimatedRows == null ? "Unknown rows" : `~${item.estimatedRows} rows`} | ${bytes(item.sizeBytes)}`;
+    return `<button class="database-table-item ${active ? "active" : ""}" type="button" data-database-table="${esc(item.name)}"><span>${esc(item.name)}</span><small>${esc(detail)}</small></button>`;
+  }).join("");
+  const previewRows = selected ? (selected.rows || []).map(row => `<tr>${row.map(value => `<td class="${value == null ? "database-null" : ""}">${value == null ? "NULL" : esc(value)}</td>`).join("")}</tr>`) : [];
+  const preview = selected
+    ? `<div class="database-preview-head"><div><p class="eyebrow">Table preview</p><h3>${esc(selected.table)}</h3><p>${esc((selected.rows || []).length)} row${(selected.rows || []).length === 1 ? "" : "s"}${selected.truncated ? " shown, result truncated" : ""}</p></div><button class="button secondary" type="button" data-database-table="${esc(selected.table)}">Refresh table</button></div>
+      <div class="database-result">${table((selected.columns || []).map(column => `${column.name} (${column.type})`), previewRows)}</div>`
+    : empty(tables.length ? "Choose a table to preview its rows." : "No application tables exist yet. Start your project once, then refresh.");
+  const browser = !installed
+    ? `<section class="panel">${empty("Install the MariaDB Runtime Pack on the phone before browsing databases.")}<div class="panel-footer"><a class="button secondary button-link" href="#runtimes">View runtimes</a></div></section>`
+    : !running
+      ? `<section class="panel">${empty("MariaDB is stopped. Start it to inspect databases stored on this phone.")}<div class="panel-footer"><button class="button" type="button" data-action="database/start">Start MariaDB</button></div></section>`
+      : `<div class="database-browser-grid"><section class="panel database-table-panel"><div class="panel-title-row"><div><h3>${esc(state.databaseTables?.databaseName || database.databaseName || "linkora")}</h3><p class="status-copy">${tables.length} table${tables.length === 1 ? "" : "s"} on this phone${state.databaseTables?.limited ? ", first 1,000 shown" : ""}</p></div><button class="button secondary" type="button" data-database-refresh>Refresh</button></div><label class="field database-search">Find a table<input type="search" placeholder="Search table names" data-database-search></label><div class="database-table-list">${state.databaseLoading && !state.databaseTables ? '<div class="loading compact">Reading tables...</div>' : (tableItems || empty("No tables found."))}</div></section><section class="panel database-preview-panel">${state.databaseLoading && !selected ? '<div class="loading">Reading the database...</div>' : preview}</section></div>`;
+  return `<div class="section-head"><div><h2>Database browser</h2><p>Inspect MariaDB tables and rows stored by projects on this Android phone.</p></div>${running ? badge("Read only") : badge(installed ? "Stopped" : "Runtime missing", false)}</div>
+    <section class="panel database-summary"><dl class="facts"><dt>Engine</dt><dd>${esc(database.engine || "MariaDB")}</dd><dt>Version</dt><dd>${esc(database.version || "--")}</dd><dt>Database</dt><dd>${esc(database.databaseName || "linkora")}</dd><dt>Binding</dt><dd>${running ? `${esc(database.host)}:${esc(database.port)}` : "Not listening"}</dd><dt>Access</dt><dd>Managed through this phone panel</dd></dl><div class="action-row"><button class="button" type="button" data-action="database/start" ${running || !installed ? "disabled" : ""}>Start</button><button class="button danger" type="button" data-action="database/stop" ${running ? "" : "disabled"}>Stop</button></div>${running ? `<div class="database-import-inline database-page-import" data-database-import-area><div><strong>Import SQL dump</strong><small>Restore an existing MariaDB or MySQL database on this phone.</small></div><label class="database-replace"><input type="checkbox" data-database-import-replace> Replace current tables</label><label class="button secondary file-button">Choose .sql file<input type="file" accept=".sql,text/sql,application/sql" data-database-import></label><span class="database-import-status" data-database-import-status>Maximum file size: 64 MB.</span></div>` : ""}</section><div class="database-browser-space"></div>${browser}`;
+}
+function renderNetwork() {
+  const n = state.data.network || {};
+  const ports = (n.ports || []).map(p => `<tr><td>${esc(p.service)}</td><td>${esc(p.bindHost)}:${esc(p.port)}</td><td>${esc(p.protocol)}</td><td>${p.listening ? badge("Listening") : badge("Closed", false)}</td><td>${esc(p.scope)}</td></tr>`);
+  const interfaces = (n.interfaces || []).map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.ipv4 || "--")}</td><td>${esc(i.ipv6 || "--")}</td><td>${i.up ? badge("Up") : badge("Down", false)}</td></tr>`);
+  return `<div class="section-head"><div><h2>Network</h2><p>${esc(n.scopeNote || "Phone network status")}</p></div>${badge(n.hostingAccess || "device only", n.hostingAccess !== "device_only")}</div><section class="panel"><dl class="facts"><dt>Panel address</dt><dd>${esc(location.origin)}</dd><dt>Project URL</dt><dd>${esc(n.localNetworkUrl || "Not exposed")}</dd><dt>Tunnel</dt><dd>${esc(n.tunnelState || "Stopped")}${n.tunnelHostname ? ` | ${esc(n.tunnelHostname)}` : ""}</dd></dl></section><div style="height:14px"></div>${table(["Service", "Binding", "Protocol", "State", "Scope"], ports)}<div style="height:14px"></div>${table(["Interface", "IPv4", "IPv6", "State"], interfaces)}`;
+}
+function renderLogs() {
+  const lines = state.data.logs?.lines || [];
+  const content = lines.length ? lines.map(line => `<span class="log-line"><span class="log-source">${esc(line.source)}</span><span>${esc(line.text)}</span></span>`).join("") : "No runtime logs yet.";
+  return `<div class="section-head"><div><h2>Runtime logs</h2><p>Recent bounded output from Linkora-owned services.</p></div></div><pre class="log">${content}</pre>`;
+}
+
+const renderers = { overview: renderOverview, projects: renderProjects, project: renderProject, runtimes: renderRuntimes, database: renderDatabase, processes: renderProcesses, storage: renderStorage, network: renderNetwork, logs: renderLogs };
+function render() {
+  const selected = renderers[state.view] ? state.view : "overview";
+  state.view = selected;
+  const project = selected === "project" ? (state.data.projects?.projects || []).find(item => item.kind === state.projectKind) : null;
+  const titles = { overview: "System", projects: "Projects", project: project?.name || "Project", runtimes: "Runtimes", database: "Database", processes: "Processes", storage: "Storage", network: "Network", logs: "Logs" };
+  document.querySelector("#page-title").textContent = titles[selected];
+  document.title = selected === "project" ? `${titles[selected]} | Linkora` : `Linkora ${titles[selected]}`;
+  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === selected || (selected === "project" && a.dataset.view === "projects")));
+  view.innerHTML = renderers[selected]();
+  document.body.classList.remove("menu-open");
+}
+
+async function runAction(action, button) {
+  button.disabled = true;
+  try {
+    const result = await request(`/api/${action}`, { method: "POST", headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" }, body: "{}" });
+    const kind = state.data.projects?.active;
+    const expectedRunning = action === "server/stop" ? false : action.startsWith("server/") ? true : null;
+    const expectedDatabase = action === "database/stop" ? false : action === "database/start" ? true : null;
+    if (kind && expectedRunning != null) {
+      const project = await waitForServerState(kind, expectedRunning);
+      if (!project) {
+        const detail = await latestRuntimeFailure(kind);
+        throw new Error(detail || `The phone accepted the request but did not report the server as ${expectedRunning ? "running" : "stopped"}.`);
+      }
+      showNotice(`${project.name} is ${expectedRunning ? "running" : "stopped"}.`);
+      render();
+    } else if (expectedDatabase != null) {
+      const database = await waitForDatabaseState(expectedDatabase);
+      if (!database) {
+        throw new Error(`The phone accepted the request but MariaDB did not report as ${expectedDatabase ? "running" : "stopped"}.`);
+      }
+      if (!expectedDatabase) {
+        state.databaseTables = null;
+        state.databaseTable = null;
+      } else if (state.view === "database") {
+        await loadDatabaseTables(true);
+      }
+      showNotice(`MariaDB is ${expectedDatabase ? "running" : "stopped"}.`);
+      render();
+    } else {
+      showNotice(result.message || "The phone accepted the action.");
+      setTimeout(() => refresh(false), 700);
+    }
+  } catch (error) { showNotice(error.message || "The phone refused the action.", true); }
+  finally { button.disabled = false; }
+}
+
+async function copyText(text, button) {
+  const original = button.textContent;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      if (!document.execCommand("copy")) throw new Error("Copy was blocked by the browser.");
+      textarea.remove();
+    }
+    button.textContent = "Copied";
+    showNotice("PHP database connection code copied.");
+  } catch (error) {
+    showNotice(error.message || "The browser could not copy the code.", true);
+  } finally {
+    setTimeout(() => { if (button.isConnected) button.textContent = original; }, 1600);
+  }
+}
+
+async function activateProject(kind, button) {
+  button.disabled = true;
+  button.textContent = "Activating...";
+  try {
+    const result = await request("/api/projects/activate", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }),
+    });
+    showNotice(result.message || "The project is now active on the phone.");
+    await refresh(false);
+  } catch (error) {
+    showNotice(error.message || "The phone could not activate this project.", true);
+    button.disabled = false;
+    button.textContent = "Make active";
+  }
+}
+
+async function runProject(kind, button) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Starting...";
+  try {
+    const project = await ensureProjectRunning(kind);
+    showNotice(`${project.name} is running on the Android phone.`);
+    location.hash = `project/${encodeURIComponent(kind)}`;
+    await refresh(false);
+  } catch (error) {
+    showNotice(error.message || "The phone could not run this project.", true);
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
+async function loadPublishing(force = false) {
+  if (state.publishingLoading || (!force && state.data.publishing)) return;
+  state.publishingLoading = true;
+  if (state.view === "project") render();
+  try {
+    state.data.publishing = await request("/api/account", { timeoutMs: 12000 });
+    scheduleAuthPoll(state.data.publishing);
+  } catch (error) {
+    showNotice(error.message || "The phone could not read your Linkora account.", true);
+  } finally {
+    state.publishingLoading = false;
+    if (state.view === "project") render();
+  }
+}
+
+function scheduleAuthPoll(account) {
+  clearTimeout(authPollTimer);
+  authPollTimer = null;
+  if (account?.state !== "awaiting_approval") return;
+  const delay = Math.max(1500, Number(account.pollIntervalMs) || 3000);
+  authPollTimer = setTimeout(() => pollPanelSignIn(null, true), delay);
+}
+
+async function startPanelSignIn(button) {
+  const popup = window.open("about:blank", "linkora-account");
+  button.disabled = true;
+  button.textContent = "Creating secure sign-in...";
+  try {
+    const account = await request("/api/account/device/start", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: "{}",
+      timeoutMs: 12000,
+    });
+    state.data.publishing = account;
+    render();
+    scheduleAuthPoll(account);
+    if (popup) popup.location.href = account.verificationUrl;
+    else showNotice("Your browser blocked the sign-in tab. Select Continue sign in.", true);
+  } catch (error) {
+    if (popup) popup.close();
+    showNotice(error.message || "Linkora sign-in could not be started.", true);
+    button.disabled = false;
+    button.textContent = "Sign in to Linkora";
+  }
+}
+
+async function pollPanelSignIn(button, automatic = false) {
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Checking...";
+  }
+  try {
+    const account = await request("/api/account/device/poll", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: "{}",
+      timeoutMs: 12000,
+    });
+    state.data.publishing = account;
+    if (account.state === "signed_in") showNotice(`Signed in to Linkora as ${account.email}.`);
+    render();
+    scheduleAuthPoll(account);
+  } catch (error) {
+    clearTimeout(authPollTimer);
+    authPollTimer = null;
+    if (!automatic || !/pending|authorization/i.test(error.message || "")) {
+      showNotice(error.message || "Linkora could not confirm sign-in.", true);
+    }
+    if (button) {
+      button.disabled = false;
+      button.textContent = "I've approved it";
+    }
+  }
+}
+
+async function signOutPanel(button) {
+  button.disabled = true;
+  try {
+    state.data.publishing = await request("/api/account/sign-out", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: "{}",
+      timeoutMs: 12000,
+    });
+    clearTimeout(authPollTimer);
+    authPollTimer = null;
+    showNotice("Signed out from Linkora on this phone.");
+    await refresh(false);
+    render();
+  } catch (error) {
+    showNotice(error.message || "The phone could not sign out.", true);
+    button.disabled = false;
+  }
+}
+
+async function ensureProjectRunning(kind) {
+  let projects = await request("/api/projects");
+  state.data.projects = projects;
+  if (projects.active !== kind) {
+    await request("/api/projects/activate", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }),
+    });
+    projects = await request("/api/projects");
+    state.data.projects = projects;
+  }
+  let project = (projects.projects || []).find(item => item.kind === kind);
+  if (!project) throw new Error("This project is no longer available on the phone.");
+  if (!project.runtimeReady) throw new Error("Install this project's runtime pack before publishing it.");
+  if (!project.running) {
+    await request("/api/server/start", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    project = await waitForServerState(kind, true, 16);
+    if (!project) {
+      const detail = await latestRuntimeFailure(kind);
+      throw new Error(detail || "The Android phone could not start this project.");
+    }
+  }
+  return project;
+}
+
+async function waitForTunnel(hostname, attempts = 24) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await sleep(750);
+    const network = await request("/api/network");
+    state.data.network = network;
+    if (network.tunnelState === "running" && (!hostname || network.tunnelHostname === hostname)) return network;
+    if (network.tunnelState === "error") throw new Error(network.tunnelMessage || "The Linkora connector could not start.");
+  }
+  throw new Error("The connector is still starting. Refresh in a moment to check public access.");
+}
+
+async function publishExisting(id, button) {
+  button.disabled = true;
+  button.textContent = "Starting...";
+  try {
+    const project = await ensureProjectRunning(state.projectKind);
+    showNotice(`${project.name} is running. Connecting its Linkora hostname...`);
+    const result = await request("/api/publish/connect", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+      timeoutMs: 20000,
+    });
+    await waitForTunnel(result.hostname);
+    showNotice(`${project.name} is public at https://${result.hostname}.`);
+    await loadPublishing(true);
+    render();
+  } catch (error) {
+    showNotice(error.message || "The project could not be published.", true);
+    button.disabled = false;
+    button.textContent = "Connect";
+  }
+}
+
+async function claimAndPublish(button) {
+  const label = view.querySelector("[data-publish-label]")?.value.trim().toLowerCase();
+  const poolId = view.querySelector("[data-publish-pool]")?.value;
+  if (!label) {
+    showNotice("Enter the hostname you want to reserve.", true);
+    view.querySelector("[data-publish-label]")?.focus();
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Starting project...";
+  try {
+    const project = await ensureProjectRunning(state.projectKind);
+    button.textContent = "Reserving hostname...";
+    const result = await request("/api/publish/claim", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ label, poolId }),
+      timeoutMs: 20000,
+    });
+    button.textContent = "Connecting...";
+    await waitForTunnel(result.hostname);
+    showNotice(`${project.name} is public at https://${result.hostname}.`);
+    await loadPublishing(true);
+    render();
+  } catch (error) {
+    showNotice(error.message || "The hostname could not be reserved or connected.", true);
+    button.disabled = false;
+    button.textContent = "Reserve and publish";
+  }
+}
+
+async function stopPublishing(button) {
+  button.disabled = true;
+  button.textContent = "Stopping...";
+  try {
+    const result = await request("/api/publish/stop", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    showNotice(result.message || "Public Linkora access stopped.");
+    await refresh(false);
+    render();
+  } catch (error) {
+    showNotice(error.message || "Public access could not be stopped.", true);
+    button.disabled = false;
+    button.textContent = "Stop public access";
+  }
+}
+
+function openRenameDialog(kind) {
+  const project = (state.data.projects?.projects || []).find(item => item.kind === kind);
+  if (!project) return;
+  renameDialog.dataset.projectKind = kind;
+  renameInput.value = project.name;
+  renameStatus.className = "modal-status";
+  renameStatus.textContent = "Use a clear name for this project.";
+  renameSave.disabled = false;
+  if (typeof renameDialog.showModal === "function") renameDialog.showModal();
+  else renameDialog.setAttribute("open", "");
+  renameInput.focus();
+  renameInput.select();
+}
+
+function closeRenameDialog() {
+  if (typeof renameDialog.close === "function") renameDialog.close();
+  else renameDialog.removeAttribute("open");
+}
+
+async function saveProjectName() {
+  const kind = renameDialog.dataset.projectKind;
+  const name = renameInput.value.trim();
+  if (!kind || !name) {
+    renameStatus.className = "modal-status error";
+    renameStatus.textContent = "Enter a project name.";
+    return;
+  }
+  renameSave.disabled = true;
+  renameSave.textContent = "Saving...";
+  try {
+    const result = await request("/api/projects/rename", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, name }),
+    });
+    state.revision += 1;
+    const project = (state.data.projects?.projects || []).find(item => item.kind === kind);
+    if (project) project.name = result.name;
+    if (state.data.overview?.activeProjectKind === kind) {
+      state.data.overview.activeProjectName = result.name;
+    }
+    closeRenameDialog();
+    showNotice(result.message || "Project name saved.");
+    render();
+    await refresh(false);
+  } catch (error) {
+    renameStatus.className = "modal-status error";
+    renameStatus.textContent = error.message || "The project could not be renamed.";
+  } finally {
+    renameSave.disabled = false;
+    renameSave.textContent = "Save name";
+  }
+}
+
+function fileBase64(file) {
+  return file.arrayBuffer().then(buffer => {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    }
+    return btoa(binary);
+  });
+}
+
+function projectPath(file) {
+  const parts = (file.webkitRelativePath || file.name).split("/").filter(Boolean);
+  return parts.length > 1 ? parts.slice(1).join("/") : parts[0];
+}
+
+function detectProjectKind(files) {
+  const paths = files.map(file => projectPath(file).toLowerCase());
+  if (paths.some(path => path === "package.json" || path.endsWith("/package.json"))) return "node";
+  if (paths.some(path => path.endsWith(".php"))) return "php";
+  if (paths.some(path => path === "index.html" || path.endsWith("/index.html"))) return "static";
+  return null;
+}
+
+async function uploadProject(button) {
+  const input = uploadInput;
+  const selectedKind = uploadKind?.value;
+  const output = uploadState;
+  const files = Array.from(input?.files || []);
+  if (!files.length) { showNotice("Choose a source folder first.", true); return; }
+  const kind = selectedKind === "auto" ? detectProjectKind(files) : selectedKind;
+  if (!kind) {
+    showNotice("Linkora could not detect this project type. Choose Static website, Node.js, or PHP.", true);
+    return;
+  }
+  const oversized = files.find(file => file.size > 128 * 1024);
+  if (oversized) { showNotice(`${oversized.name} is larger than the 128 KB per-file limit.`, true); return; }
+  button.disabled = true;
+  uploadProgress.hidden = false;
+  uploadProgress.max = files.length;
+  uploadProgress.value = 0;
+  try {
+    let completedUpload = null;
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      const path = projectPath(file);
+      output.textContent = `Uploading ${index + 1} of ${files.length}: ${path}`;
+      completedUpload = await request("/api/projects/file", {
+        method: "POST",
+        headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind,
+          path,
+          encoding: "base64",
+          reset: index === 0,
+          complete: index === files.length - 1,
+          content: await fileBase64(file),
+        }),
+      });
+      uploadProgress.value = index + 1;
+    }
+    output.textContent = `Uploaded ${files.length} file${files.length === 1 ? "" : "s"} to the Android phone.`;
+    showNotice(completedUpload?.message || "Project upload complete and ready to start.");
+    state.uploadDraft = false;
+    await refresh(false);
+    closeProjectDialog(false);
+    showUploadComplete(kind, files.length, completedUpload || {});
+  } catch (error) {
+    output.textContent = error.message || "Upload failed.";
+    showNotice(error.message || "The phone refused the upload.", true);
+  } finally {
+    button.disabled = !uploadInput.files?.length;
+    if (uploadProgress.value >= uploadProgress.max) uploadProgress.hidden = true;
+  }
+}
+
+function resetProjectDialog() {
+  uploadInput.value = "";
+  uploadKind.value = "auto";
+  uploadState.textContent = "No folder selected.";
+  uploadProgress.hidden = true;
+  uploadProgress.value = 0;
+  uploadProjectButton.disabled = true;
+  state.uploadDraft = false;
+}
+
+function openProjectDialog() {
+  resetProjectDialog();
+  if (typeof projectDialog.showModal === "function") projectDialog.showModal();
+  else projectDialog.setAttribute("open", "");
+}
+
+function closeProjectDialog(reset = true) {
+  if (typeof projectDialog.close === "function") projectDialog.close();
+  else projectDialog.removeAttribute("open");
+  if (reset) resetProjectDialog();
+}
+
+document.querySelector("#nav").addEventListener("click", event => {
+  const link = event.target.closest("a[data-view]");
+  if (!link) return;
+  if (link.dataset.view !== "projects") state.uploadDraft = false;
+  state.view = link.dataset.view;
+  render();
+});
+view.addEventListener("click", event => {
+  const openProject = event.target.closest("[data-open-project-dialog]");
+  if (openProject) { openProjectDialog(); return; }
+  const run = event.target.closest("[data-run-project]");
+  if (run) { runProject(run.dataset.runProject, run); return; }
+  const rename = event.target.closest("[data-project-rename]");
+  if (rename) { openRenameDialog(rename.dataset.projectRename); return; }
+  const publishLoad = event.target.closest("[data-publish-load]");
+  if (publishLoad) { loadPublishing(true); return; }
+  const accountStart = event.target.closest("[data-account-start]");
+  if (accountStart) { startPanelSignIn(accountStart); return; }
+  const accountPoll = event.target.closest("[data-account-poll]");
+  if (accountPoll) { pollPanelSignIn(accountPoll); return; }
+  const accountSignOut = event.target.closest("[data-account-signout]");
+  if (accountSignOut) { signOutPanel(accountSignOut); return; }
+  const publishConnect = event.target.closest("[data-publish-connect]");
+  if (publishConnect) { publishExisting(publishConnect.dataset.publishConnect, publishConnect); return; }
+  const publishClaim = event.target.closest("[data-publish-claim]");
+  if (publishClaim) { claimAndPublish(publishClaim); return; }
+  const publishStop = event.target.closest("[data-publish-stop]");
+  if (publishStop) { stopPublishing(publishStop); return; }
+  const activate = event.target.closest("[data-activate-project]");
+  if (activate) { activateProject(activate.dataset.activateProject, activate); return; }
+  const copyDatabase = event.target.closest("[data-copy-php-database]");
+  if (copyDatabase) { copyText(phpMariaDbSnippet, copyDatabase); return; }
+  const databaseRefresh = event.target.closest("[data-database-refresh]");
+  if (databaseRefresh) { loadDatabaseTables(true); return; }
+  const databaseTable = event.target.closest("[data-database-table]");
+  if (databaseTable) { openDatabaseTable(databaseTable.dataset.databaseTable, databaseTable); return; }
+  const button = event.target.closest("[data-action]");
+  if (button) runAction(button.dataset.action, button);
+});
+view.addEventListener("change", event => {
+  if (event.target.matches("[data-database-import]")) {
+    importDatabase(event.target);
+    return;
+  }
+  return;
+});
+uploadInput.addEventListener("change", event => {
+  state.uploadDraft = true;
+  const files = Array.from(event.target.files || []);
+  const output = uploadState;
+  if (!files.length) {
+    output.textContent = "No folder selected. Choose a project folder to continue.";
+    uploadProjectButton.disabled = true;
+    return;
+  }
+  const root = (files[0].webkitRelativePath || "Selected folder").split("/")[0];
+  const detected = detectProjectKind(files);
+  const labels = { static: "Static website", node: "Node.js", php: "PHP" };
+  output.textContent = detected
+    ? `${root}: ${files.length} file${files.length === 1 ? "" : "s"}. Detected ${labels[detected]} project.`
+    : `${root}: ${files.length} file${files.length === 1 ? "" : "s"}. Choose the project type.`;
+  uploadProjectButton.disabled = false;
+});
+uploadKind.addEventListener("change", () => { state.uploadDraft = true; });
+uploadProjectButton.addEventListener("click", () => uploadProject(uploadProjectButton));
+projectDialog.querySelectorAll("[data-project-dialog-close]").forEach(button => button.addEventListener("click", () => closeProjectDialog()));
+view.addEventListener("input", event => {
+  if (!event.target.matches("[data-database-search]")) return;
+  const query = event.target.value.trim().toLowerCase();
+  view.querySelectorAll("[data-database-table]").forEach(button => {
+    button.hidden = !!query && !button.dataset.databaseTable.toLowerCase().includes(query);
+  });
+});
+document.querySelector("#refresh").addEventListener("click", async () => {
+  await refresh(false);
+  if (state.view === "project") await loadPublishing(true);
+  if (state.view === "database") await loadDatabaseTables(true);
+});
+document.querySelector("#menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
+themeToggle.addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
+});
+const followSystemTheme = event => {
+  try {
+    if (!localStorage.getItem("linkora-panel-theme")) applyTheme(event.matches ? "dark" : "light");
+  } catch (_) {
+    applyTheme(event.matches ? "dark" : "light");
+  }
+};
+if (typeof systemTheme.addEventListener === "function") systemTheme.addEventListener("change", followSystemTheme);
+else if (typeof systemTheme.addListener === "function") systemTheme.addListener(followSystemTheme);
+document.addEventListener("click", event => {
+  if (!document.body.classList.contains("menu-open")) return;
+  if (event.target.closest(".sidebar") || event.target.closest("#menu")) return;
+  document.body.classList.remove("menu-open");
+});
+uploadDialogStart.addEventListener("click", startUploadedProject);
+uploadDialog.querySelector("[data-modal-close]").addEventListener("click", closeUploadDialog);
+uploadDialog.querySelector("[data-modal-project]").addEventListener("click", openUploadedProject);
+renameSave.addEventListener("click", saveProjectName);
+renameDialog.querySelectorAll("[data-rename-close]").forEach(button => button.addEventListener("click", closeRenameDialog));
+renameInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    saveProjectName();
+  }
+});
+function applyRoute() {
+  const route = location.hash.slice(1) || "overview";
+  if (route.startsWith("project/")) {
+    state.view = "project";
+    state.projectKind = decodeURIComponent(route.slice("project/".length));
+  } else {
+    state.view = renderers[route] && route !== "project" ? route : "overview";
+    state.projectKind = null;
+  }
+  if (state.view !== "projects") state.uploadDraft = false;
+  render();
+  if (state.view === "project") loadPublishing();
+  if (state.view === "database") loadDatabaseTables();
+}
+window.addEventListener("hashchange", applyRoute);
+applyRoute();
+refresh(true);
+setInterval(() => { if (!document.hidden && !state.loading) refresh(false); }, 15000);

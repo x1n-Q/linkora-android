@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Signature-level permission declared by the main app. Only an APK signed
+         with the Linkora certificate can hold it. -->
+    <uses-permission android:name="${pcControlPermission}" />
+    <uses-permission android:name="${linkoraModulePermission}" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Observes Wi-Fi/LAN changes so the listener reopens on the new private address. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Android gates every AF_INET socket on this permission, including the
+         LAN-only ServerSocket and the discovery DatagramSocket. No outbound
+         connection is made by the extension. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Explicit binding to the main app's broker requires package visibility. -->
+    <queries>
+        <package android:name="${pcControlBrokerPackage}" />
+    </queries>
+
+    <!-- Headless by design: no launcher activity and deliberately no launcher
+         icon, so the extension never appears in the app drawer. -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:label="@string/extension_name"
+        android:supportsRtl="true"
+        tools:ignore="MissingApplicationIcon">
+
+        <receiver
+            android:name=".PcControlActivationReceiver"
+            android:exported="true"
+            android:permission="${pcControlPermission}">
+            <intent-filter>
+                <action android:name="${pcControlActivationAction}" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".PcControlBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- A no-display foreground entry point avoids Android 12/OEM
+             background-service restrictions. Only the signed main app can
+             invoke it, and it closes immediately after forwarding the action. -->
+        <activity
+            android:name=".PcControlActivationActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:permission="${pcControlPermission}"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <activity
+            android:name=".PcControlPersistenceActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="${pcControlPermission}"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".PcControlSyncJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Foreground owner of the local-only LAN listener. It remains
+             private to the extension process. -->
+        <service
+            android:name=".PcControlLanService"
+            android:exported="true"
+            android:foregroundServiceType="specialUse"
+            android:permission="${pcControlPermission}"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a user-enabled phone-hosted Linkora LAN dashboard available while the screen is off." />
+        </service>
+
+        <!-- Stable discovery and command boundary used by the Linkora module
+             host. New modules use this same action, so their package names do
+             not need to be compiled into the main app. -->
+        <service
+            android:name=".LinkoraModuleService"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="${linkoraModulePermission}">
+            <intent-filter>
+                <action android:name="top.linkora.module.BIND" />
+            </intent-filter>
+            <meta-data android:name="top.linkora.module.ID" android:value="top.linkora.extension.pc-control" />
+            <meta-data android:name="top.linkora.module.NAME" android:value="Linkora Server Management" />
+            <meta-data android:name="top.linkora.module.KIND" android:value="extension" />
+            <meta-data android:name="top.linkora.module.VERSION" android:value="0.1.0" />
+            <meta-data android:name="top.linkora.module.HOST_API_MIN" android:value="1" />
+            <meta-data android:name="top.linkora.module.HOST_API_MAX" android:value="1" />
+            <meta-data android:name="top.linkora.module.CAPABILITIES" android:value="panel.serve,projects.read,projects.write,runtime.status,runtime.control,database.control,network.publish" />
+            <meta-data android:name="top.linkora.module.OPTIONAL" android:value="true" />
+        </service>
+    </application>
+
+</manifest>
