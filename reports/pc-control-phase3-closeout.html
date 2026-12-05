@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linkora PC Control — Phase 3 closeout report</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  :root {
+    --ink: #14161a; --muted: #5b6270; --line: #d8dce3; --bg: #ffffff;
+    --accent: #2456a6; --warn: #8a4b00; --ok: #1f6b3a; --bad: #9b1c1c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 32px 24px 48px; max-width: 860px; background: var(--bg);
+    color: var(--ink); font: 15px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 12px; margin-bottom: 24px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 13px; }
+  h2 { font-size: 18px; margin: 32px 0 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+  h2:first-of-type { border-top: 0; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  p, li { margin: 6px 0; }
+  ul { padding-left: 20px; }
+  code { font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f3f5f8; padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere; }
+  td, th, li { overflow-wrap: anywhere; }
+  pre { background: #f3f5f8; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-wrap: anywhere; white-space: pre-wrap; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { background: #f6f7f9; font-weight: 600; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .info { color: var(--accent); }
+  .callout { border-left: 4px solid var(--accent); background: #f4f7fc; padding: 10px 14px; margin: 14px 0; }
+  .callout.bad { border-color: var(--bad); background: #fcf5f5; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  footer { margin-top: 36px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  section { page-break-inside: auto; }
+  h2, table, pre { page-break-inside: avoid; }
+  @media print { body { padding: 0; max-width: none; font-size: 10.5pt; } h2 { page-break-after: avoid; } a { color: inherit; text-decoration: none; } }
+  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } body { padding: 20px 16px 40px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Linkora PC Control — Phase 3 closeout</h1>
+  <div class="sub">Local-only LAN transport · worktree <code>pc-control-foundation-2</code> · 3 December 2026 · QA builds only</div>
+</header>
+
+<section>
+<h2>Verdict</h2>
+<p>Phase 3 is <strong>complete for host and physical-device verification</strong>. Pairing, authenticated reads, audit, discovery and revocation passed on a TECNO LG7n running Android 12. Nothing was committed, pushed or deployed; production <code>top.linkora.mobile</code> was never installed over, cleared or modified.</p>
+<div class="callout">
+<strong>Transport in one line.</strong> The headless extension binds one site-local IPv4 address (TCP 47824) and answers a literal UDP discovery probe (47823); every request is relayed over the signature-protected Binder to the main app, which stays the authority for session, pairing, reads and audit. The PC companion serves a loopback-only page at <code>http://127.0.0.1:47825</code>.
+</div>
+</section>
+
+<section>
+<h2>What changed in this closeout</h2>
+<table>
+  <tr><th>File</th><th>Change</th><th>Why</th></tr>
+  <tr><td><code>pc-control/src/main/AndroidManifest.xml</code></td><td>Adds <code>android.permission.INTERNET</code></td><td>Android gates every AF_INET socket on it; the TCP listener and UDP responder could not bind on a real phone. Merged QA manifest now lists it.</td></tr>
+  <tr><td><code>PcControlLanListener.kt</code></td><td>Terminal-reply decision is now <code>isTerminalReply(body)</code></td><td>Makes the “only a session-ending reply closes the socket” rule testable.</td></tr>
+  <tr><td><code>PcControlLanListenerTest.kt</code> (new)</td><td>2 tests</td><td>Pins that <code>transport_disabled</code>/<code>transport_session_expired</code> stop the listener, while 401/404/replay do not — an unpaired LAN peer cannot kill it.</td></tr>
+  <tr><td><code>PcControlActivationActivity.kt</code> (new)</td><td>Signature-protected no-display entry point</td><td>Starts the private foreground listener from an Android 12/OEM-compliant foreground state.</td></tr>
+  <tr><td><code>PcControlLanService.kt</code></td><td>Expiry monitoring begins after handshake</td><td>Prevents a new session from being mistaken for an expired one while the broker is connecting.</td></tr>
+  <tr><td><code>PcControlBroker.kt</code></td><td>Distinct callback names</td><td>Prevents recursive AIDL <code>transport()</code>/<code>transportState()</code> calls and stack overflow.</td></tr>
+  <tr><td><code>PLAN.md</code></td><td>Phase 3 device acceptance marked verified</td><td>Records the completed physical pass.</td></tr>
+  <tr><td><code>docs/pc-control-verification.md</code></td><td>§9 includes host, security and physical-device evidence</td><td>Truthful record of this pass.</td></tr>
+  <tr><td><code>docs/pc-control-security-review.md</code> (new)</td><td>Findings with severity and evidence, scanner status, release-blocking criteria</td><td>Security sign-off artifact.</td></tr>
+</table>
+</section>
+
+<section>
+<h2>Security findings</h2>
+<table>
+  <tr><th>#</th><th>Severity</th><th>Finding</th><th>Status</th></tr>
+  <tr><td>1</td><td><span class="tag bad">High</span></td><td>Extension sockets without <code>INTERNET</code>: the LAN-only bind would have failed on device instead of failing closed as designed.</td><td><span class="tag ok">Fixed</span> merged manifest shows it; assemble + lint pass</td></tr>
+  <tr><td>2</td><td><span class="tag warn">Low</span></td><td>A stranger's denial could have been treated as terminal, letting any LAN peer stop the listener.</td><td><span class="tag ok">Fixed</span> pinned by 2 tests</td></tr>
+  <tr><td>3</td><td><span class="tag warn">Low</span></td><td>UDP discovery reply is unauthenticated and reveals port/protocol/label.</td><td><span class="tag info">Accepted</span> no secret or identifier</td></tr>
+  <tr><td>4</td><td><span class="tag warn">Low</span></td><td>Network move to a network without a site-local address stops the listener until job 7201 or next activation.</td><td><span class="tag info">Accepted</span> “down” beats “bind something else”</td></tr>
+  <tr><td>5</td><td><span class="tag warn">Medium</span></td><td>Android 15+ restricts <code>dataSync</code> services started from <code>BOOT_COMPLETED</code>.</td><td><span class="tag info">Open</span> target device is Android 12</td></tr>
+  <tr><td>6</td><td><span class="tag info">Info</span></td><td>Companion has no automatic discovery; the user types the phone address.</td><td><span class="tag info">Open</span> usability, not security</td></tr>
+</table>
+<p>No auth bypass, plaintext secret, public/loopback bind, injection sink or unbounded input path was found. Release-blocking criteria — unauthenticated read, non-site-local bind, secret at rest/logs/URLs, peer-triggered listener shutdown, capability outside the read-only allow-list — are all unmet by the current code.</p>
+</section>
+
+<section>
+<h2>Manifest evidence (merged QA builds)</h2>
+<div class="two">
+<div>
+<h3>Extension <code>top.linkora.extension.pccontrol.qa</code></h3>
+<ul>
+  <li>No launcher activity or icon; the no-display activation activity is protected by the QA signature permission.</li>
+  <li><code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>, <code>RECEIVE_BOOT_COMPLETED</code>, <code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_DATA_SYNC</code>, <code>POST_NOTIFICATIONS</code>.</li>
+  <li>Listener service not exported, <code>foregroundServiceType="dataSync"</code>.</li>
+  <li>Activation receiver exported only behind <code>top.linkora.permission.PC_CONTROL_BROKER_QA</code>; boot/package receivers not exported.</li>
+  <li><code>&lt;queries&gt;</code> limited to the QA main app.</li>
+</ul>
+</div>
+<div>
+<h3>App <code>top.linkora.mobile.pccontrolqa</code></h3>
+<ul>
+  <li>Declares the QA signature permission at manifest line 16.</li>
+  <li><code>PcControlBrokerService</code> exported exclusively with that permission.</li>
+  <li>Queries only <code>top.linkora.extension.pccontrol.qa</code>.</li>
+  <li>Debug variant package stays <code>top.linkora.mobile</code>; production IDs untouched.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section>
+<h2>Listener lifecycle</h2>
+<table>
+  <tr><th>State</th><th>Evidence</th></tr>
+  <tr><td>Disabled / revoked</td><td>Deactivation clears the session, cancels job 7201, stops listener and discovery (<code>PcControlLanService.kt:202-204</code>); <code>revokeAll</code> also sets <code>enabled=false</code></td></tr>
+  <tr><td>Expired</td><td>Expiry poll stops the service (<code>:40-55</code>); app answers <code>transport_session_expired</code>, terminal per <code>isTerminalReply</code></td></tr>
+  <tr><td>Not approved</td><td>Service stops on <code>not activated</code> (<code>:78</code>)</td></tr>
+  <tr><td>Valid session only</td><td>Listener opens after the broker reports connected (<code>:91-105</code>)</td></tr>
+  <tr><td>No LAN address</td><td><code>openListener</code> reports ERROR and stops; no fallback bind (<code>PcControlHttpServer.kt:70-71</code>)</td></tr>
+  <tr><td>Network change</td><td><code>registerDefaultNetworkCallback</code> rebinds on available/lost (<code>:163-173</code>)</td></tr>
+  <tr><td>Reboot / update</td><td>Boot and package-replaced receivers plus persisted job 7201 restart activation</td></tr>
+  <tr><td>Teardown</td><td><code>onDestroy</code> closes TCP and discovery sockets (<code>:213-217</code>)</td></tr>
+</table>
+</section>
+
+<section>
+<h2>Checks run</h2>
+<pre>./gradlew :pc-control-contract:testDebugUnitTest :app:testDebugUnitTest \
+  :pc-control:testQaUnitTest :app:assembleQa :pc-control:assembleQa \
+  :pc-control-contract:lintDebug :app:lintQa :pc-control:lintQa
+  -> BUILD SUCCESSFUL
+     contract 77, app 27, extension 23; 0 failures, 0 errors, 0 skipped
+
+cd pc-companion &amp;&amp; npm test
+  -> tests 22, pass 22, fail 0
+
+git diff --check
+  -> exit 0</pre>
+<p>The final gate covers the contract, app, and extension after the physical-device fixes. The live companion also bound only <code>127.0.0.1</code>, refused a foreign <code>Host</code> with 403, and stopped cleanly.</p>
+<p><strong>Scanners:</strong> gitleaks, semgrep, trivy and syft are not installed on this machine and were not installed without approval. Substitute: a regex scan of all new sources and docs for cloud keys, PEM private keys and common token formats found nothing. <code>npm audit</code> is not applicable — the companion has zero dependencies and no lockfile.</p>
+</section>
+
+<section>
+<h2>Device pass: verified</h2>
+<p>Tested with QA packages only on a TECNO LG7n (Android 12), phone <code>192.168.100.69</code>, PC <code>192.168.100.42</code>. Production <code>top.linkora.mobile</code> stayed installed at versionCode 11 and was not modified.</p>
+<table>
+  <tr><th>Check</th><th>Result</th></tr>
+  <tr><td>Activation</td><td><span class="tag ok">Passed</span> foreground listener approved from <code>PROC_STATE_TOP</code>; phone status <code>Ready</code></td></tr>
+  <tr><td>TCP bind</td><td><span class="tag ok">Passed</span> <code>192.168.100.69:47824</code>, private address only</td></tr>
+  <tr><td>UDP discovery</td><td><span class="tag ok">Passed</span> <code>LINKORA-PC-HERE/1 47824 2 TECNO LG7n</code></td></tr>
+  <tr><td>Pairing</td><td><span class="tag ok">Passed</span> HTTP 200, companion <code>connected</code>/<code>paired</code></td></tr>
+  <tr><td>Read report</td><td><span class="tag ok">Passed</span> project, Node.js, PHP, recent logs and MariaDB status</td></tr>
+  <tr><td>Phone audit</td><td><span class="tag ok">Passed</span> pairing plus all five endpoint reads visible</td></tr>
+  <tr><td>Revocation</td><td><span class="tag ok">Passed</span> phone changed to <code>Off</code>, TCP listener closed, companion refresh disconnected</td></tr>
+  <tr><td>Post-fix stability</td><td><span class="tag ok">Passed</span> no Android runtime fatal entries</td></tr>
+</table>
+<p>The TECNO ROM blocks automatic <code>MY_PACKAGE_REPLACED</code> startup with <code>AutoStart Limit</code>. The app now reports <code>Connecting</code> unless the endpoint is actually listening; opening PC Control and toggling or selecting reconnect uses the compliant activation path.</p>
+</section>
+
+<section>
+<h2>Open items and rollback</h2>
+<ul>
+  <li>Companion takes the phone address manually; the phone answers discovery probes but the UI has no discovery button.</li>
+  <li>On this TECNO ROM, package replacement requires opening PC Control and reconnecting because OEM auto-start blocks <code>MY_PACKAGE_REPLACED</code>.</li>
+  <li>Restart after a no-site-local network move waits for job 7201 or next activation.</li>
+  <li>Android 15 <code>dataSync</code>-from-boot restriction needs a review before targeting API 35.</li>
+  <li>Companion keeps the session in memory only; restarting needs the pairing code again, by design.</li>
+</ul>
+<p>Phase 3 is additive: reverting its files and rebuilding restores Phase 2 behaviour, and disabling PC Control on the phone clears the session, job 7201 and the listener immediately.</p>
+</section>
+
+<section>
+<h2>Phase 4: PC server management</h2>
+<p>The Phase 3 page was read-only. Phase 4 turns it into an operational dashboard for the active project server and the bundled MariaDB, with no new attack surface beyond a fixed, typed allow-list.</p>
+<table>
+  <tr><th>Item</th><th>Evidence</th></tr>
+  <tr><td>Management protocol</td><td><span class="tag ok">Done</span> five fixed POST paths (<code>/v1/server/start|stop|restart</code>, <code>/v1/database/start|stop</code>); the path is the whole request, gated on a live session plus <code>servers.manage</code></td></tr>
+  <tr><td>Structured results</td><td><span class="tag ok">Done</span> sealed <code>200 {action,accepted,runtime,message,at}</code> or <code>409 {code,message}</code>; every attempt audited</td></tr>
+  <tr><td>Companion controls</td><td><span class="tag ok">Done</span> Start/Stop/Restart + MariaDB buttons, disabled unless the phone advertised the capability and the session is connected</td></tr>
+  <tr><td>Discovery</td><td><span class="tag ok">Done</span> <code>/api/discover</code> with a typed-address fallback; no stale default address</td></tr>
+  <tr><td>Six-state model</td><td><span class="tag ok">Corrected</span> <code>ApprovalRequired</code>/<code>Unauthorized</code> now clear the session, cancel the job and stop the listener</td></tr>
+  <tr><td>Unit tests</td><td><span class="tag ok">Passed</span> contract 86, app 46, extension 31, 0 failures; companion 35/35</td></tr>
+  <tr><td>QA builds</td><td><span class="tag ok">Passed</span> <code>:app:assembleQa</code>, <code>:pc-control:assembleQa</code>, debug+QA lint</td></tr>
+</table>
+
+<h3>Regression found and fixed on the device</h3>
+<div class="callout bad">
+<strong>Defect.</strong> With one PC paired, "Remove" deleted the pairing but left PC Control enabled with a live session. The screen's own reactivation re-armed the listener, so <code>192.168.100.69:47824</code> was still in <code>0A</code> after the user removed their only paired PC, and the audit recorded a fresh <code>transport_started</code>.
+</div>
+<p>Fixed by making removal of the <em>last</em> paired PC a revocation (session cleared, PC Control off, extension stopped), by allowing only the explicit signature-protected start action to open the listener, and by ending activation together with the job whenever a session is revoked, expired, missing or refused. Pinned by <code>PcControlReactivationTest</code> (2 cases) and <code>PcControlLanListenerTest</code> (4 cases).</p>
+
+<h3>Physical-device pass, 3 December 2026 (QA packages only)</h3>
+<table>
+  <tr><th>Check</th><th>Result</th></tr>
+  <tr><td>Enable PC Control</td><td><span class="tag ok">Passed</span> <code>192.168.100.69:47824</code> listening, LAN service running</td></tr>
+  <tr><td>Disable PC Control</td><td><span class="tag ok">Passed</span> no listener, 0 LAN services, sync job cancelled</td></tr>
+  <tr><td>Relaunch while disabled</td><td><span class="tag ok">Passed</span> still closed, no service started</td></tr>
+  <tr><td>Full sync interval</td><td><span class="tag ok">Passed</span> sampled every 30 s for 16 min (period 15 min): 0 listeners, 0 services</td></tr>
+  <tr><td>Production untouched</td><td><span class="tag ok">Passed</span> <code>top.linkora.mobile</code> still <code>versionCode=11</code></td></tr>
+  <tr><td>Pairing + five management actions on the phone</td><td><span class="tag warn">Not run this pass</span> verified on the host harness only; the automated pairing request was declined by the change-review gate</td></tr>
+</table>
+<p>Both QA packages were reinstalled cleanly after a debug-key mismatch (their data was cleared). No production package was installed over, cleared or stopped. Temporary companion and Gradle processes were stopped at the end of the run.</p>
+</section>
+
+<footer>
+Prepared from live worktree and physical-device evidence; companion start command <code>cd pc-companion &amp;&amp; npm start</code>. QA packages were used throughout and production was left untouched.
+</footer>
+</body>
+</html>
