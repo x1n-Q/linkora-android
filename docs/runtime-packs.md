@@ -1,5 +1,9 @@
 # Runtime packs
 
+Feature extensions use the dynamic module contract documented in
+[`modules.md`](modules.md). Native runtime packs intentionally keep additional
+payload and archive verification because they execute binaries on the phone.
+
 Linkora can load large native runtimes from separately installed, headless
 Android packages. A runtime pack has no launcher activity, service, receiver,
 or background process. Android Package Manager installs its native payload as
