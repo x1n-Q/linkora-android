@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "top.linkora.mobile"
     compileSdk = 37
+    testBuildType = "qa"
 
     defaultConfig {
         applicationId = "top.linkora.mobile"
@@ -13,9 +14,38 @@ android {
         targetSdk = 36
         versionCode = 11
         versionName = "0.7.0"
+
+        buildConfigField("String", "PC_CONTROL_BROKER_ACTION", "\"top.linkora.pccontrol.BROKER\"")
+        buildConfigField("String", "PC_CONTROL_BROKER_PACKAGE", "\"top.linkora.mobile\"")
+        buildConfigField("String", "PC_CONTROL_EXTENSION_PACKAGE", "\"top.linkora.extension.pccontrol\"")
+        buildConfigField("String", "PC_CONTROL_ACTIVATION_ACTION", "\"top.linkora.pccontrol.ACTIVATE\"")
+        buildConfigField("String", "PC_CONTROL_PERMISSION", "\"top.linkora.permission.PC_CONTROL_BROKER\"")
+        buildConfigField("String", "LINKORA_MODULE_PERMISSION", "\"top.linkora.permission.BIND_MODULE\"")
+        manifestPlaceholders["pcControlBrokerAction"] = "top.linkora.pccontrol.BROKER"
+        manifestPlaceholders["pcControlExtensionPackage"] = "top.linkora.extension.pccontrol"
+        manifestPlaceholders["pcControlPermission"] = "top.linkora.permission.PC_CONTROL_BROKER"
+        manifestPlaceholders["linkoraModulePermission"] = "top.linkora.permission.BIND_MODULE"
     }
 
     buildTypes {
+        create("qa") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".pccontrolqa"
+            versionNameSuffix = "-pc-control-qa"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+
+            buildConfigField("String", "PC_CONTROL_BROKER_ACTION", "\"top.linkora.pccontrol.BROKER_QA\"")
+            buildConfigField("String", "PC_CONTROL_BROKER_PACKAGE", "\"top.linkora.mobile.pccontrolqa\"")
+            buildConfigField("String", "PC_CONTROL_EXTENSION_PACKAGE", "\"top.linkora.extension.pccontrol.qa\"")
+            buildConfigField("String", "PC_CONTROL_ACTIVATION_ACTION", "\"top.linkora.pccontrol.ACTIVATE_QA\"")
+            buildConfigField("String", "PC_CONTROL_PERMISSION", "\"top.linkora.permission.PC_CONTROL_BROKER_QA\"")
+            buildConfigField("String", "LINKORA_MODULE_PERMISSION", "\"top.linkora.permission.BIND_MODULE_QA\"")
+            manifestPlaceholders["pcControlBrokerAction"] = "top.linkora.pccontrol.BROKER_QA"
+            manifestPlaceholders["pcControlExtensionPackage"] = "top.linkora.extension.pccontrol.qa"
+            manifestPlaceholders["pcControlPermission"] = "top.linkora.permission.PC_CONTROL_BROKER_QA"
+            manifestPlaceholders["linkoraModulePermission"] = "top.linkora.permission.BIND_MODULE_QA"
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(
@@ -71,7 +101,10 @@ dependencies {
     implementation("org.mariadb.jdbc:mariadb-java-client:3.5.11")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    implementation(project(":pc-control-contract"))
+    implementation(project(":module-contract"))
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

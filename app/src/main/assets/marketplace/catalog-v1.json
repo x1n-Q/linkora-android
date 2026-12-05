@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-05T00:00:00Z",
+  "modules": [
+    {
+      "id": "top.linkora.runtime.php",
+      "name": "PHP",
+      "type": "runtime",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "8.4.27",
+      "versionCode": 11,
+      "contractVersion": 1,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["php.execute", "http.serve"],
+      "dependencies": [],
+      "summary": "Web application runtime",
+      "description": "Run PHP applications, websites, and backend services directly on Android.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0/linkora-runtime-php-arm64-v8a.apk",
+        "sha256": "16954b75e4e5bdbf59cf278f52f15b3c05caddeb4fb3249509ca8574aa13405e",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 3912714
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-runtime-packs",
+        "license": "PHP-3.01"
+      }
+    },
+    {
+      "id": "top.linkora.runtime.node",
+      "name": "Node.js",
+      "type": "runtime",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "24.22.1",
+      "versionCode": 11,
+      "contractVersion": 1,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["javascript.execute", "http.serve"],
+      "dependencies": [],
+      "summary": "JavaScript application runtime",
+      "description": "Run Node.js applications and package scripts directly on Android.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0/linkora-runtime-node-arm64-v8a.apk",
+        "sha256": "059abe5b775eac0ad71d15cbd3861c8bff79532f85a2e64be54a7455881f5321",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 23367174
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-runtime-packs",
+        "license": "MIT"
+      }
+    },
+    {
+      "id": "top.linkora.runtime.mariadb",
+      "name": "MariaDB",
+      "type": "runtime",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "13.0.2",
+      "versionCode": 11,
+      "contractVersion": 1,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["database.mysql"],
+      "dependencies": [],
+      "summary": "Relational database runtime",
+      "description": "Provide a persistent MariaDB service for approved Linkora projects.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0/linkora-runtime-mariadb-arm64-v8a.apk",
+        "sha256": "362cc87faadf09d88409c02af084ca258688ede75a7236e1b0e688bb61d33071",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 12343754
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-runtime-packs",
+        "license": "GPL-2.0"
+      }
+    },
+    {
+      "id": "community.hot0ri.tailscale",
+      "name": "Linkora Tailscale Extension",
+      "type": "extension",
+      "packageName": "dev.hot0ri.linkora.extension.tailscale",
+      "openAction": "dev.hot0ri.linkora.extension.tailscale.OPEN",
+      "iconUrl": "https://raw.githubusercontent.com/tailscale/tailscale/057cb155df4eb65c996debc5a1bb5ef5dbe77b1a/client/systray/tailscale.png",
+      "publisher": "Hot0ri",
+      "trust": "community",
+      "version": "0.2.2",
+      "versionCode": 4,
+      "contractVersion": 2,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["tailscale.http.expose"],
+      "dependencies": ["runtime.http.execute.v1"],
+      "summary": "Expose a Linkora project privately over Tailscale",
+      "description": "Community Tailscale extension for Linkora. Connect a user-selected project to a private Tailscale network through the extension-owned service.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/Hot0ri/linkora-tailscale-extension/raw/release-v0.2.2-apk/linkora-tailscale-extension-v0.2.2.apk",
+        "sha256": "189cd32456552bfc083f26248e6802ac45b00e87788335e7e1ca2e766b70a4d4",
+        "signerSha256": "f57f52e038d694a9a3c8a72bd157d5179fd638bb23f6d67e190b552ddf9556e6",
+        "sizeBytes": 24402405
+      },
+      "source": {
+        "repository": "https://github.com/Hot0ri/linkora-tailscale-extension",
+        "license": "MIT"
+      },
+      "contributors": [
+        {
+          "id": "Hot0ri",
+          "name": "Hot0ri",
+          "profileUrl": "https://github.com/Hot0ri"
+        },
+        {
+          "id": "github-actions[bot]",
+          "name": "github-actions[bot]",
+          "profileUrl": "https://github.com/apps/github-actions"
+        },
+        {
+          "id": "x1n-Q",
+          "name": "Daniel Depoar",
+          "profileUrl": "https://github.com/x1n-Q"
+        }
+      ]
+    }
+  ]
+}
