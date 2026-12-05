@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
@@ -37,6 +40,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +53,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
@@ -60,6 +65,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.HomeWork
@@ -67,13 +73,16 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Timeline
@@ -96,6 +105,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,12 +117,22 @@ import top.linkora.mobile.database.DatabaseExplorerMode
 import top.linkora.mobile.database.DatabaseExplorerState
 import top.linkora.mobile.mariadb.MariaDbRuntimePhase
 import top.linkora.mobile.mariadb.MariaDbRuntimeState
+import top.linkora.mobile.marketplace.MarketplaceListing
+import top.linkora.mobile.marketplace.MarketplaceModuleType
+import top.linkora.mobile.marketplace.MarketplaceUiState
 import top.linkora.mobile.model.ProjectTemplate
 import top.linkora.mobile.model.projectTemplates
+import top.linkora.mobile.module.KnownLinkoraModules
+import top.linkora.mobile.module.LinkoraModuleInspection
+import top.linkora.mobile.module.LinkoraModuleState
+import top.linkora.mobile.module.LinkoraModuleTrust
+import top.linkora.mobile.module.hasReadyModule
 import top.linkora.mobile.node.NodeRuntimePhase
 import top.linkora.mobile.node.NodeRuntimeState
 import top.linkora.mobile.php.PhpRuntimePhase
 import top.linkora.mobile.php.PhpRuntimeState
+import top.linkora.mobile.pccontrol.PcControlStatus
+import top.linkora.mobile.pccontrol.PcControlUiState
 import top.linkora.mobile.project.ProjectWorkspace
 import top.linkora.mobile.project.ProjectKind
 import top.linkora.mobile.project.ProjectWorkspaceManager
@@ -120,6 +140,7 @@ import top.linkora.mobile.project.ProjectWorkspaceState
 import top.linkora.mobile.publish.ManagedHostname
 import top.linkora.mobile.publish.PublishUiState
 import top.linkora.mobile.runtime.RuntimePackState
+import top.linkora.mobile.runtime.RuntimePackCatalog
 import top.linkora.mobile.runtime.RuntimePackUiState
 import top.linkora.mobile.runtime.RuntimePackInspection
 import top.linkora.mobile.runtime.RuntimeDownloadPhase
@@ -140,6 +161,9 @@ import top.linkora.mobile.ui.theme.PaperRaised
 import top.linkora.mobile.ui.theme.StrongBorder
 import top.linkora.mobile.ui.theme.WarmPaper
 import top.linkora.mobile.ui.database.DatabaseExplorerScreen
+import top.linkora.mobile.ui.marketplace.MarketplaceInstalledItem
+import top.linkora.mobile.ui.marketplace.MarketplaceModuleIcon
+import top.linkora.mobile.ui.marketplace.MarketplaceScreen
 import top.linkora.mobile.update.AppUpdatePhase
 import top.linkora.mobile.update.AppUpdateState
 
@@ -161,11 +185,13 @@ private enum class CleanRoute {
     ManagedPublish,
     StandalonePublish,
     RuntimeManager,
+    PcControl,
     DatabaseExplorer,
 }
 
 private enum class MainDestination {
     Projects,
+    Marketplace,
     Activity,
     Settings,
 }
@@ -198,7 +224,9 @@ fun LinkoraApp(
     databaseExplorerState: DatabaseExplorerState,
     runtimePackState: RuntimePackUiState,
     runtimeDownloadState: RuntimeDownloadUiState,
+    marketplaceState: MarketplaceUiState,
     appUpdateState: AppUpdateState,
+    pcControlState: PcControlUiState,
     onSelectAppMode: (AppMode) -> Unit,
     onSelectHostingAccess: (HostingAccess) -> Unit,
     onStartSignIn: () -> Unit,
@@ -228,10 +256,23 @@ fun LinkoraApp(
     onCancelRuntimeDownload: (String) -> Unit,
     onInstallRuntime: (String) -> Unit,
     onRemoveRuntimeInstaller: (String) -> Unit,
+    onRefreshMarketplace: () -> Unit,
+    onInstallMarketplace: (MarketplaceListing) -> Unit,
+    marketplaceInstallingIds: Set<String>,
+    onOpenMarketplace: (MarketplaceListing, MarketplaceInstalledItem) -> Unit,
+    onOpenInstalledProvider: (MarketplaceInstalledItem) -> Unit,
     onCheckForAppUpdate: () -> Unit,
     onDownloadAppUpdate: () -> Unit,
     onCancelAppUpdate: () -> Unit,
     onInstallAppUpdate: () -> Unit,
+    onSetPcControlEnabled: (Boolean) -> Unit,
+    onReconnectPcControl: () -> Unit,
+    onConfigurePcControlPersistence: () -> Unit,
+    onOpenPcControlPairing: (Boolean) -> Unit,
+    onClosePcControlPairing: () -> Unit,
+    onSetPairedPcManagement: (String, Boolean) -> Unit,
+    onRemovePairedPc: (String) -> Unit,
+    onRevokePcControlAccess: () -> Unit,
     onRefreshDatabaseExplorer: () -> Unit,
     onSetDatabaseExplorerMode: (DatabaseExplorerMode) -> Unit,
     onShowDatabaseTables: () -> Unit,
@@ -246,15 +287,38 @@ fun LinkoraApp(
     var selectedProjectId by rememberSaveable { mutableStateOf<String?>("static") }
     var openFolderAfterPrepare by rememberSaveable { mutableStateOf(false) }
     var signInForPublishing by rememberSaveable { mutableStateOf(true) }
+    val context = LocalContext.current
+    var visibleExtensionPackages by remember(context) {
+        mutableStateOf(InstalledExtensionShelfPreferences.load(context))
+    }
+    var customizeInstalledExtensions by rememberSaveable { mutableStateOf(false) }
     val readyProject = projectState as? ProjectWorkspaceState.Ready
     val workspace = readyProject?.workspace
     val selectedProject = projectTemplates.firstOrNull {
         it.id == (selectedProjectId ?: workspace?.kind?.id)
     } ?: projectTemplates.first()
+    val serverManagementAvailable = runtimePackState.modules.hasReadyModule(
+        KnownLinkoraModules.SERVER_MANAGEMENT,
+    )
+    val installedMarketplaceItems = marketplaceInstalledItems(
+        marketplaceState = marketplaceState,
+        runtimePackState = runtimePackState,
+    )
+    val allInstalledExtensions = installedMarketplaceItems.filter {
+        it.type == MarketplaceModuleType.Extension
+    }
+    val visibleInstalledExtensions = visibleExtensionPackages?.let { selectedPackages ->
+        allInstalledExtensions.filter { it.packageName in selectedPackages }
+    } ?: allInstalledExtensions
 
     fun openRuntimeManager(from: CleanRoute) {
         returnRoute = from
         route = CleanRoute.RuntimeManager
+    }
+
+    fun openPcControl(from: CleanRoute) {
+        returnRoute = from
+        route = CleanRoute.PcControl
     }
 
     LaunchedEffect(appMode) {
@@ -281,6 +345,12 @@ fun LinkoraApp(
         }
     }
 
+    LaunchedEffect(serverManagementAvailable, route) {
+        if (!serverManagementAvailable && route == CleanRoute.PcControl) {
+            route = returnRoute
+        }
+    }
+
     BackHandler(enabled = route != CleanRoute.Main || destination != MainDestination.Projects) {
         when (route) {
             CleanRoute.Main -> destination = MainDestination.Projects
@@ -298,6 +368,7 @@ fun LinkoraApp(
                 route = CleanRoute.Project
             }
             CleanRoute.RuntimeManager -> route = returnRoute
+            CleanRoute.PcControl -> route = returnRoute
             CleanRoute.DatabaseExplorer -> route = CleanRoute.Project
         }
     }
@@ -324,8 +395,18 @@ fun LinkoraApp(
                     onCancel = onCancelRuntimeDownload,
                     onInstall = onInstallRuntime,
                     onRemoveInstaller = onRemoveRuntimeInstaller,
+                    pcControlState = pcControlState,
+                    onOpenPcControl = { openPcControl(CleanRoute.RuntimeManager) },
                 )
             }
+
+            CleanRoute.PcControl -> PcControlSettingsScreen(
+                state = pcControlState,
+                onBack = { route = returnRoute },
+                onSetEnabled = onSetPcControlEnabled,
+                onReconnect = onReconnectPcControl,
+                onConfigurePersistence = onConfigurePcControlPersistence,
+            )
 
             CleanRoute.DatabaseExplorer -> {
                 DatabaseExplorerScreen(
@@ -377,19 +458,21 @@ fun LinkoraApp(
             else -> Scaffold(
                 containerColor = WarmPaper,
                 topBar = {
-                    CleanAppBar(
-                        route = route,
-                        destination = destination,
-                        onBack = {
-                            route = when (route) {
-                                CleanRoute.Project -> CleanRoute.Main
-                                CleanRoute.ProjectPicker -> CleanRoute.Main
-                                CleanRoute.WebSignIn -> CleanRoute.Project
-                                else -> CleanRoute.Main
-                            }
-                        },
-                        onAddProject = { route = CleanRoute.ProjectPicker },
-                    )
+                    if (route != CleanRoute.Main || destination != MainDestination.Marketplace) {
+                        CleanAppBar(
+                            route = route,
+                            destination = destination,
+                            onBack = {
+                                route = when (route) {
+                                    CleanRoute.Project -> CleanRoute.Main
+                                    CleanRoute.ProjectPicker -> CleanRoute.Main
+                                    CleanRoute.WebSignIn -> CleanRoute.Project
+                                    else -> CleanRoute.Main
+                                }
+                            },
+                            onAddProject = { route = CleanRoute.ProjectPicker },
+                        )
+                    }
                 },
                 bottomBar = {
                     if (route in setOf(CleanRoute.Main, CleanRoute.Project)) {
@@ -418,6 +501,10 @@ fun LinkoraApp(
                                 projectState = projectState,
                                 nodeRuntimeState = nodeRuntimeState,
                                 phpRuntimeState = phpRuntimeState,
+                                serverManagementAvailable = serverManagementAvailable,
+                                pcControlState = pcControlState,
+                                installedExtensions = visibleInstalledExtensions,
+                                installedExtensionCount = allInstalledExtensions.size,
                                 onOpenProject = { route = CleanRoute.Project },
                                 onNewProject = { route = CleanRoute.ProjectPicker },
                                 onOpenFolder = {
@@ -425,6 +512,30 @@ fun LinkoraApp(
                                     route = CleanRoute.ProjectPicker
                                 },
                                 onRetryProject = onRetryProject,
+                                onSetPcControlEnabled = onSetPcControlEnabled,
+                                onOpenPcControl = { openPcControl(CleanRoute.Main) },
+                                onOpenExtension = onOpenInstalledProvider,
+                                onCustomizeExtensions = { customizeInstalledExtensions = true },
+                            )
+                            MainDestination.Marketplace -> MarketplaceScreen(
+                                state = marketplaceState,
+                                installed = marketplaceInstalledItems(
+                                    marketplaceState = marketplaceState,
+                                    runtimePackState = runtimePackState,
+                                ),
+                                installableIds = marketplaceInstallableIds(
+                                    marketplaceState = marketplaceState,
+                                    runtimePackState = runtimePackState,
+                                ),
+                                installingIds = marketplaceInstallingIds,
+                                onRefresh = onRefreshMarketplace,
+                                onInstall = { listing ->
+                                    marketplaceRuntimeId(listing, runtimePackState)?.let { runtimeId ->
+                                        onDownloadRuntime(runtimeId)
+                                        openRuntimeManager(CleanRoute.Main)
+                                    } ?: onInstallMarketplace(listing)
+                                },
+                                onOpen = onOpenMarketplace,
                             )
                             MainDestination.Activity -> CleanActivityScreen(
                                 workspace = workspace,
@@ -437,7 +548,9 @@ fun LinkoraApp(
                                 authState = authState,
                                 runtimePackState = runtimePackState,
                                 appUpdateState = appUpdateState,
+                                pcControlState = pcControlState,
                                 onOpenRuntimes = { openRuntimeManager(CleanRoute.Main) },
+                                onOpenPcControl = { openPcControl(CleanRoute.Main) },
                                 onSignIn = {
                                     signInForPublishing = false
                                     onSelectAppMode(AppMode.LinkoraManaged)
@@ -556,6 +669,119 @@ fun LinkoraApp(
             }
         }
     }
+    if (customizeInstalledExtensions) {
+        InstalledExtensionShelfDialog(
+            extensions = allInstalledExtensions,
+            selectedPackages = visibleExtensionPackages,
+            onSave = { selectedPackages ->
+                InstalledExtensionShelfPreferences.save(context, selectedPackages)
+                visibleExtensionPackages = selectedPackages
+                customizeInstalledExtensions = false
+            },
+            onDismiss = { customizeInstalledExtensions = false },
+        )
+    }
+}
+
+private fun marketplaceInstalledItems(
+    marketplaceState: MarketplaceUiState,
+    runtimePackState: RuntimePackUiState,
+): List<MarketplaceInstalledItem> {
+    val legacyRuntimes = listOf(
+        runtimePackState.node,
+        runtimePackState.php,
+        runtimePackState.mariaDb,
+        runtimePackState.connector,
+    ).filter { it.state == RuntimePackState.Ready }.map { inspection ->
+        MarketplaceInstalledItem(
+            id = inspection.spec.packageName,
+            name = inspection.spec.displayName.removeSuffix(" Runtime Pack").removeSuffix(" Pack"),
+            packageName = inspection.spec.packageName,
+            version = inspection.spec.runtimeVersion,
+            type = MarketplaceModuleType.Runtime,
+            status = "Ready",
+        )
+    }
+    val legacyModules = runtimePackState.modules.map { inspection ->
+        val descriptor = inspection.descriptor
+        MarketplaceInstalledItem(
+            id = descriptor?.id ?: inspection.packageName,
+            name = descriptor?.name ?: inspection.packageName,
+            packageName = inspection.packageName,
+            version = descriptor?.version.orEmpty(),
+            type = if (descriptor?.kind?.wireValue == "runtime") {
+                MarketplaceModuleType.Runtime
+            } else {
+                MarketplaceModuleType.Extension
+            },
+            status = inspection.state.name,
+        )
+    }
+    val v2Providers = (marketplaceState as? MarketplaceUiState.Ready)
+        ?.let { ready ->
+            ready.discoveredProviders.map { provider ->
+                val listing = ready.catalog.modules.firstOrNull {
+                    it.id == provider.id || it.packageName == provider.packageName
+                }
+                MarketplaceInstalledItem(
+                    id = provider.id,
+                    name = provider.name,
+                    packageName = provider.packageName,
+                    version = provider.version,
+                    type = provider.type,
+                    status = "Installed",
+                    iconUrl = listing?.iconUrl,
+                    openAction = provider.openAction ?: listing?.openAction,
+                    summary = provider.summary.ifBlank { listing?.summary.orEmpty() },
+                )
+            }
+        }
+        .orEmpty()
+    return (legacyRuntimes + legacyModules + v2Providers)
+        .distinctBy { it.packageName to it.id }
+        .sortedBy { it.name.lowercase() }
+}
+
+private fun marketplaceInstallableIds(
+    marketplaceState: MarketplaceUiState,
+    runtimePackState: RuntimePackUiState,
+): Set<String> = (marketplaceState as? MarketplaceUiState.Ready)
+    ?.catalog
+    ?.modules
+    .orEmpty()
+    .mapNotNull { listing ->
+        listing.id.takeIf {
+            marketplaceRuntimeId(listing, runtimePackState) != null ||
+                (listing.published && listing.packageName != null && listing.distribution != null)
+        }
+    }
+    .toSet()
+
+/**
+ * Temporary compatibility bridge for the existing signed runtime-pack installer.
+ * Marketplace metadata must exactly match the release already trusted by that path.
+ */
+private fun marketplaceRuntimeId(
+    listing: MarketplaceListing,
+    runtimePackState: RuntimePackUiState,
+): String? {
+    if (listing.type != MarketplaceModuleType.Runtime || !listing.published) return null
+    val inspection = listOf(
+        runtimePackState.node,
+        runtimePackState.php,
+        runtimePackState.mariaDb,
+        runtimePackState.connector,
+    ).firstOrNull { it.spec.packageName == listing.id } ?: return null
+    val artifact = RuntimePackCatalog.resolve(inspection.spec.id) ?: return null
+    val distribution = listing.distribution ?: return null
+    return inspection.spec.id.takeIf {
+        listing.version == inspection.spec.runtimeVersion &&
+            listing.contractVersion == inspection.spec.protocolVersion &&
+            artifact.abi in listing.architectures &&
+            distribution.url == artifact.downloadUrl &&
+            distribution.sha256 == artifact.archiveSha256 &&
+            distribution.signerSha256 in inspection.spec.trustedSignerSha256
+    }
 }
 
 @Composable
@@ -634,6 +860,13 @@ private fun CleanBottomNavigation(
                 modifier = Modifier.weight(1f),
             )
             CleanNavigationItem(
+                label = "Marketplace",
+                icon = Icons.Rounded.Storefront,
+                selected = selected == MainDestination.Marketplace,
+                onClick = { onSelect(MainDestination.Marketplace) },
+                modifier = Modifier.weight(1f),
+            )
+            CleanNavigationItem(
                 label = "Activity",
                 icon = Icons.Rounded.Timeline,
                 selected = selected == MainDestination.Activity,
@@ -687,10 +920,18 @@ private fun CleanProjectsScreen(
     projectState: ProjectWorkspaceState,
     nodeRuntimeState: NodeRuntimeState,
     phpRuntimeState: PhpRuntimeState,
+    serverManagementAvailable: Boolean,
+    pcControlState: PcControlUiState,
+    installedExtensions: List<MarketplaceInstalledItem>,
+    installedExtensionCount: Int,
     onOpenProject: () -> Unit,
     onNewProject: () -> Unit,
     onOpenFolder: () -> Unit,
     onRetryProject: () -> Unit,
+    onSetPcControlEnabled: (Boolean) -> Unit,
+    onOpenPcControl: () -> Unit,
+    onOpenExtension: (MarketplaceInstalledItem) -> Unit,
+    onCustomizeExtensions: () -> Unit,
 ) {
     val workspace = (projectState as? ProjectWorkspaceState.Ready)?.workspace
     val running = when (workspace?.kind) {
@@ -738,6 +979,15 @@ private fun CleanProjectsScreen(
                 )
             }
         }
+        if (serverManagementAvailable) {
+            item {
+                CleanServerManagementControl(
+                    state = pcControlState,
+                    onSetEnabled = onSetPcControlEnabled,
+                    onOpen = onOpenPcControl,
+                )
+            }
+        }
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -763,6 +1013,248 @@ private fun CleanProjectsScreen(
                 )
             }
         }
+        if (installedExtensionCount > 0) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Installed extensions", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(onClick = onCustomizeExtensions) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text("Customize", modifier = Modifier.padding(start = 5.dp))
+                    }
+                }
+            }
+            if (installedExtensions.isEmpty()) {
+                item {
+                    Text(
+                        "No extensions selected for this shelf.",
+                        color = MutedText,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+            } else {
+                item {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val columns = if (maxWidth >= 320.dp) 4 else 3
+                        val gap = 8.dp
+                        val tileWidth = (maxWidth - gap * (columns - 1)) / columns
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            itemsIndexed(
+                                items = installedExtensions,
+                                key = { _, extension -> extension.packageName },
+                            ) { _, extension ->
+                                CleanInstalledExtensionTile(
+                                    extension = extension,
+                                    tileWidth = tileWidth,
+                                    onClick = { if (extension.openAction != null) onOpenExtension(extension) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstalledExtensionShelfDialog(
+    extensions: List<MarketplaceInstalledItem>,
+    selectedPackages: Set<String>?,
+    onSave: (Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var pendingSelection by remember(extensions, selectedPackages) {
+        mutableStateOf(selectedPackages ?: extensions.map { it.packageName }.toSet())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Customize installed extensions") },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 380.dp)) {
+                Text(
+                    "Choose which extensions appear on Projects.",
+                    color = MutedText,
+                    fontSize = 13.sp,
+                )
+                if (extensions.isEmpty()) {
+                    Text(
+                        "No installed extensions available.",
+                        modifier = Modifier.padding(top = 18.dp),
+                        color = MutedText,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(
+                            items = extensions,
+                            key = { extension -> extension.packageName },
+                        ) { extension ->
+                            val checked = extension.packageName in pendingSelection
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .clickable {
+                                        pendingSelection = if (checked) {
+                                            pendingSelection - extension.packageName
+                                        } else {
+                                            pendingSelection + extension.packageName
+                                        }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MarketplaceModuleIcon(
+                                    iconUrl = extension.iconUrl,
+                                    fallback = Icons.Rounded.Extension,
+                                    modifier = Modifier.size(40.dp),
+                                    containerColor = ActionSurface,
+                                    tint = MutedText,
+                                    contentDescription = extension.name,
+                                    imagePadding = 10.dp,
+                                    shape = RoundedCornerShape(9.dp),
+                                )
+                                Text(
+                                    extension.name,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 10.dp),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                )
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        pendingSelection = if (isChecked) {
+                                            pendingSelection + extension.packageName
+                                        } else {
+                                            pendingSelection - extension.packageName
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(pendingSelection) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun CleanServerManagementControl(
+    state: PcControlUiState,
+    onSetEnabled: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+        color = PaperRaised,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, PaleStone),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.size(44.dp),
+                color = if (state.enabled) Color(0xFFE7F3EC) else ActionSurface,
+                contentColor = if (state.enabled) DustyOlive else MutedText,
+                shape = RoundedCornerShape(7.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.DevicesOther,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+            ) {
+                Text("Server Management", fontWeight = FontWeight.Bold)
+                Text(
+                    text = state.summary,
+                    modifier = Modifier.padding(top = 3.dp),
+                    color = MutedText,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Switch(
+                checked = state.enabled,
+                onCheckedChange = onSetEnabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CleanInstalledExtensionTile(
+    extension: MarketplaceInstalledItem,
+    tileWidth: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(tileWidth)
+            .clickable(enabled = extension.openAction != null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        MarketplaceModuleIcon(
+            iconUrl = extension.iconUrl,
+            fallback = if (extension.type == MarketplaceModuleType.Runtime) {
+                Icons.Rounded.Code
+            } else {
+                Icons.Rounded.Extension
+            },
+            modifier = Modifier.size(76.dp),
+            containerColor = ActionSurface,
+            tint = MutedText,
+            contentDescription = extension.name,
+            imagePadding = 20.dp,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, PaleStone),
+        )
+        Text(
+            extension.name,
+            modifier = Modifier.padding(top = 8.dp),
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+        )
     }
 }
 
@@ -1039,7 +1531,9 @@ private fun CleanSettingsScreen(
     authState: AuthUiState,
     runtimePackState: RuntimePackUiState,
     appUpdateState: AppUpdateState,
+    pcControlState: PcControlUiState,
     onOpenRuntimes: () -> Unit,
+    onOpenPcControl: () -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onCheckForAppUpdate: () -> Unit,
@@ -1082,6 +1576,21 @@ private fun CleanSettingsScreen(
                     onClick = onOpenRuntimes,
                     last = true,
                 )
+            }
+        }
+        if (runtimePackState.modules.hasReadyModule(KnownLinkoraModules.SERVER_MANAGEMENT)) {
+            item { Text("Extensions", style = MaterialTheme.typography.headlineSmall) }
+            item {
+                CleanListGroup {
+                    CleanSettingsRow(
+                        icon = Icons.Rounded.DevicesOther,
+                        title = "Server Management",
+                        subtitle = pcControlState.summary,
+                        value = pcControlState.statusLabel,
+                        onClick = onOpenPcControl,
+                        last = true,
+                    )
+                }
             }
         }
         item { Text("Linkora account", style = MaterialTheme.typography.headlineSmall) }
@@ -2409,11 +2918,13 @@ private fun SetupProgress(currentStep: Int, appMode: AppMode) {
 private fun RuntimeManagerScreen(
     packState: RuntimePackUiState,
     downloadState: RuntimeDownloadUiState,
+    pcControlState: PcControlUiState,
     onBack: () -> Unit,
     onDownload: (String) -> Unit,
     onCancel: (String) -> Unit,
     onInstall: (String) -> Unit,
     onRemoveInstaller: (String) -> Unit,
+    onOpenPcControl: () -> Unit,
 ) {
     val runtimes = listOf(
         packState.node to downloadState["node"],
@@ -2503,6 +3014,53 @@ private fun RuntimeManagerScreen(
                 )
             }
 
+            val officialModules = packState.modules.filter {
+                it.trust != LinkoraModuleTrust.Community
+            }
+            val communityModules = packState.modules.filter {
+                it.trust == LinkoraModuleTrust.Community
+            }
+
+            if (officialModules.isNotEmpty()) {
+                item { Text("Extensions", style = MaterialTheme.typography.headlineSmall) }
+                item {
+                    ModuleListGroup(officialModules, pcControlState, onOpenPcControl)
+                }
+            }
+
+            if (communityModules.isNotEmpty()) {
+                item { Text("Community modules", style = MaterialTheme.typography.headlineSmall) }
+                item {
+                    Surface(
+                        color = OxbloodSoft,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, Oxblood.copy(alpha = 0.28f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Info,
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp),
+                                tint = Oxblood,
+                            )
+                            Text(
+                                text = "These modules are not verified by Linkora. " +
+                                    "Review the publisher, source code, and requested capabilities before enabling one.",
+                                modifier = Modifier.padding(start = 10.dp),
+                                color = Charcoal,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+                item {
+                    ModuleListGroup(communityModules, pcControlState, onOpenPcControl)
+                }
+            }
+
             item { Text("Add-ons", style = MaterialTheme.typography.headlineSmall) }
             item {
                 RuntimePackGroup(
@@ -2534,6 +3092,304 @@ private fun RuntimeManagerScreen(
                         fontSize = 12.sp,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleListGroup(
+    modules: List<LinkoraModuleInspection>,
+    pcControlState: PcControlUiState,
+    onOpenPcControl: () -> Unit,
+) {
+    CleanListGroup {
+        modules.forEachIndexed { index, module ->
+            val descriptor = module.descriptor
+            val isServerManagement = descriptor?.id == KnownLinkoraModules.SERVER_MANAGEMENT
+            CleanSettingsRow(
+                icon = Icons.Rounded.DevicesOther,
+                title = descriptor?.name ?: module.packageName,
+                subtitle = when {
+                    module.trust == LinkoraModuleTrust.Community -> module.message
+                    isServerManagement -> pcControlState.summary
+                    descriptor != null ->
+                        "${descriptor.kind.wireValue} ${descriptor.version} · " +
+                            "${descriptor.capabilities.size} capabilities"
+                    else -> module.message
+                },
+                value = when (module.state) {
+                    LinkoraModuleState.Ready -> when (module.trust) {
+                        LinkoraModuleTrust.Official -> "Official"
+                        LinkoraModuleTrust.Verified -> "Verified"
+                        LinkoraModuleTrust.Community -> "Community"
+                    }
+                    LinkoraModuleState.Incompatible -> "Update"
+                    LinkoraModuleState.Invalid -> "Blocked"
+                },
+                onClick = if (
+                    isServerManagement &&
+                    module.state == LinkoraModuleState.Ready &&
+                    module.trust != LinkoraModuleTrust.Community
+                ) {
+                    onOpenPcControl
+                } else {
+                    null
+                },
+                last = index == modules.lastIndex,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PcControlSettingsScreen(
+    state: PcControlUiState,
+    onBack: () -> Unit,
+    onSetEnabled: (Boolean) -> Unit,
+    onReconnect: () -> Unit,
+    onConfigurePersistence: () -> Unit,
+) {
+    val canEnable = state.status !in setOf(
+        PcControlStatus.NotInstalled,
+        PcControlStatus.SignatureMismatch,
+    )
+    Scaffold(
+        containerColor = WarmPaper,
+        topBar = {
+            Surface(modifier = Modifier.fillMaxWidth(), color = PaperRaised) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .height(64.dp)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        "Server Management",
+                        modifier = Modifier.padding(start = 6.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+        },
+    ) { scaffoldPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            item {
+                Text("Server Management", style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    "Open a phone-hosted dashboard from any browser on the same local network.",
+                    modifier = Modifier.padding(top = 5.dp),
+                    color = MutedText,
+                )
+            }
+            item {
+                CleanListGroup {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CleanRowIcon(Icons.Rounded.DevicesOther)
+                        Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                            Text("Enable Linkora Panel", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (canEnable) "The optional extension serves the dashboard from this phone."
+                                else state.summary,
+                                modifier = Modifier.padding(top = 2.dp),
+                                color = MutedText,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Switch(
+                            checked = state.enabled,
+                            onCheckedChange = onSetEnabled,
+                            enabled = canEnable,
+                        )
+                    }
+                }
+            }
+            item { Text("Status", style = MaterialTheme.typography.headlineSmall) }
+            item {
+                CleanListGroup {
+                    CleanSettingsRow(
+                        icon = Icons.Rounded.DevicesOther,
+                        title = state.statusLabel,
+                        subtitle = state.summary,
+                        value = state.installedVersion ?: "Extension",
+                        onClick = null,
+                    )
+                    CleanSettingsRow(
+                        icon = Icons.Rounded.Info,
+                        title = "Extension session",
+                        subtitle = if (state.sessionExpiresAtEpochMs != null) {
+                            "Authenticated locally between the Linkora app and extension."
+                        } else {
+                            "No active credential is available."
+                        },
+                        value = if (state.sessionExpiresAtEpochMs != null) "Active" else "None",
+                        onClick = null,
+                        last = true,
+                    )
+                }
+            }
+            if (state.enabled && canEnable) {
+                item { Text("Background reliability", style = MaterialTheme.typography.headlineSmall) }
+                item {
+                    CleanListGroup {
+                        CleanSettingsRow(
+                            icon = Icons.Rounded.Notifications,
+                            title = "Service notifications",
+                            subtitle = "Required for Android to keep both foreground services active.",
+                            value = if (
+                                state.mainNotificationsAllowed && state.extensionNotificationsAllowed
+                            ) "Allowed" else "Action needed",
+                            onClick = null,
+                        )
+                        CleanSettingsRow(
+                            icon = Icons.Rounded.Settings,
+                            title = "Battery optimization",
+                            subtitle = if (state.mainBatteryExempt && state.extensionBatteryExempt) {
+                                "Linkora and its extension may continue while the screen is off."
+                            } else {
+                                "Allow Linkora and the extension to run without battery restrictions."
+                            },
+                            value = if (state.mainBatteryExempt && state.extensionBatteryExempt) {
+                                "Unrestricted"
+                            } else {
+                                "Action needed"
+                            },
+                            onClick = onConfigurePersistence,
+                            last = true,
+                        )
+                    }
+                }
+                if (!state.persistenceReady) {
+                    item {
+                        ActionButton(
+                            label = "Configure Android persistence",
+                            onClick = onConfigurePersistence,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = ActionStyle.Primary,
+                        )
+                    }
+                    item {
+                        Text(
+                            "On TECNO devices, also enable Auto-start and background activity for Linkora and Linkora Server Management in Phone Master or Battery Lab.",
+                            color = MutedText,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            if (state.enabled && canEnable) {
+                item {
+                    Text(
+                        text = "Dashboard address",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Charcoal,
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                    )
+                }
+                item {
+                    CleanListGroup {
+                        CleanSettingsRow(
+                            icon = Icons.Rounded.Wifi,
+                            title = "Open on your PC or laptop",
+                            subtitle = when {
+                                state.lanAddress != null ->
+                                    "http://${state.lanAddress}:${state.lanPort}  (same Wi-Fi or LAN)"
+                                state.transportReason.isNotBlank() -> state.transportReason
+                                else -> "Waiting for the extension to start its local listener."
+                            },
+                            value = state.transportState,
+                            onClick = if (state.transportState != "listening") onReconnect else null,
+                            last = true,
+                        )
+                    }
+                }
+            }
+            item {
+                CleanListGroup {
+                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp)) {
+                        Text(
+                            text = "Recent server activity",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = Charcoal,
+                        )
+                        if (state.auditEvents.isEmpty()) {
+                            Text(
+                                text = "No server activity recorded yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedText,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        } else {
+                            state.auditEvents.forEach { event ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${event.type} · ${event.outcome}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Charcoal,
+                                        )
+                                        if (event.subject.isNotBlank()) {
+                                            Text(
+                                                text = event.subject,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MutedText,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = formatPcControlClock(event.atEpochMs),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MutedText,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.enabled) {
+                item {
+                    ActionButton(
+                        label = "Reconnect extension",
+                        onClick = onReconnect,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = ActionStyle.Neutral,
+                    )
+                }
+                item {
+                    ActionButton(
+                        label = "Disable server management",
+                        onClick = { onSetEnabled(false) },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = ActionStyle.Destructive,
+                    )
+                }
+            }
+            item {
+                Text(
+                    "The dashboard is served by this Android phone and stays on the local network. While enabled, devices on the same LAN can open it and use the fixed server controls. It cannot run arbitrary shell commands or reveal credentials.",
+                    color = MutedText,
+                    fontSize = 12.sp,
+                )
             }
         }
     }
@@ -2805,6 +3661,12 @@ private fun projectNeedsRuntime(
     "node" -> runtimePackState.node.state != RuntimePackState.Ready
     "php" -> runtimePackState.php.state != RuntimePackState.Ready
     else -> false
+}
+
+private fun formatPcControlClock(epochMs: Long?): String {
+    if (epochMs == null || epochMs <= 0L) return "unknown"
+    val formatter = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+    return formatter.format(java.util.Date(epochMs))
 }
 
 private fun formatDownloadSize(bytes: Long): String = when {

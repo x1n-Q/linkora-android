@@ -246,6 +246,7 @@ class MariaDbRuntimeService : Service() {
             "--skip-name-resolve",
             "--skip-host-cache",
             "--max-connections=16",
+            "--max-allowed-packet=16M",
             "--innodb-buffer-pool-size=32M",
             "--innodb-use-native-aio=0",
             "--key-buffer-size=4M",
@@ -493,6 +494,10 @@ class MariaDbRuntimeService : Service() {
         fun start(context: Context) = send(context, ACTION_START)
 
         fun restart(context: Context) = send(context, ACTION_RESTART)
+
+        fun wasRequested(context: Context): Boolean =
+            context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_RUNTIME_REQUESTED, false)
 
         fun stop(context: Context) {
             context.startService(

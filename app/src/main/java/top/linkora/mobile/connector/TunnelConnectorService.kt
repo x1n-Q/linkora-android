@@ -84,6 +84,7 @@ class TunnelConnectorService : Service() {
         RuntimeProcessTerminator.terminate(connectorProcess)
         connectorProcess = null
         TunnelConnectorStatus.update(TunnelConnectorState.Starting(hostname))
+        TunnelConnectorStatus.appendLog("Starting public connector for $hostname", clear = true)
         startForeground(NOTIFICATION_ID, buildNotification(hostname, "Connecting"))
 
         connectorJob = scope.launch {
@@ -114,6 +115,7 @@ class TunnelConnectorService : Service() {
                 process.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         connectorContext.ensureActive()
+                        TunnelConnectorStatus.appendLog(line)
                         if (!registered && line.indicatesRegistration()) {
                             registered = true
                             TunnelConnectorStatus.update(TunnelConnectorState.Running(hostname))

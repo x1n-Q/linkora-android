@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -31,30 +32,270 @@ class ProjectWorkspaceManager(private val context: Context) {
             exportToAppDocuments(definition)
         }
 
+        val workspace = resolveWorkspace(kind)
+        // Commit the selection only after the target workspace has passed its
+        // entry-point and access checks. A failed activation must leave the
+        // previously working project selected.
         preferences.edit().putString(ACTIVE_KIND_KEY, kind.id).apply()
-        val workspace = selectedTreeUri(kind)?.let { uri ->
+        activateLocalOrigin(kind)
+        return workspace
+    }
+
+    /** Re-reads the active project without exporting files or changing services. */
+    fun inspectActiveProject(): ProjectWorkspace = resolveWorkspace(activeKind())
+
+    private fun resolveWorkspace(kind: ProjectKind): ProjectWorkspace {
+        val definition = definitionFor(kind)
+        return panelSourceDirectory(kind).takeIf { panelSourceEnabled(kind) }?.let { directory ->
+            buildDirectoryWorkspace(directory, kind)
+        } ?: selectedTreeUri(kind)?.let { uri ->
             runCatching { buildTreeWorkspace(uri, kind) }.getOrElse {
                 clearSelectedTree(kind)
                 null
             }
         } ?: starterWorkspace(definition)
-        activateLocalOrigin(kind)
-        return workspace
     }
 
     fun selectProjectTree(uri: Uri): ProjectWorkspace {
         require(uri.scheme == "content") { "Choose a folder from Android Files." }
         val kind = activeKind()
-        preferences.edit().remove(launchCommandKey(kind)).apply()
+        preferences.edit()
+            .remove(launchCommandKey(kind))
+            .putBoolean(panelSourceKey(kind), false)
+            .apply()
         val workspace = buildTreeWorkspace(uri, kind)
         preferences.edit().putString(selectedTreeKey(kind), uri.toString()).apply()
         activateLocalOrigin(kind)
         return workspace
     }
 
+    /** Writes one bounded source file uploaded through the phone-hosted panel. */
+    @Synchronized
+    fun writePanelProjectFile(
+        kind: ProjectKind,
+        relativePath: String,
+        contents: ByteArray,
+        resetProject: Boolean = false,
+    ): ProjectWorkspace {
+        require(contents.size <= MAX_PANEL_FILE_BYTES) {
+            "Each uploaded source file must be 128 KB or smaller."
+        }
+        val segments = relativePath
+            .replace('\\', '/')
+            .trim('/')
+            .split('/')
+        require(segments.isNotEmpty() && segments.size <= MAX_TREE_DEPTH) {
+            "The uploaded file path is invalid."
+        }
+
+        val root = panelSourceDirectory(kind)
+        if (resetProject && root.exists()) {
+            check(root.deleteRecursively()) { "The previous uploaded project could not be cleared." }
+        }
+        root.apply {
+            check(mkdirs() || isDirectory) { "The phone could not create the project workspace." }
+        }
+        val guard = ProjectImportGuard(root)
+        var parent = root
+        segments.dropLast(1).forEach { segment ->
+            parent = guard.resolveChild(parent, segment)
+        }
+        val destination = guard.resolveChild(parent, segments.last())
+        check(!destination.isDirectory) {
+            "A project folder cannot be replaced with an uploaded file."
+        }
+
+        val usage = panelProjectUsage(root)
+        val newEntries = segments.indices.count { index ->
+            File(root, segments.take(index + 1).joinToString(File.separator)).let { !it.exists() }
+        }
+        require(usage.entries + newEntries <= MAX_PANEL_PROJECT_ENTRIES) {
+            "The uploaded project contains too many files and folders."
+        }
+        val replacedBytes = destination.takeIf(File::isFile)?.length() ?: 0L
+        require(usage.bytes - replacedBytes + contents.size <= MAX_PANEL_PROJECT_BYTES) {
+            "The uploaded project exceeds the 1 GB project limit."
+        }
+
+        segments.dropLast(1).fold(root) { directory, segment ->
+            File(directory, segment).also { child ->
+                check(child.mkdirs() || child.isDirectory) {
+                    "The phone could not create a project folder."
+                }
+            }
+        }
+        val temporary = File.createTempFile(".linkora-panel-", ".tmp", parent)
+        try {
+            ByteArrayInputStream(contents).use { input ->
+                guard.copyFile(input, temporary, contents.size.toLong(), relativePath)
+            }
+            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temporary.delete()
+        }
+
+        clearSelectedTree(kind)
+        preferences.edit().apply {
+            putBoolean(panelSourceKey(kind), true)
+            if (resetProject) remove(launchCommandKey(kind))
+        }.apply()
+        return buildDirectoryWorkspace(root, kind, validateEntryPoint = false)
+    }
+
+    /** Validates a completed panel upload before making it the active project. */
+    @Synchronized
+    fun finalizePanelProject(kind: ProjectKind): ProjectWorkspace {
+        check(panelSourceEnabled(kind)) { "Upload the project files before activating it." }
+        val workspace = buildDirectoryWorkspace(
+            panelSourceDirectory(kind),
+            kind,
+            validateEntryPoint = true,
+        )
+        preferences.edit().putString(ACTIVE_KIND_KEY, kind.id).apply()
+        ProjectWorkspaceChanges.notifyChanged(kind)
+        return workspace
+    }
+
+    @Synchronized
+    fun renameProject(kind: ProjectKind, value: String): ProjectWorkspace {
+        val name = value.trim().replace(Regex("\\s+"), " ")
+        require(name.length in 1..48 && name.none(Char::isISOControl)) {
+            "Use a project name between 1 and 48 characters."
+        }
+        preferences.edit().putString(projectNameKey(kind), name).apply()
+        val workspace = panelSourceDirectory(kind).takeIf { panelSourceEnabled(kind) }?.let { directory ->
+            buildDirectoryWorkspace(directory, kind)
+        } ?: selectedTreeUri(kind)?.let { uri ->
+            buildTreeWorkspace(uri, kind)
+        } ?: starterWorkspace(definitionFor(kind))
+        ProjectWorkspaceChanges.notifyChanged(kind)
+        return workspace
+    }
+
     fun activeKind(): ProjectKind = ProjectKind.fromId(
         preferences.getString(ACTIVE_KIND_KEY, ProjectKind.Static.id),
     )
+
+    /**
+     * Purely inspects all configured workspaces without exporting starter files
+     * or starting services. Safe for headless status reads.
+     */
+    fun inspectAllWorkspaces(): List<InspectedProjectWorkspace> {
+        val active = activeKind()
+        return ProjectKind.entries.map { kind ->
+            val definition = definitionFor(kind)
+            val panelDirectory = panelSourceDirectory(kind).takeIf { panelSourceEnabled(kind) }
+            val treeUri = selectedTreeUri(kind)
+            val storageBytes = existingRuntimeProjectDirectory(kind)?.let(::directorySizeBytes)
+                ?: panelDirectory?.let(::directorySizeBytes)
+            if (panelDirectory != null) {
+                runCatching {
+                    InspectedProjectWorkspace(
+                        workspace = buildDirectoryWorkspace(panelDirectory, kind, validateEntryPoint = false),
+                        isActive = kind == active,
+                        storageBytes = storageBytes,
+                        available = true,
+                    )
+                }.getOrElse { error ->
+                    InspectedProjectWorkspace(
+                        workspace = starterWorkspace(definition).copy(
+                            name = customProjectName(
+                                kind,
+                                "Panel ${kind.id.replaceFirstChar(Char::uppercase)} Project",
+                            ),
+                            visibleLocation = "Linkora private storage",
+                            isStarter = false,
+                        ),
+                        isActive = kind == active,
+                        storageBytes = storageBytes,
+                        available = false,
+                        unavailableReason = error.message ?: "The uploaded project is unavailable.",
+                    )
+                }
+            } else if (treeUri != null) {
+                runCatching {
+                    val workspace = buildTreeWorkspace(treeUri, kind)
+                    InspectedProjectWorkspace(
+                        workspace = workspace,
+                        isActive = kind == active,
+                        storageBytes = storageBytes,
+                        available = true,
+                    )
+                }.getOrElse { error ->
+                    InspectedProjectWorkspace(
+                        workspace = starterWorkspace(definition).copy(
+                            name = customProjectName(
+                                kind,
+                                "${definition.displayName} (folder unavailable)",
+                            ),
+                            visibleLocation = treeLocation(treeUri),
+                            isStarter = false,
+                        ),
+                        isActive = kind == active,
+                        storageBytes = storageBytes,
+                        available = false,
+                        unavailableReason = error.message ?: "Selected folder is no longer accessible.",
+                    )
+                }
+            } else {
+                InspectedProjectWorkspace(
+                    workspace = starterWorkspace(definition),
+                    isActive = kind == active,
+                    storageBytes = storageBytes,
+                    available = true,
+                )
+            }
+        }
+    }
+
+    private fun existingRuntimeProjectDirectory(kind: ProjectKind): File? = when (kind) {
+        ProjectKind.Static -> null
+        ProjectKind.Node -> {
+            val sourceKey = projectSourceKey(ProjectKind.Node)
+            val projectId = MessageDigest.getInstance("SHA-256")
+                .digest(sourceKey.toByteArray())
+                .joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and 0xff) }
+                .take(24)
+            File(context.filesDir, "$NODE_RUNTIME_PROJECT_ROOT/$projectId").takeIf(File::isDirectory)
+        }
+        ProjectKind.Php -> {
+            val sourceKey = projectSourceKey(ProjectKind.Php)
+            val projectId = MessageDigest.getInstance("SHA-256")
+                .digest(sourceKey.toByteArray())
+                .joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and 0xff) }
+                .take(24)
+            File(context.filesDir, "$PHP_RUNTIME_PROJECT_ROOT/$projectId").takeIf(File::isDirectory)
+        }
+    }
+
+    private fun directorySizeBytes(root: File): Long {
+        var total = 0L
+        var visited = 0
+        fun walk(file: File) {
+            if (visited >= 5_000) return
+            visited += 1
+            if (file.isFile) {
+                total += file.length()
+            } else if (file.isDirectory) {
+                file.listFiles()?.forEach(::walk)
+            }
+        }
+        walk(root)
+        return total
+    }
+
+    private fun panelProjectUsage(root: File): PanelProjectUsage {
+        var entries = 0
+        var bytes = 0L
+        root.walkTopDown().drop(1).take(MAX_PANEL_PROJECT_ENTRIES + 1).forEach { file ->
+            entries += 1
+            require(entries <= MAX_PANEL_PROJECT_ENTRIES) {
+                "The uploaded project contains too many files and folders."
+            }
+            if (file.isFile) bytes += file.length()
+        }
+        return PanelProjectUsage(entries = entries, bytes = bytes)
+    }
 
     fun updateLaunchCommand(value: String): ProjectWorkspace {
         val kind = activeKind()
@@ -72,8 +313,13 @@ class ProjectWorkspaceManager(private val context: Context) {
             }
         }
 
+        val panelDirectory = panelSourceDirectory(ProjectKind.Node).takeIf {
+            panelSourceEnabled(ProjectKind.Node)
+        }
         val selectedTree = selectedTreeUri(ProjectKind.Node)
-        val importedFiles = if (selectedTree != null) {
+        val importedFiles = if (panelDirectory != null) {
+            copyDirectory(panelDirectory, runtimeDirectory)
+        } else if (selectedTree != null) {
             val rootId = DocumentsContract.getTreeDocumentId(selectedTree)
             val importGuard = ProjectImportGuard(runtimeDirectory)
             buildSet {
@@ -111,8 +357,13 @@ class ProjectWorkspaceManager(private val context: Context) {
             }
         }
 
+        val panelDirectory = panelSourceDirectory(ProjectKind.Php).takeIf {
+            panelSourceEnabled(ProjectKind.Php)
+        }
         val selectedTree = selectedTreeUri(ProjectKind.Php)
-        val importedFiles = if (selectedTree != null) {
+        val importedFiles = if (panelDirectory != null) {
+            copyDirectory(panelDirectory, runtimeDirectory)
+        } else if (selectedTree != null) {
             val rootId = DocumentsContract.getTreeDocumentId(selectedTree)
             val importGuard = ProjectImportGuard(runtimeDirectory)
             buildSet {
@@ -155,6 +406,10 @@ class ProjectWorkspaceManager(private val context: Context) {
             return null
         }
 
+        if (activeKind() == ProjectKind.Static && panelSourceEnabled(ProjectKind.Static)) {
+            return openDirectoryFile(panelSourceDirectory(ProjectKind.Static), safePath)
+        }
+
         selectedTreeUri(ProjectKind.Static)?.let { treeUri ->
             return runCatching { openTreeFile(treeUri, safePath) }.getOrNull()
         }
@@ -186,7 +441,7 @@ class ProjectWorkspaceManager(private val context: Context) {
             else -> null
         }
         return ProjectWorkspace(
-            name = definition.displayName,
+            name = customProjectName(definition.kind, definition.displayName),
             visibleLocation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 "Download/LinkoraProjects/${definition.slug}"
             } else {
@@ -228,6 +483,26 @@ class ProjectWorkspaceManager(private val context: Context) {
     }
 
     private fun selectedTreeKey(kind: ProjectKind) = "selected_tree_uri_${kind.id}"
+
+    private fun panelSourceKey(kind: ProjectKind) = "panel_source_${kind.id}"
+
+    private fun panelSourceEnabled(kind: ProjectKind): Boolean =
+        preferences.getBoolean(panelSourceKey(kind), false) && panelSourceDirectory(kind).isDirectory
+
+    private fun panelSourceDirectory(kind: ProjectKind): File =
+        File(context.filesDir, "$PANEL_PROJECT_ROOT/${kind.id}")
+
+    private fun projectNameKey(kind: ProjectKind) = "project_name_${kind.id}"
+
+    private fun customProjectName(kind: ProjectKind, fallback: String): String = (
+        preferences.getString(projectNameKey(kind), null)
+            ?: preferences.getString("panel_project_name_${kind.id}", null)
+        )?.takeIf(String::isNotBlank) ?: fallback
+
+    private fun projectSourceKey(kind: ProjectKind): String = when {
+        panelSourceEnabled(kind) -> "linkora-panel-${kind.id}"
+        else -> selectedTreeUri(kind)?.toString() ?: "linkora-${kind.id}-starter"
+    }
 
     private fun launchCommandKey(kind: ProjectKind) = "launch_command_${kind.id}"
 
@@ -276,7 +551,7 @@ class ProjectWorkspaceManager(private val context: Context) {
         }
 
         return ProjectWorkspace(
-            name = root.name.ifBlank { "Local project" },
+            name = customProjectName(kind, root.name.ifBlank { "Local project" }),
             visibleLocation = treeLocation(treeUri),
             files = children
                 .sortedWith(compareBy<DocumentEntry>({ !it.isDirectory }, { it.name.lowercase() }))
@@ -308,6 +583,72 @@ class ProjectWorkspaceManager(private val context: Context) {
                     if (children.any { it.name == "artisan" && !it.isDirectory }) {
                         add(PHP_ARTISAN_COMMAND)
                     }
+                }
+                ProjectKind.Static -> emptyList()
+            },
+            hasDependencies = nodeInspection?.hasDependencies ?: false,
+            sqliteCompatibilityDrivers = nodeInspection?.sqliteCompatibilityDrivers.orEmpty(),
+        )
+    }
+
+    private fun buildDirectoryWorkspace(
+        directory: File,
+        kind: ProjectKind,
+        validateEntryPoint: Boolean = true,
+    ): ProjectWorkspace {
+        val root = directory.canonicalFile
+        check(root.isDirectory) { "The uploaded project folder is unavailable." }
+        val children = root.listFiles().orEmpty()
+        val nodeInspection = if (kind == ProjectKind.Node) {
+            if (validateEntryPoint) inspectNodeDirectory(root) else runCatching { inspectNodeDirectory(root) }.getOrNull()
+        } else {
+            null
+        }
+        val hasPhpIndex = File(root, PHP_ENTRY_POINT).isFile
+        val hasArtisan = File(root, "artisan").isFile && File(root, "public/index.php").isFile
+        if (validateEntryPoint) {
+            when (kind) {
+                ProjectKind.Static -> check(File(root, "index.html").isFile) {
+                    "Upload an index.html file before starting this static project."
+                }
+                ProjectKind.Php -> check(hasPhpIndex || hasArtisan) {
+                    "Upload index.php or a Laravel artisan project before starting PHP."
+                }
+                ProjectKind.Node -> Unit
+            }
+        }
+        return ProjectWorkspace(
+            name = customProjectName(
+                kind,
+                "Panel ${kind.id.replaceFirstChar { it.uppercase() }} Project",
+            ),
+            visibleLocation = "Linkora private storage on this phone",
+            files = children
+                .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+                .take(MAX_VISIBLE_FILES)
+                .map { if (it.isDirectory) "${it.name}/" else it.name },
+            localUrl = LOCAL_URL,
+            isStarter = false,
+            kind = kind,
+            entryPoint = nodeInspection?.entryPoint ?: if (kind == ProjectKind.Php && hasPhpIndex) {
+                PHP_ENTRY_POINT
+            } else {
+                null
+            },
+            launchCommand = when (kind) {
+                ProjectKind.Node -> storedLaunchCommand(kind) ?: nodeInspection?.defaultCommand
+                ProjectKind.Php -> storedLaunchCommand(kind) ?: if (hasArtisan) {
+                    PHP_ARTISAN_COMMAND
+                } else {
+                    PHP_SERVER_COMMAND
+                }
+                ProjectKind.Static -> null
+            },
+            availableCommands = when (kind) {
+                ProjectKind.Node -> nodeInspection?.commands.orEmpty()
+                ProjectKind.Php -> buildList {
+                    if (hasPhpIndex) add(PHP_SERVER_COMMAND)
+                    if (hasArtisan) add(PHP_ARTISAN_COMMAND)
                 }
                 ProjectKind.Static -> emptyList()
             },
@@ -458,6 +799,14 @@ class ProjectWorkspaceManager(private val context: Context) {
         )
     }
 
+    private fun openDirectoryFile(root: File, path: String): ProjectFile? {
+        val canonicalRoot = root.canonicalFile
+        val file = File(canonicalRoot, path).canonicalFile
+        val inside = file.path.startsWith("${canonicalRoot.path}${File.separator}")
+        if (!inside || !file.isFile) return null
+        return ProjectFile(file.inputStream(), file.length(), file.name.mimeType())
+    }
+
     private fun copyTree(
         treeUri: Uri,
         parentId: String,
@@ -548,6 +897,47 @@ class ProjectWorkspaceManager(private val context: Context) {
             }
             add(relativePath)
         }
+    }
+
+    private fun copyDirectory(source: File, destination: File): Set<String> {
+        val guard = ProjectImportGuard(destination)
+        val importedFiles = linkedSetOf<String>()
+
+        fun copy(currentSource: File, currentDestination: File, relativeParent: String, depth: Int) {
+            check(depth <= MAX_TREE_DEPTH) { "The project folder is nested too deeply." }
+            guard.requireWorkspaceDirectory(currentDestination)
+            check(currentDestination.mkdirs() || currentDestination.isDirectory) {
+                "The private runtime workspace could not be created."
+            }
+            currentSource.listFiles().orEmpty().forEach { entry ->
+                if (entry.name in IGNORED_NODE_DIRECTORIES) return@forEach
+                val relativePath = if (relativeParent.isBlank()) entry.name else "$relativeParent/${entry.name}"
+                val output = guard.resolveChild(currentDestination, entry.name)
+                if (entry.isDirectory) {
+                    if (output.isFile) check(output.delete()) {
+                        "A previous project file could not be replaced with a directory."
+                    }
+                    copy(entry, output, relativePath, depth + 1)
+                } else if (entry.isFile) {
+                    if (output.isDirectory) check(output.deleteRecursively()) {
+                        "A previous project directory could not be replaced with a file."
+                    }
+                    val temporary = File.createTempFile(".linkora-import-", ".tmp", currentDestination)
+                    try {
+                        entry.inputStream().use { input ->
+                            guard.copyFile(input, temporary, entry.length(), relativePath)
+                        }
+                        Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    } finally {
+                        temporary.delete()
+                    }
+                    importedFiles += relativePath
+                }
+            }
+        }
+
+        copy(source.canonicalFile, destination.canonicalFile, "", 0)
+        return importedFiles
     }
 
     private fun updateImportedSourceManifest(
@@ -840,6 +1230,10 @@ class ProjectWorkspaceManager(private val context: Context) {
         private val SQLITE_COMPATIBILITY_DRIVERS = listOf("better-sqlite3", "sqlite3")
         private const val NODE_RUNTIME_PROJECT_ROOT = "node/projects"
         private const val PHP_RUNTIME_PROJECT_ROOT = "php/projects"
+        private const val PANEL_PROJECT_ROOT = "panel-projects"
+        const val MAX_PANEL_FILE_BYTES = 128 * 1024
+        private const val MAX_PANEL_PROJECT_BYTES = 1024L * 1024L * 1024L
+        private const val MAX_PANEL_PROJECT_ENTRIES = 20_000
         private const val PHP_ENTRY_POINT = "index.php"
         private const val PHP_SERVER_COMMAND = "php -S {HOST}:{PORT} -t ."
         private const val PHP_ARTISAN_COMMAND =
@@ -872,6 +1266,11 @@ private data class ProjectDefinition(
     val downloadPath: String
         get() = "Download/LinkoraProjects/$slug/"
 }
+
+private data class PanelProjectUsage(
+    val entries: Int,
+    val bytes: Long,
+)
 
 private data class NodeManifest(
     val main: String?,

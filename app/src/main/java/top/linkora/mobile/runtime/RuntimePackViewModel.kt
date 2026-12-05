@@ -9,12 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.linkora.mobile.module.LinkoraModuleInspection
+import top.linkora.mobile.module.LinkoraModuleRegistry
 
 data class RuntimePackUiState(
     val node: RuntimePackInspection,
     val php: RuntimePackInspection,
     val mariaDb: RuntimePackInspection,
     val connector: RuntimePackInspection,
+    val modules: List<LinkoraModuleInspection> = emptyList(),
 )
 
 class RuntimePackViewModel(application: Application) : AndroidViewModel(application) {
@@ -61,5 +64,6 @@ class RuntimePackViewModel(application: Application) : AndroidViewModel(applicat
         php = RuntimePacks.inspectPhp(getApplication()),
         mariaDb = RuntimePacks.inspectMariaDb(getApplication()),
         connector = RuntimePacks.inspectConnector(getApplication()),
+        modules = LinkoraModuleRegistry(getApplication()).discover(),
     )
 }

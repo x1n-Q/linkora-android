@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Linkora</string>
+    <string name="pc_control_broker_permission_label">Linkora PC Control broker</string>
+    <string name="pc_control_broker_channel_name">Server Management</string>
+    <string name="pc_control_broker_channel_description">Keeps the phone-hosted management dashboard available.</string>
+    <string name="pc_control_broker_notification_title">Server Management is active</string>
+    <string name="pc_control_broker_notification_text">The phone dashboard remains available while the screen is off.</string>
 </resources>

@@ -447,6 +447,10 @@ class PhpRuntimeService : Service() {
 
         fun restart(context: Context) = send(context, ACTION_RESTART)
 
+        fun wasRequested(context: Context): Boolean =
+            context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_RUNTIME_REQUESTED, false)
+
         fun stop(context: Context) {
             context.startService(Intent(context, PhpRuntimeService::class.java).setAction(ACTION_STOP))
         }

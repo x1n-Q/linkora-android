@@ -14,12 +14,14 @@ import top.linkora.mobile.publish.TunnelAccess
 class LinkoraApi(
     private val baseUrl: String = "https://api.linkora.top",
 ) {
-    suspend fun startDeviceAuthorization(): DeviceAuthorization = withContext(Dispatchers.IO) {
+    suspend fun startDeviceAuthorization(
+        clientName: String = "Linkora Android",
+    ): DeviceAuthorization = withContext(Dispatchers.IO) {
         val data = requestObject(
             path = "/api/desktop/device/start",
             method = "POST",
             body = JSONObject()
-                .put("clientName", "Linkora Android")
+                .put("clientName", clientName.take(80))
                 .toString(),
         )
 

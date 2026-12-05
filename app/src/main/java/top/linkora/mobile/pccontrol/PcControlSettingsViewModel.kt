@@ -1,0 +1,305 @@
+package top.linkora.mobile.pccontrol
+
+import android.Manifest
+import android.app.Application
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import top.linkora.mobile.BuildConfig
+import top.linkora.pccontrol.contract.transport.PcControlAuditEvent
+import top.linkora.pccontrol.contract.transport.PcControlTransport
+
+enum class PcControlStatus {
+    NotInstalled,
+    SignatureMismatch,
+    Disabled,
+    Waiting,
+    Connected,
+}
+
+data class PcControlUiState(
+    val status: PcControlStatus = PcControlStatus.NotInstalled,
+    val installedVersion: String? = null,
+    val enabled: Boolean = false,
+    val lastHandshakeAtEpochMs: Long? = null,
+    val sessionExpiresAtEpochMs: Long? = null,
+    val lanAddress: String? = null,
+    val lanPort: Int = PcControlTransport.DEFAULT_PORT,
+    val transportState: String = "stopped",
+    val transportReason: String = "",
+    val pairingCode: String? = null,
+    val pairingExpiresAtEpochMs: Long? = null,
+    val pairingAttemptsLeft: Int = 0,
+    val pairingAllowManagement: Boolean = true,
+    val pairedPcs: List<PcControlPairedClient> = emptyList(),
+    val auditEvents: List<PcControlAuditEvent> = emptyList(),
+    val mainNotificationsAllowed: Boolean = true,
+    val extensionNotificationsAllowed: Boolean = true,
+    val mainBatteryExempt: Boolean = false,
+    val extensionBatteryExempt: Boolean = false,
+) {
+    val persistenceReady: Boolean
+        get() = mainNotificationsAllowed && extensionNotificationsAllowed &&
+            mainBatteryExempt && extensionBatteryExempt
+
+    val statusLabel: String
+        get() = when (status) {
+            PcControlStatus.NotInstalled -> "Not installed"
+            PcControlStatus.SignatureMismatch -> "Untrusted"
+            PcControlStatus.Disabled -> "Off"
+            PcControlStatus.Waiting -> "Connecting"
+            PcControlStatus.Connected -> "Ready"
+        }
+
+    val summary: String
+        get() = when (status) {
+            PcControlStatus.NotInstalled -> "Install the optional Linkora Server Management extension first."
+            PcControlStatus.SignatureMismatch -> "The installed extension has a different signing certificate."
+            PcControlStatus.Disabled -> "The phone-hosted dashboard is disabled."
+            PcControlStatus.Waiting -> "Waiting for the extension to complete its secure handshake."
+            PcControlStatus.Connected -> "The dashboard is available from this phone's LAN address."
+        }
+}
+
+class PcControlSettingsViewModel(application: Application) : AndroidViewModel(application) {
+    private val appContext = application.applicationContext
+    private val sessionStore = PcControlSessionStore(appContext)
+    private val transport = PcControlTransportController.get(appContext)
+    private val inspector = PcControlCallerInspector(appContext)
+    private val telemetry = PhoneTelemetryCollector(appContext)
+    private val _state = MutableStateFlow(PcControlUiState())
+    val state = _state.asStateFlow()
+
+    private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
+    private var lastReactivationAtEpochMs = 0L
+    private var openedThisSession = false
+
+    init {
+        sessionStore.registerListener(preferencesListener)
+        transport.registerListener(preferencesListener)
+        if (sessionStore.snapshot().enabled) {
+            runCatching { PcControlBrokerService.start(appContext) }
+        }
+        refresh()
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        if (enabled && (!isInstalled() || !inspector.isTrustedExtension())) {
+            refresh()
+            return
+        }
+        if (!enabled) {
+            transport.revokeAll()
+        }
+        sessionStore.setEnabled(enabled)
+        if (enabled) {
+            PcControlBrokerService.start(appContext)
+        }
+        notifyExtension(enabled)
+        if (!enabled) {
+            PcControlBrokerService.stop(appContext)
+        }
+        refresh()
+    }
+
+    fun reconnect() {
+        if (!isInstalled() || !inspector.isTrustedExtension()) {
+            refresh()
+            return
+        }
+        if (sessionStore.snapshot().enabled) {
+            PcControlBrokerService.start(appContext)
+            notifyExtension(true)
+        }
+        refresh()
+    }
+
+    fun refresh() {
+        val packageInfo = telemetry.extensionPackageInfo()
+        val trusted = packageInfo != null && inspector.isTrustedExtension()
+        val snapshot = sessionStore.snapshot()
+        reactivateIfNeeded(snapshot, trusted)
+        val listener = transport.listener()
+        val view = PcControlListenerPresentation.present(
+            reportedState = listener.state,
+            reportedReason = listener.reason,
+            enabled = snapshot.enabled,
+            sessionExpiresAtEpochMs = snapshot.session?.expiresAtEpochMs,
+            nowEpochMs = System.currentTimeMillis(),
+        )
+        val recentHandshake = snapshot.lastHandshakeAtEpochMs?.let {
+            System.currentTimeMillis() - it < RECENT_HANDSHAKE_MS
+        } == true
+        val status = when {
+            packageInfo == null -> PcControlStatus.NotInstalled
+            !trusted -> PcControlStatus.SignatureMismatch
+            !snapshot.enabled -> PcControlStatus.Disabled
+            recentHandshake && snapshot.session != null &&
+                view.state == TRANSPORT_LISTENING -> PcControlStatus.Connected
+            else -> PcControlStatus.Waiting
+        }
+        val pairing = transport.activePairingWindow()
+        val powerManager = appContext.getSystemService(PowerManager::class.java)
+        val mainPackage = appContext.packageName
+        val extensionPackage = BuildConfig.PC_CONTROL_EXTENSION_PACKAGE
+        fun notificationsAllowed(packageName: String): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                appContext.packageManager.checkPermission(
+                    Manifest.permission.POST_NOTIFICATIONS,
+                    packageName,
+                ) == PackageManager.PERMISSION_GRANTED
+        fun batteryExempt(packageName: String): Boolean = runCatching {
+            powerManager.isIgnoringBatteryOptimizations(packageName)
+        }.getOrDefault(false)
+        _state.value = PcControlUiState(
+            status = status,
+            installedVersion = packageInfo?.versionName,
+            enabled = snapshot.enabled,
+            lastHandshakeAtEpochMs = snapshot.lastHandshakeAtEpochMs,
+            sessionExpiresAtEpochMs = snapshot.session?.expiresAtEpochMs,
+            lanAddress = listener.address.ifBlank { null }
+                .takeIf { view.state == TRANSPORT_LISTENING },
+            lanPort = PcControlTransport.DEFAULT_PORT,
+            transportState = view.state,
+            transportReason = view.reason,
+            pairingCode = pairing?.code,
+            pairingExpiresAtEpochMs = pairing?.expiresAtEpochMs,
+            pairingAttemptsLeft = pairing?.attemptsLeft ?: 0,
+            pairingAllowManagement = pairing?.allowManagement ?: true,
+            pairedPcs = transport.pairedClients(),
+            auditEvents = transport.recentAudit(AUDIT_ROWS),
+            mainNotificationsAllowed = notificationsAllowed(mainPackage),
+            extensionNotificationsAllowed = packageInfo == null ||
+                notificationsAllowed(extensionPackage),
+            mainBatteryExempt = batteryExempt(mainPackage),
+            extensionBatteryExempt = packageInfo == null || batteryExempt(extensionPackage),
+        )
+    }
+
+    /** Opens the short-lived pairing window the PC companion needs once. */
+    fun openPairing(allowManagement: Boolean = true) {
+        if (!isInstalled() || !inspector.isTrustedExtension()) {
+            refresh()
+            return
+        }
+        transport.openPairingWindow(allowManagement)
+        refresh()
+    }
+
+    fun setClientManagement(clientId: String, allowed: Boolean) {
+        transport.setClientManagement(clientId, allowed)
+        refresh()
+    }
+
+    fun closePairing() {
+        transport.closePairingWindow()
+        refresh()
+    }
+
+    fun removePc(clientId: String) {
+        transport.removeClient(clientId)
+        // Removing the last paired PC revokes the transport: leaving the session
+        // enabled would let this screen's reactivation reopen the listener.
+        if (PcControlRevocation.removeEndsSession(transport.pairedClients().size)) {
+            transport.revokeAll()
+            sessionStore.setEnabled(false)
+            notifyExtension(false)
+            PcControlBrokerService.stop(appContext)
+        }
+        refresh()
+    }
+
+    /** Revokes every paired PC and turns PC access off in one step. */
+    fun revokeAll() {
+        transport.revokeAll()
+        sessionStore.setEnabled(false)
+        notifyExtension(false)
+        PcControlBrokerService.stop(appContext)
+        refresh()
+    }
+
+    override fun onCleared() {
+        sessionStore.unregisterListener(preferencesListener)
+        transport.unregisterListener(preferencesListener)
+        super.onCleared()
+    }
+
+    private fun notifyExtension(enabled: Boolean) {
+        val intent = Intent().apply {
+            setClassName(
+                BuildConfig.PC_CONTROL_EXTENSION_PACKAGE,
+                PC_CONTROL_ACTIVATION_ACTIVITY_CLASS,
+            )
+            action = if (enabled) ACTION_START_LISTENER else ACTION_STOP_LISTENER
+            addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+        }
+        val permission = BuildConfig.PC_CONTROL_PERMISSION
+        val holdsPermission = appContext.checkSelfPermission(permission) ==
+            PackageManager.PERMISSION_GRANTED
+        runCatching {
+            appContext.startActivity(intent)
+        }.onSuccess {
+            Log.i(
+                TAG,
+                "Requested PC Control enabled=$enabled permission=$permission holds=$holdsPermission",
+            )
+        }.onFailure {
+            Log.w(TAG, "PC Control request failed enabled=$enabled: ${it.message}")
+        }
+    }
+
+    private fun isInstalled(): Boolean = telemetry.extensionPackageInfo() != null
+
+    /**
+     * Brings the listener back when PC access is on but the extension has none,
+     * for example after its APK was replaced or a reboot the OEM auto-start cap
+     * interrupted. Throttled so preference-driven refreshes cannot loop, and
+     * skipped completely unless the signed extension is present.
+     */
+    private fun reactivateIfNeeded(snapshot: PcControlSessionSnapshot, trusted: Boolean) {
+        if (!trusted) return
+        val now = System.currentTimeMillis()
+        val expiresAt = snapshot.session?.expiresAtEpochMs
+        val approved = snapshot.enabled && expiresAt != null && expiresAt > now
+        if (!approved) return
+        val force = !openedThisSession
+        openedThisSession = true
+        val listener = transport.listener()
+        if (!force && !PcControlReactivation.shouldReactivate(
+                enabled = true,
+                sessionExpiresAtEpochMs = expiresAt,
+                listenerState = listener.state,
+                listenerUpdatedAtEpochMs = listener.updatedAtEpochMs,
+                nowEpochMs = now,
+                lastAttemptAtEpochMs = lastReactivationAtEpochMs,
+                extensionTrusted = trusted,
+            )
+        ) {
+            return
+        }
+        lastReactivationAtEpochMs = now
+        notifyExtension(true)
+    }
+
+    private companion object {
+        const val TAG = "PcControlSettings"
+        const val RECENT_HANDSHAKE_MS = 20L * 60L * 1000L
+        const val AUDIT_ROWS = 12
+        const val PC_CONTROL_ACTIVATION_ACTIVITY_CLASS =
+            "top.linkora.extension.pccontrol.PcControlActivationActivity"
+        const val ACTION_START_LISTENER =
+            "top.linkora.pccontrol.extension.START_LISTENER"
+        const val ACTION_STOP_LISTENER =
+            "top.linkora.pccontrol.extension.STOP_LISTENER"
+        const val TRANSPORT_LISTENING = "listening"
+    }
+}

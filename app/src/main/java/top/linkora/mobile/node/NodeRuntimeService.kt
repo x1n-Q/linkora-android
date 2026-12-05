@@ -589,6 +589,10 @@ class NodeRuntimeService : Service() {
 
         fun installDependencies(context: Context) = send(context, ACTION_INSTALL)
 
+        fun wasRequested(context: Context): Boolean =
+            context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_RUNTIME_REQUESTED, false)
+
         fun stop(context: Context) {
             context.startService(Intent(context, NodeRuntimeService::class.java).setAction(ACTION_STOP))
         }

@@ -1,0 +1,421 @@
+package top.linkora.mobile.pccontrol
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import top.linkora.pccontrol.contract.transport.PcControlAuditEvent
+import top.linkora.pccontrol.contract.transport.PcControlCrypto
+import top.linkora.pccontrol.contract.transport.PcControlRedaction
+import top.linkora.pccontrol.contract.transport.PcControlTransport
+import top.linkora.pccontrol.contract.transport.PcControlTransportCapability
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** One PC the user has paired. The secret itself never leaves encrypted storage. */
+data class PcControlPairedClient(
+    val clientId: String,
+    val name: String,
+    val pairedAtEpochMs: Long,
+    val lastSeenAtEpochMs: Long?,
+    val capabilities: Set<String> = setOf(PcControlTransportCapability.READ_ONLY_STATUS),
+) {
+    val canManageServers: Boolean
+        get() = PcControlTransportCapability.MANAGE_SERVERS in capabilities
+}
+
+/**
+ * Durable state of the local-only PC Control transport.
+ *
+ * Everything secret is AES-GCM sealed with an AndroidKeyStore key: device
+ * secrets, the pairing code and the transport generation id. The only things
+ * stored in the clear are names, timestamps, the audit ring and bounds counters,
+ * none of which grant access.
+ */
+class PcControlTransportStore(context: Context) {
+    private val appContext = context.applicationContext
+    private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    private val keyAlias = "${appContext.packageName}.pc-control-transport"
+    private val lock = Any()
+
+    // ---------------------------------------------------------------- clients
+
+    fun pairedClients(): List<PcControlPairedClient> = synchronized(lock) {
+        preferences.all.keys
+            .filter { it.startsWith(PREFIX_NAME) }
+            .mapNotNull { key ->
+                val clientId = key.removePrefix(PREFIX_NAME)
+                if (clientId.isEmpty() || preferences.getString("$PREFIX_SECRET$clientId", null) == null) {
+                    null
+                } else {
+                    PcControlPairedClient(
+                        clientId = clientId,
+                        name = preferences.getString(key, clientId).orEmpty(),
+                        pairedAtEpochMs = preferences.getLong("$PREFIX_CREATED$clientId", 0L),
+                        lastSeenAtEpochMs = preferences.getLong("$PREFIX_SEEN$clientId", 0L)
+                            .takeIf { it > 0L },
+                        capabilities = parseCapabilities(preferences.getString("$PREFIX_CAPS$clientId", null)),
+                    )
+                }
+            }
+            .sortedBy { it.pairedAtEpochMs }
+    }
+
+    fun clientCapabilities(clientId: String): Set<String> = synchronized(lock) {
+        if (preferences.getString("$PREFIX_SECRET$clientId", null) == null) return@synchronized emptySet()
+        parseCapabilities(preferences.getString("$PREFIX_CAPS$clientId", null))
+    }
+
+    fun setClientCapabilities(clientId: String, capabilities: Set<String>): Boolean = synchronized(lock) {
+        if (preferences.getString("$PREFIX_SECRET$clientId", null) == null) return@synchronized false
+        val normalized = capabilities.filter { it in PcControlTransportCapability.ALL }.toSet() +
+            PcControlTransportCapability.READ_ONLY_STATUS
+        preferences.edit()
+            .putString("$PREFIX_CAPS$clientId", normalized.sorted().joinToString(","))
+            .commit()
+        true
+    }
+
+    fun secret(clientId: String): ByteArray? = synchronized(lock) {
+        decrypt(secretKeyOf(clientId), ivKeyOf(clientId))
+    }
+
+    fun saveClient(
+        clientId: String,
+        name: String,
+        secret: ByteArray,
+        nowMs: Long,
+        capabilities: Set<String> = defaultPairingCapabilitiesLocked(),
+    ): Boolean =
+        synchronized(lock) {
+            val existing = pairedClients()
+            if (existing.none { it.clientId == clientId } &&
+                existing.size >= PcControlTransport.MAX_PAIRED_CLIENTS
+            ) {
+                return@synchronized false
+            }
+            val sealed = encrypt(secret)
+                ?: return@synchronized false
+            val normalizedCaps = (capabilities.filter { it in PcControlTransportCapability.ALL }.toSet() +
+                PcControlTransportCapability.READ_ONLY_STATUS).sorted().joinToString(",")
+            val editor = preferences.edit()
+                .putString("$PREFIX_NAME$clientId", sanitizeName(name))
+                .putString(secretKeyOf(clientId), sealed.value)
+                .putString(ivKeyOf(clientId), sealed.iv)
+                .putString("$PREFIX_CAPS$clientId", normalizedCaps)
+                .putLong("$PREFIX_CREATED$clientId", preferences.getLong("$PREFIX_CREATED$clientId", nowMs))
+                .putLong("$PREFIX_SEEN$clientId", nowMs)
+            editor.commit()
+            true
+        }
+
+    fun markSeen(clientId: String, nowMs: Long) {
+        if (clientId.isEmpty()) return
+        preferences.edit().putLong("$PREFIX_SEEN$clientId", nowMs).apply()
+    }
+
+    fun removeClient(clientId: String): Boolean = synchronized(lock) {
+        val known = pairedClients().any { it.clientId == clientId }
+        preferences.edit()
+            .remove("$PREFIX_NAME$clientId")
+            .remove(secretKeyOf(clientId))
+            .remove(ivKeyOf(clientId))
+            .remove("$PREFIX_CAPS$clientId")
+            .remove("$PREFIX_CREATED$clientId")
+            .remove("$PREFIX_SEEN$clientId")
+            .commit()
+        known
+    }
+
+    fun removeAllClients() = synchronized(lock) {
+        val editor = preferences.edit()
+        pairedClients().forEach { client ->
+            editor.remove("$PREFIX_NAME${client.clientId}")
+                .remove(secretKeyOf(client.clientId))
+                .remove(ivKeyOf(client.clientId))
+                .remove("$PREFIX_CAPS${client.clientId}")
+                .remove("$PREFIX_CREATED${client.clientId}")
+                .remove("$PREFIX_SEEN${client.clientId}")
+        }
+        editor.remove(KEY_TRANSPORT_ID).remove(KEY_TRANSPORT_ID_IV).commit()
+    }
+
+    // -------------------------------------------------------------- transport
+
+    /**
+     * Public identifier of the current pairing generation. It is sent by the
+     * PC in every request so a re-pair or a revoke invalidates old clients
+     * immediately. Rotating it never needs the secret to be re-sent.
+     */
+    fun transportId(createIfMissing: Boolean): String = synchronized(lock) {
+        val existing = decryptText(KEY_TRANSPORT_ID)
+        if (existing != null) return@synchronized existing
+        if (!createIfMissing) return@synchronized ""
+        val fresh = PcControlCrypto.randomToken(java.security.SecureRandom(), 16)
+        val sealed = encrypt(fresh.toByteArray(Charsets.UTF_8))
+        if (sealed == null) return@synchronized ""
+        preferences.edit()
+            .putString(KEY_TRANSPORT_ID, sealed.value)
+            .putString(KEY_TRANSPORT_ID_IV, sealed.iv)
+            .commit()
+        fresh
+    }
+
+    fun rotateTransportId(): String = synchronized(lock) {
+        preferences.edit().remove(KEY_TRANSPORT_ID).remove(KEY_TRANSPORT_ID_IV).commit()
+        transportId(createIfMissing = true)
+    }
+
+    // ---------------------------------------------------------------- pairing
+
+    data class PairingWindow(
+        val code: String,
+        val expiresAtEpochMs: Long,
+        val attemptsLeft: Int,
+        val allowManagement: Boolean = true,
+    )
+
+    fun openPairingWindow(nowMs: Long, allowManagement: Boolean = true): PairingWindow = synchronized(lock) {
+        // The transport generation id must exist before the PC can sign requests.
+        transportId(createIfMissing = true)
+        val code = top.linkora.pccontrol.contract.transport.PcControlPairing.generateCode(
+            java.security.SecureRandom(),
+        )
+        val sealed = encrypt(code.toByteArray(Charsets.UTF_8))
+            ?: return@synchronized PairingWindow("", 0L, 0, allowManagement)
+        preferences.edit()
+            .putString(KEY_PAIRING_CODE, sealed.value)
+            .putString(KEY_PAIRING_IV, sealed.iv)
+            .putLong(KEY_PAIRING_EXPIRES, nowMs + PcControlTransport.PAIRING_CODE_TTL_MS)
+            .putInt(KEY_PAIRING_ATTEMPTS, 0)
+            .putBoolean(KEY_PAIRING_ALLOW_MANAGE, allowManagement)
+            .commit()
+        PairingWindow(
+            code = code,
+            expiresAtEpochMs = nowMs + PcControlTransport.PAIRING_CODE_TTL_MS,
+            attemptsLeft = PcControlTransport.MAX_PAIRING_ATTEMPTS,
+            allowManagement = allowManagement,
+        )
+    }
+
+    fun activePairingCode(nowMs: Long): String? = synchronized(lock) {
+        val expiresAt = preferences.getLong(KEY_PAIRING_EXPIRES, 0L)
+        if (expiresAt <= nowMs) return@synchronized null
+        if (preferences.getInt(KEY_PAIRING_ATTEMPTS, 0) >= PcControlTransport.MAX_PAIRING_ATTEMPTS) {
+            return@synchronized null
+        }
+        decryptText(KEY_PAIRING_CODE)
+    }
+
+    /** Full detail of the open pairing window, for the settings screen. */
+    fun pairingWindow(nowMs: Long): PairingWindow? = synchronized(lock) {
+        val expiresAt = preferences.getLong(KEY_PAIRING_EXPIRES, 0L)
+        if (expiresAt <= nowMs) return@synchronized null
+        val attempts = preferences.getInt(KEY_PAIRING_ATTEMPTS, 0)
+        val remaining = PcControlTransport.MAX_PAIRING_ATTEMPTS - attempts
+        if (remaining <= 0) return@synchronized null
+        val code = decryptText(KEY_PAIRING_CODE) ?: return@synchronized null
+        val allowManage = preferences.getBoolean(KEY_PAIRING_ALLOW_MANAGE, true)
+        PairingWindow(code, expiresAt, remaining, allowManage)
+    }
+
+    /** Records an attempt; returns false once the window is exhausted or closed. */
+    fun notePairingAttempt(nowMs: Long): Boolean = synchronized(lock) {
+        val expiresAt = preferences.getLong(KEY_PAIRING_EXPIRES, 0L)
+        if (expiresAt <= nowMs) return@synchronized false
+        val attempts = preferences.getInt(KEY_PAIRING_ATTEMPTS, 0) + 1
+        preferences.edit()
+            .putInt(KEY_PAIRING_ATTEMPTS, attempts)
+            .commit()
+        attempts <= PcControlTransport.MAX_PAIRING_ATTEMPTS
+    }
+
+    fun closePairingWindow() = synchronized(lock) {
+        preferences.edit()
+            .remove(KEY_PAIRING_CODE)
+            .remove(KEY_PAIRING_IV)
+            .remove(KEY_PAIRING_EXPIRES)
+            .remove(KEY_PAIRING_ATTEMPTS)
+            .remove(KEY_PAIRING_ALLOW_MANAGE)
+            .commit()
+    }
+
+    fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    // ------------------------------------------------------------------ audit
+
+    fun audit(event: PcControlAuditEvent) = synchronized(lock) {
+        val cleanType = PcControlRedaction.message(event.type, 40).replace('|', '/')
+        val cleanOutcome = PcControlRedaction.message(event.outcome, 24).replace('|', '/')
+        val cleanSubject = PcControlRedaction.message(event.subject, 96).replace('|', '/')
+        val entry = listOf(
+            event.atEpochMs.toString(),
+            cleanType,
+            cleanOutcome,
+            cleanSubject,
+        ).joinToString("|")
+        val existing = preferences.getString(KEY_AUDIT, "").orEmpty()
+            .split('\n')
+            .filter { it.isNotBlank() }
+        val retained = (existing + entry).takeLast(MAX_AUDIT_ENTRIES)
+        preferences.edit().putString(KEY_AUDIT, retained.joinToString("\n")).apply()
+    }
+
+    fun recentAudit(limit: Int = 20): List<PcControlAuditEvent> = synchronized(lock) {
+        preferences.getString(KEY_AUDIT, "").orEmpty()
+            .split('\n')
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                val parts = line.split('|')
+                if (parts.size < 4) return@mapNotNull null
+                val at = parts[0].toLongOrNull() ?: return@mapNotNull null
+                PcControlAuditEvent(parts[1], parts[2], parts[3], "", at)
+            }
+            .takeLast(limit)
+            .reversed()
+    }
+
+    fun clearAudit() = synchronized(lock) {
+        preferences.edit().putString(KEY_AUDIT, "").commit()
+    }
+
+    // --------------------------------------------------------------- listener
+
+    data class ListenerSnapshot(
+        val state: String,
+        val address: String,
+        val reason: String,
+        val updatedAtEpochMs: Long,
+    )
+
+    fun setListenerState(state: String, address: String, reason: String, nowMs: Long) = synchronized(lock) {
+        preferences.edit()
+            .putString(KEY_LISTENER_STATE, state.take(32))
+            .putString(KEY_LISTENER_ADDRESS, address.filter { it.isLetterOrDigit() || it in ".:[]-_" }.take(64))
+            .putString(KEY_LISTENER_REASON, reason.take(96))
+            .putLong(KEY_LISTENER_UPDATED, nowMs)
+            .apply()
+    }
+
+    fun listenerState(): ListenerSnapshot = synchronized(lock) {
+        ListenerSnapshot(
+            state = preferences.getString(KEY_LISTENER_STATE, "stopped").orEmpty(),
+            address = preferences.getString(KEY_LISTENER_ADDRESS, "").orEmpty(),
+            reason = preferences.getString(KEY_LISTENER_REASON, "").orEmpty(),
+            updatedAtEpochMs = preferences.getLong(KEY_LISTENER_UPDATED, 0L),
+        )
+    }
+
+    // ----------------------------------------------------------------- crypto
+
+    private class Sealed(val value: String, val iv: String)
+
+    private fun secretKeyOf(clientId: String) = "$PREFIX_SECRET$clientId"
+
+    private fun ivKeyOf(clientId: String) = "$PREFIX_IV$clientId"
+
+    private fun encrypt(plaintext: ByteArray): Sealed? = runCatching {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        Sealed(
+            value = Base64.encodeToString(cipher.doFinal(plaintext), Base64.NO_WRAP),
+            iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP),
+        )
+    }.getOrNull()
+
+    private fun decrypt(valueKey: String, ivKey: String): ByteArray? = runCatching {
+        val sealedValue = preferences.getString(valueKey, null) ?: return null
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        val iv = Base64.decode(
+            preferences.getString(ivKey, null) ?: return null,
+            Base64.NO_WRAP,
+        )
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        cipher.doFinal(Base64.decode(sealedValue, Base64.NO_WRAP))
+    }.getOrNull()
+
+    private fun decryptText(valueKey: String): String? {
+        val encrypted = preferences.getString(valueKey, null) ?: return null
+        val iv = preferences.getString("${valueKey}_iv", null) ?: return null
+        return runCatching {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                key(),
+                GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)),
+            )
+            cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)).toString(Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    private fun key(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(
+                KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build(),
+            )
+            generateKey()
+        }
+    }
+
+    private fun defaultPairingCapabilitiesLocked(): Set<String> =
+        if (preferences.getBoolean(KEY_PAIRING_ALLOW_MANAGE, true)) {
+            PcControlTransportCapability.ALL.toSet()
+        } else {
+            setOf(PcControlTransportCapability.READ_ONLY_STATUS)
+        }
+
+    private fun parseCapabilities(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return setOf(PcControlTransportCapability.READ_ONLY_STATUS)
+        val parsed = raw.split(',')
+            .map(String::trim)
+            .filter { it in PcControlTransportCapability.ALL }
+            .toSet()
+        return parsed + PcControlTransportCapability.READ_ONLY_STATUS
+    }
+
+    private fun sanitizeName(name: String): String =
+        name.filter { !it.isISOControl() }.trim().take(PcControlTransport.MAX_CLIENT_NAME_CHARS)
+            .ifBlank { "PC" }
+
+    private companion object {
+        const val PREFERENCES = "pc_control_transport"
+        const val PREFIX_NAME = "name."
+        const val PREFIX_SECRET = "secret."
+        const val PREFIX_IV = "iv."
+        const val PREFIX_CAPS = "caps."
+        const val PREFIX_CREATED = "created."
+        const val PREFIX_SEEN = "seen."
+        const val KEY_TRANSPORT_ID = "transport_id"
+        const val KEY_TRANSPORT_ID_IV = "transport_id_iv"
+        const val KEY_PAIRING_CODE = "pairing_code"
+        const val KEY_PAIRING_IV = "pairing_code_iv"
+        const val KEY_PAIRING_EXPIRES = "pairing_expires"
+        const val KEY_PAIRING_ATTEMPTS = "pairing_attempts"
+        const val KEY_PAIRING_ALLOW_MANAGE = "pairing_allow_manage"
+        const val KEY_AUDIT = "audit"
+        const val KEY_LISTENER_STATE = "listener_state"
+        const val KEY_LISTENER_ADDRESS = "listener_address"
+        const val KEY_LISTENER_REASON = "listener_reason"
+        const val KEY_LISTENER_UPDATED = "listener_updated"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val MAX_AUDIT_ENTRIES = 200
+    }
+}

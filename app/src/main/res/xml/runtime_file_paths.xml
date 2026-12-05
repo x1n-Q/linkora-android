@@ -6,4 +6,7 @@
     <external-files-path
         name="app_updates"
         path="Download/app-updates/" />
+    <external-files-path
+        name="marketplace_installers"
+        path="Download/marketplace/" />
 </paths>

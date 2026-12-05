@@ -7,8 +7,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,8 +29,12 @@ import top.linkora.mobile.connector.TunnelConnectorService
 import top.linkora.mobile.connector.TunnelConnectorStatus
 import top.linkora.mobile.database.DatabaseExplorerViewModel
 import top.linkora.mobile.mariadb.MariaDbRuntimeViewModel
+import top.linkora.mobile.marketplace.MarketplaceViewModel
+import top.linkora.mobile.marketplace.MarketplaceInstallEvent
+import top.linkora.mobile.marketplace.MarketplaceListing
 import top.linkora.mobile.node.NodeRuntimeViewModel
 import top.linkora.mobile.php.PhpRuntimeViewModel
+import top.linkora.mobile.pccontrol.PcControlSettingsViewModel
 import top.linkora.mobile.project.ProjectKind
 import top.linkora.mobile.project.ProjectServerService
 import top.linkora.mobile.project.ProjectWorkspaceState
@@ -36,6 +42,7 @@ import top.linkora.mobile.project.ProjectWorkspaceViewModel
 import top.linkora.mobile.publish.PublishViewModel
 import top.linkora.mobile.runtime.RuntimePackViewModel
 import top.linkora.mobile.runtime.RuntimePackDownloadViewModel
+import top.linkora.mobile.runtime.RuntimeServiceRestorer
 import top.linkora.mobile.settings.AppModeViewModel
 import top.linkora.mobile.settings.HostingSettingsViewModel
 import top.linkora.mobile.ui.LinkoraApp
@@ -50,14 +57,18 @@ class MainActivity : ComponentActivity() {
     private val phpRuntimeViewModel: PhpRuntimeViewModel by viewModels()
     private val mariaDbRuntimeViewModel: MariaDbRuntimeViewModel by viewModels()
     private val databaseExplorerViewModel: DatabaseExplorerViewModel by viewModels()
+    private val marketplaceViewModel: MarketplaceViewModel by viewModels()
     private val runtimePackViewModel: RuntimePackViewModel by viewModels()
     private val runtimeDownloadViewModel: RuntimePackDownloadViewModel by viewModels()
     private val appModeViewModel: AppModeViewModel by viewModels()
     private val hostingSettingsViewModel: HostingSettingsViewModel by viewModels()
     private val appUpdateViewModel: AppUpdateViewModel by viewModels()
+    private val pcControlViewModel: PcControlSettingsViewModel by viewModels()
     private var pendingRuntimeAction: (() -> Unit)? = null
     private var pendingRuntimeInstallId: String? = null
     private var pendingAutoInstallId: String? = null
+    private var pendingMarketplaceInstall: MarketplaceListing? = null
+    private var activeMarketplaceInstall: MarketplaceListing? = null
     private var pendingAppUpdateInstall = false
     private var pendingAutoAppUpdateInstall = false
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -93,10 +104,23 @@ class MainActivity : ComponentActivity() {
         runtimePackViewModel.refresh()
         runtimeDownloadViewModel.refresh()
     }
+    private val marketplaceInstallLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        activeMarketplaceInstall?.let(marketplaceViewModel::removeInstaller)
+        activeMarketplaceInstall = null
+        marketplaceViewModel.refresh()
+    }
     private val appUpdateInstallLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         appUpdateViewModel.refresh()
+    }
+    private val pcControlBatteryLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        launchExtensionPersistenceSetup()
+        pcControlViewModel.refresh()
     }
     private val unknownSourcesLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -104,6 +128,14 @@ class MainActivity : ComponentActivity() {
         if (pendingAppUpdateInstall) {
             pendingAppUpdateInstall = false
             if (packageManager.canRequestPackageInstalls()) launchAppUpdateInstaller()
+            return@registerForActivityResult
+        }
+        val marketplaceListing = pendingMarketplaceInstall
+        pendingMarketplaceInstall = null
+        if (marketplaceListing != null) {
+            if (packageManager.canRequestPackageInstalls()) {
+                requestMarketplaceInstall(marketplaceListing)
+            }
             return@registerForActivityResult
         }
         val runtimeId = pendingRuntimeInstallId
@@ -115,6 +147,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RuntimeServiceRestorer.restore(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
                 android.graphics.Color.TRANSPARENT,
@@ -135,11 +168,14 @@ class MainActivity : ComponentActivity() {
             val phpRuntimeState by phpRuntimeViewModel.uiState.collectAsState()
             val mariaDbRuntimeState by mariaDbRuntimeViewModel.uiState.collectAsState()
             val databaseExplorerState by databaseExplorerViewModel.uiState.collectAsState()
+            val marketplaceState by marketplaceViewModel.state.collectAsState()
+            val marketplaceInstallingIds by marketplaceViewModel.installingIds.collectAsState()
             val runtimePackState by runtimePackViewModel.uiState.collectAsState()
             val runtimeDownloadState by runtimeDownloadViewModel.uiState.collectAsState()
             val appMode by appModeViewModel.mode.collectAsState()
             val hostingSettings by hostingSettingsViewModel.state.collectAsState()
             val appUpdateState by appUpdateViewModel.state.collectAsState()
+            val pcControlState by pcControlViewModel.state.collectAsState()
 
             LaunchedEffect(authViewModel) {
                 authViewModel.browserRequests.collect(::openWebSignIn)
@@ -162,6 +198,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            LaunchedEffect(marketplaceViewModel) {
+                marketplaceViewModel.installEvents.collect { event ->
+                    when (event) {
+                        is MarketplaceInstallEvent.Ready -> {
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                requestMarketplaceInstall(event.listing)
+                            } else {
+                                pendingMarketplaceInstall = event.listing
+                            }
+                        }
+                        is MarketplaceInstallEvent.Failed -> Toast.makeText(
+                            this@MainActivity,
+                            event.message,
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            }
 
             LinkoraTheme {
                 LinkoraApp(
@@ -178,7 +232,10 @@ class MainActivity : ComponentActivity() {
                     databaseExplorerState = databaseExplorerState,
                     runtimePackState = runtimePackState,
                     runtimeDownloadState = runtimeDownloadState,
+                    marketplaceState = marketplaceState,
+                    marketplaceInstallingIds = marketplaceInstallingIds,
                     appUpdateState = appUpdateState,
+                    pcControlState = pcControlState,
                     onSelectAppMode = appModeViewModel::select,
                     onSelectHostingAccess = { access ->
                         hostingSettingsViewModel.select(access)
@@ -186,8 +243,7 @@ class MainActivity : ComponentActivity() {
                             (projectViewModel.uiState.value as? ProjectWorkspaceState.Ready)?.workspace
                         when (activeWorkspace?.kind) {
                             ProjectKind.Static -> runWithRuntimeNotification {
-                                ProjectServerService.stop(this)
-                                ProjectServerService.start(this)
+                                ProjectServerService.restart(this)
                             }
                             ProjectKind.Node -> if (nodeRuntimeState.isRunning) {
                                 runWithRuntimeNotification(nodeRuntimeViewModel::restart)
@@ -257,10 +313,32 @@ class MainActivity : ComponentActivity() {
                     onCancelRuntimeDownload = runtimeDownloadViewModel::cancel,
                     onInstallRuntime = ::requestRuntimeInstall,
                     onRemoveRuntimeInstaller = runtimeDownloadViewModel::removeInstaller,
+                    onRefreshMarketplace = marketplaceViewModel::refresh,
+                    onInstallMarketplace = marketplaceViewModel::install,
+                    onOpenMarketplace = { listing, installed ->
+                        openMarketplaceProvider(
+                            packageName = installed.packageName,
+                            action = listing.openAction ?: installed.openAction,
+                        )
+                    },
+                    onOpenInstalledProvider = { installed ->
+                        openMarketplaceProvider(
+                            packageName = installed.packageName,
+                            action = installed.openAction,
+                        )
+                    },
                     onCheckForAppUpdate = appUpdateViewModel::checkForUpdate,
                     onDownloadAppUpdate = appUpdateViewModel::download,
                     onCancelAppUpdate = appUpdateViewModel::cancelDownload,
                     onInstallAppUpdate = ::requestAppUpdateInstall,
+                    onSetPcControlEnabled = pcControlViewModel::setEnabled,
+                    onReconnectPcControl = pcControlViewModel::reconnect,
+                    onConfigurePcControlPersistence = ::configurePcControlPersistence,
+                    onOpenPcControlPairing = pcControlViewModel::openPairing,
+                    onClosePcControlPairing = pcControlViewModel::closePairing,
+                    onSetPairedPcManagement = pcControlViewModel::setClientManagement,
+                    onRemovePairedPc = pcControlViewModel::removePc,
+                    onRevokePcControlAccess = pcControlViewModel::revokeAll,
                     onRefreshDatabaseExplorer = databaseExplorerViewModel::refresh,
                     onSetDatabaseExplorerMode = databaseExplorerViewModel::setMode,
                     onShowDatabaseTables = databaseExplorerViewModel::showTables,
@@ -276,8 +354,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         runtimePackViewModel.refresh()
         runtimeDownloadViewModel.refresh()
+        marketplaceViewModel.refresh()
         appUpdateViewModel.refresh()
         hostingSettingsViewModel.refresh()
+        pcControlViewModel.refresh()
         pendingAutoInstallId?.let { runtimeId ->
             pendingAutoInstallId = null
             requestRuntimeInstall(runtimeId)
@@ -285,6 +365,10 @@ class MainActivity : ComponentActivity() {
         if (pendingAutoAppUpdateInstall) {
             pendingAutoAppUpdateInstall = false
             requestAppUpdateInstall()
+        }
+        pendingMarketplaceInstall?.let { listing ->
+            pendingMarketplaceInstall = null
+            requestMarketplaceInstall(listing)
         }
     }
 
@@ -324,6 +408,71 @@ class MainActivity : ComponentActivity() {
             return
         }
         launchRuntimeInstaller(runtimeId)
+    }
+
+    private fun requestMarketplaceInstall(listing: MarketplaceListing) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingMarketplaceInstall = listing
+            unknownSourcesLauncher.launch(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+            return
+        }
+        marketplaceViewModel.createInstallIntent(listing)?.let { intent ->
+            activeMarketplaceInstall = listing
+            marketplaceInstallLauncher.launch(intent)
+        }
+    }
+
+    private fun openMarketplaceProvider(packageName: String, action: String?) {
+        if (action.isNullOrBlank()) return
+        val intent = Intent(action).setPackage(packageName)
+        if (intent.resolveActivity(packageManager) == null) {
+            Toast.makeText(this, "This extension does not expose an open screen.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(intent)
+    }
+
+    private fun configurePcControlPersistence() {
+        val notificationsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        if (!notificationsAllowed) {
+            pendingRuntimeAction = ::configurePcControlPersistence
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        val powerManager = getSystemService(PowerManager::class.java)
+        if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
+            pcControlBatteryLauncher.launch(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+            return
+        }
+        launchExtensionPersistenceSetup()
+    }
+
+    private fun launchExtensionPersistenceSetup() {
+        runCatching {
+            startActivity(
+                Intent().apply {
+                    setClassName(
+                        BuildConfig.PC_CONTROL_EXTENSION_PACKAGE,
+                        "top.linkora.extension.pccontrol.PcControlPersistenceActivity",
+                    )
+                    action = "top.linkora.pccontrol.extension.CONFIGURE_PERSISTENCE"
+                },
+            )
+        }
     }
 
     private fun launchRuntimeInstaller(runtimeId: String) {

@@ -24,6 +24,14 @@ data class ProjectWorkspace(
     val sqliteCompatibilityDrivers: List<String> = emptyList(),
 )
 
+data class InspectedProjectWorkspace(
+    val workspace: ProjectWorkspace,
+    val isActive: Boolean,
+    val storageBytes: Long?,
+    val available: Boolean,
+    val unavailableReason: String? = null,
+)
+
 data class NodeLaunchConfig(
     val projectDirectory: java.io.File,
     val command: ProjectCommand,
