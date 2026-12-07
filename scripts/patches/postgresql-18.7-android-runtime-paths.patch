@@ -1,0 +1,65 @@
+--- a/src/port/path.c
++++ b/src/port/path.c
+@@ -918,6 +918,14 @@
+ void
+ get_share_path(const char *my_exec_path, char *ret_path)
+ {
++	const char *override = getenv("LINKORA_PGSHAREDIR");
++
++	if (override && is_absolute_path(override))
++	{
++		strlcpy(ret_path, override, MAXPGPATH);
++		return;
++	}
++
+ 	make_relative_path(ret_path, PGSHAREDIR, PGBINDIR, my_exec_path);
+ }
+ 
+--- a/src/common/exec.c
++++ b/src/common/exec.c
+@@ -312,20 +312,33 @@
+ {
+ 	char		cmd[MAXPGPATH];
+ 	char	   *line;
++	const char *override = NULL;
+ 
+-	if (find_my_exec(argv0, retpath) < 0)
+-		return -1;
++	if (strcmp(target, "postgres") == 0)
++		override = getenv("LINKORA_POSTGRES_EXEC");
+ 
+-	/* Trim off program name and keep just directory */
+-	*last_dir_separator(retpath) = '\0';
+-	canonicalize_path(retpath);
+-
+-	/* Now append the other program's name */
+-	snprintf(retpath + strlen(retpath), MAXPGPATH - strlen(retpath),
+-			 "/%s%s", target, EXE);
+-
+-	if (validate_exec(retpath) != 0)
+-		return -1;
++	if (override && is_absolute_path(override))
++	{
++		if (strlcpy(retpath, override, MAXPGPATH) >= MAXPGPATH ||
++			validate_exec(retpath) != 0)
++			return -1;
++	}
++	else
++	{
++		if (find_my_exec(argv0, retpath) < 0)
++			return -1;
++
++		/* Trim off program name and keep just directory */
++		*last_dir_separator(retpath) = '\0';
++		canonicalize_path(retpath);
++
++		/* Now append the other program's name */
++		snprintf(retpath + strlen(retpath), MAXPGPATH - strlen(retpath),
++				 "/%s%s", target, EXE);
++
++		if (validate_exec(retpath) != 0)
++			return -1;
++	}
+ 
+ 	snprintf(cmd, sizeof(cmd), "\"%s\" -V", retpath);
+ 

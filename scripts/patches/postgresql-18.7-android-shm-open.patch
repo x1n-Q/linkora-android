@@ -1,0 +1,13 @@
+diff --git a/src/include/port.h b/src/include/port.h
+--- a/src/include/port.h
++++ b/src/include/port.h
+@@ -558,7 +558,9 @@
+ #define HAVE_POLL_H 1
+ #define HAVE_READLINK 1
+ #define HAVE_SETSID 1
++#ifndef __ANDROID__
+ #define HAVE_SHM_OPEN 1
++#endif
+ #define HAVE_SYMLINK 1
+ #endif
+ 
