@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="${linkoraModulePermission}" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <queries>
+        <intent>
+            <action android:name="top.linkora.runtime.v2.BIND" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="OpenJDK Runtime"
+        android:supportsRtl="true">
+        <activity
+            android:name=".OpenJdkRuntimeActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="top.linkora.runtime.openjdk.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".OpenJdkRuntimeService"
+            android:exported="true"
+            android:foregroundServiceType="specialUse"
+            android:permission="${linkoraModulePermission}"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a user-selected Java JAR in this isolated runtime process." />
+            <intent-filter>
+                <action android:name="top.linkora.runtime.v2.BIND" />
+                <action android:name="top.linkora.runtime.openjdk.RUN_JAR" />
+                <action android:name="top.linkora.runtime.openjdk.RUN_STORED_JAR" />
+                <action android:name="top.linkora.runtime.openjdk.STOP" />
+            </intent-filter>
+            <meta-data android:name="top.linkora.provider.ID" android:value="top.linkora.runtime.openjdk" />
+            <meta-data android:name="top.linkora.provider.NAME" android:value="OpenJDK Runtime" />
+            <meta-data android:name="top.linkora.provider.VERSION" android:value="${openJdkVersion}" />
+            <meta-data android:name="top.linkora.provider.PROTOCOL_MIN" android:value="2" />
+            <meta-data android:name="top.linkora.provider.PROTOCOL_MAX" android:value="2" />
+            <meta-data android:name="top.linkora.provider.PROVIDES" android:value="java.jar.execution,runtime.status,runtime.control" />
+            <meta-data android:name="top.linkora.provider.REQUIRES" android:value="" />
+            <meta-data android:name="top.linkora.provider.OPEN_ACTION" android:value="top.linkora.runtime.openjdk.OPEN" />
+            <meta-data android:name="top.linkora.provider.SUMMARY" android:value="Runs user-imported Java JARs with a private JRE and bounded heap." />
+        </service>
+    </application>
+</manifest>

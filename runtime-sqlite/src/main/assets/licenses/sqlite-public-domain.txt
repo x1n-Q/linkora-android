@@ -1,0 +1,6 @@
+SQLite is in the public domain. The SQLite source code and documentation are
+dedicated to the public domain by their authors. See https://sqlite.org/copyright.html.
+
+This Linkora runtime packages the upstream SQLite command-line shell and SQLite
+engine from the official SQLite 3.54.1 autoconf archive. The archive URL and its
+official SHA3-256 digest are recorded in runtime-build-config.json.

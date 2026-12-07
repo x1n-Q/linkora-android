@@ -19,20 +19,35 @@ execution remain available.
 
 ## Build
 
-On Linux with GCC, `curl`, and the Android SDK installed:
+Use the candidate pipeline on Linux with GCC, `curl`, and the Android SDK/NDK
+installed. It verifies the source archive and patch hashes, cross-compiles to
+an isolated payload directory, packages the standalone APK, and runs the
+configured regression test:
+
+```sh
+export ANDROID_HOME="$HOME/Android/Sdk"
+./scripts/build-runtime-candidate.sh node
+```
+
+The candidate is an unsigned debug APK at
+`runtime-node/build/outputs/apk/debug/runtime-node-debug.apk`. This does not
+modify the checked-in runtime payload or publish a release. See
+[`runtime-build-infrastructure.md`](runtime-build-infrastructure.md) for
+manifest updates, cache behavior, and the complete verification sequence.
+
+For native-only development, the lower-level script can still be run directly.
+Use an isolated payload root to avoid replacing the checked-in binaries:
 
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+export LINKORA_RUNTIME_PAYLOAD_ROOT="$HOME/.cache/linkora-runtime-payload/node"
 ./scripts/build-node-runtime.sh
 ```
 
-For a resumable local build, set `NODE_BUILD_WORK_DIR` to a persistent cache
-directory. Running the same command again will continue an interrupted `make`:
-
-```sh
-NODE_BUILD_WORK_DIR="$HOME/.cache/linkora-node-24.22.1" \
-  ./scripts/build-node-runtime.sh
-```
+The candidate wrapper uses `LINKORA_RUNTIME_BUILD_CACHE` for its persistent
+cache. A direct native build uses a temporary cache by default; the legacy
+`NODE_BUILD_WORK_DIR` variable selects a persistent Node-specific source/build
+cache. Rerunning after an interruption resumes the incremental `make` output.
 
 Node's Android helper sets the target compiler globally. Linkora's script keeps
 `CC_host=gcc` and `CXX_host=g++` so V8 generators run on the Linux build host,

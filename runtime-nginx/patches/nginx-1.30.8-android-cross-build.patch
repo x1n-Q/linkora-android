@@ -1,0 +1,102 @@
+diff --git a/auto/cc/name b/auto/cc/name
+--- a/auto/cc/name
++++ b/auto/cc/name
+@@ -10,1 +10,1 @@
+-    ngx_feature_run=yes
++    ngx_feature_run=no
+diff --git a/auto/types/sizeof b/auto/types/sizeof
+--- a/auto/types/sizeof
++++ b/auto/types/sizeof
+@@ -15,0 +16,12 @@
++if [ "$NGX_PLATFORM" = "Linux::aarch64" ]; then
++    # Android arm64 uses the AArch64 LP64 data model.
++    case "$ngx_type" in
++        int|sig_atomic_t) ngx_size=4 ;;
++        long|"long long"|"void *"|size_t|off_t|time_t) ngx_size=8 ;;
++        *)
++            echo
++            echo "$0: error: no pinned AArch64 size for $ngx_type"
++            exit 1
++        ;;
++    esac
++else
+@@ -45,0 +58,1 @@
++fi
+diff --git a/auto/cc/conf b/auto/cc/conf
+--- a/auto/cc/conf
++++ b/auto/cc/conf
+@@ -184,6 +184,9 @@
+         ngx_feature="gcc builtin atomic operations"
+         ngx_feature_name=NGX_HAVE_GCC_ATOMIC
+         ngx_feature_run=yes
++        if [ "$NGX_PLATFORM" = "Linux::aarch64" ]; then
++            ngx_feature_run=no
++        fi
+         ngx_feature_incs=
+         ngx_feature_path=
+         ngx_feature_libs=
+diff --git a/src/os/unix/ngx_atomic.h b/src/os/unix/ngx_atomic.h
+--- a/src/os/unix/ngx_atomic.h
++++ b/src/os/unix/ngx_atomic.h
+@@ -206,1 +206,14 @@
+-#elif ( __sparc__ || __sparc || __sparcv9 )
++#elif defined(__aarch64__) && (NGX_HAVE_GCC_ATOMIC)
++
++typedef int64_t                     ngx_atomic_int_t;
++typedef uint64_t                    ngx_atomic_uint_t;
++typedef volatile ngx_atomic_uint_t  ngx_atomic_t;
++#define NGX_ATOMIC_T_LEN            (sizeof("-9223372036854775808") - 1)
++#define NGX_HAVE_ATOMIC_OPS         1
++
++#define ngx_atomic_cmp_set(lock, old, set) __sync_bool_compare_and_swap(lock, old, set)
++#define ngx_atomic_fetch_add(value, add) __sync_fetch_and_add(value, add)
++#define ngx_memory_barrier()        __sync_synchronize()
++#define ngx_cpu_pause()
++
++#elif ( __sparc__ || __sparc || __sparcv9 )
+diff --git a/auto/endianness b/auto/endianness
+--- a/auto/endianness
++++ b/auto/endianness
+@@ -13,0 +14,4 @@
++if [ "$NGX_PLATFORM" = "Linux::aarch64" ]; then
++    echo " little endian"
++    have=NGX_HAVE_LITTLE_ENDIAN . auto/have
++else
+@@ -50,0 +55,1 @@
++fi
+diff --git a/src/os/unix/ngx_files.c b/src/os/unix/ngx_files.c
+--- a/src/os/unix/ngx_files.c
++++ b/src/os/unix/ngx_files.c
+@@ -713,1 +713,9 @@
+-    n = glob((char *) gl->pattern, 0, NULL, &gl->pglob);
++#if defined(__ANDROID__)
++    if (__builtin_available(android 28, *)) {
++        n = glob((char *) gl->pattern, 0, NULL, &gl->pglob);
++    } else {
++        return NGX_ERROR;
++    }
++#else
++    n = glob((char *) gl->pattern, 0, NULL, &gl->pglob);
++#endif
+@@ -758,1 +766,7 @@
+-    globfree(&gl->pglob);
++#if defined(__ANDROID__)
++    if (__builtin_available(android 28, *)) {
++        globfree(&gl->pglob);
++    }
++#else
++    globfree(&gl->pglob);
++#endif
+diff --git a/auto/unix b/auto/unix
+--- a/auto/unix
++++ b/auto/unix
+@@ -836,6 +836,9 @@
+ ngx_feature="mmap(MAP_ANON|MAP_SHARED)"
+ ngx_feature_name="NGX_HAVE_MAP_ANON"
+ ngx_feature_run=yes
++if [ "$NGX_PLATFORM" = "Linux::aarch64" ]; then
++    ngx_feature_run=no
++fi
+ ngx_feature_incs="#include <sys/mman.h>"
+ ngx_feature_path=
+ ngx_feature_libs=
