@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "pythonVersion": "3.14.10",
+  "maxWheelhouseBytes": 33554432,
+  "frameworks": {
+    "flask": {
+      "distribution": "Flask",
+      "version": "3.1.3",
+      "appAsset": "python-smoke/flask_app.py"
+    },
+    "fastapi": {
+      "distribution": "fastapi",
+      "version": "0.123.0",
+      "appAsset": "python-smoke/fastapi_app.py"
+    }
+  },
+  "wheels": [
+    {
+      "distribution": "Flask",
+      "version": "3.1.3",
+      "module": "flask",
+      "filename": "flask-3.1.3-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/7f/9c/34f6962f9b9e9c71f6e5ed806e0d0ff03c9d1b0b2340088a0cf4bce09b18/flask-3.1.3-py3-none-any.whl",
+      "sha256": "f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "blinker",
+      "version": "1.9.0",
+      "module": "blinker",
+      "filename": "blinker-1.9.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/10/cb/f2ad4230dc2eb1a74edf38f1a38b9b52277f75bef262d8908e60d957e13c/blinker-1.9.0-py3-none-any.whl",
+      "sha256": "ba0efaa9080b619ff2f3459d1d500c57bddea4a6b424b60a91141db6fd2f08bc",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "click",
+      "version": "8.5.1",
+      "module": "click",
+      "filename": "click-8.5.1-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl",
+      "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "itsdangerous",
+      "version": "2.2.0",
+      "module": "itsdangerous",
+      "filename": "itsdangerous-2.2.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/04/96/92447566d16df59b2a776c0fb82dbc4d9e07cd95062562af01e408583fc4/itsdangerous-2.2.0-py3-none-any.whl",
+      "sha256": "c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "Jinja2",
+      "version": "3.1.6",
+      "module": "jinja2",
+      "filename": "jinja2-3.1.6-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+      "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "MarkupSafe",
+      "version": "3.0.4",
+      "module": "markupsafe",
+      "filename": "markupsafe-3.0.4-cp314-cp314-android_24_arm64_v8a.whl",
+      "url": "https://files.pythonhosted.org/packages/5c/c3/a944f3b0df22bd129e96915b9f4e98d2eeca6516687d7618304a966c3c74/markupsafe-3.0.4-cp314-cp314-android_24_arm64_v8a.whl",
+      "sha256": "4ed644d75aa94a2baf7ec3a96eaa160ea58c742eb9d27c6506053c5c40fc84ed",
+      "tags": ["cp314-cp314-android_24_arm64_v8a"]
+    },
+    {
+      "distribution": "Werkzeug",
+      "version": "3.1.9",
+      "module": "werkzeug",
+      "filename": "werkzeug-3.1.9-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/a1/38/df03f564f43cec2684823f3cccae1a652ee7face1cbaa76fb223096e64d7/werkzeug-3.1.9-py3-none-any.whl",
+      "sha256": "6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "fastapi",
+      "version": "0.123.0",
+      "module": "fastapi",
+      "filename": "fastapi-0.123.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/17/17/62c82beab6536ea72576f90b84a3dbe6bcceb88d3d46afc4d05c376f0231/fastapi-0.123.0-py3-none-any.whl",
+      "sha256": "cb56e69e874afa897bd3416c8a3dbfdae1730d0a308d4c63303f3f4b44136ae4",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "starlette",
+      "version": "0.50.0",
+      "module": "starlette",
+      "filename": "starlette-0.50.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/d9/52/1064f510b141bd54025f9b55105e26d1fa970b9be67ad766380a3c9b74b0/starlette-0.50.0-py3-none-any.whl",
+      "sha256": "9e5391843ec9b6e472eed1365a78c8098cfceb7a74bfd4d6b1c0c0095efb3bca",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "pydantic",
+      "version": "1.10.26",
+      "module": "pydantic",
+      "filename": "pydantic-1.10.26-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/1f/98/556e82f00b98486def0b8af85da95e69d2be7e367cf2431408e108bc3095/pydantic-1.10.26-py3-none-any.whl",
+      "sha256": "c43ad70dc3ce7787543d563792426a16fd7895e14be4b194b5665e36459dd917",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "annotated-doc",
+      "version": "0.0.4",
+      "module": "annotated_doc",
+      "filename": "annotated_doc-0.0.4-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/1e/d3/26bf1008eb3d2daa8ef4cacc7f3bfdc11818d111f7e2d0201bc6e3b49d45/annotated_doc-0.0.4-py3-none-any.whl",
+      "sha256": "571ac1dc6991c450b25a9c2d84a3705e2ae7a53467b5d111c24fa8baabbed320",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "anyio",
+      "version": "4.16.0",
+      "module": "anyio",
+      "filename": "anyio-4.16.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl",
+      "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "idna",
+      "version": "3.21",
+      "module": "idna",
+      "filename": "idna-3.21-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl",
+      "sha256": "387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "sniffio",
+      "version": "1.3.1",
+      "module": "sniffio",
+      "filename": "sniffio-1.3.1-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/e9/44/75a9c9421471a6c4805dbf2356f7c181a29c1879239abab1ea2cc8f38b40/sniffio-1.3.1-py3-none-any.whl",
+      "sha256": "2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "typing-extensions",
+      "version": "4.16.0",
+      "module": "typing_extensions",
+      "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "uvicorn",
+      "version": "0.55.0",
+      "module": "uvicorn",
+      "filename": "uvicorn-0.55.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/d2/05/3f8e143f2180eb21ed5e28b3c319143960c797c68852744c4d9116480928/uvicorn-0.55.0-py3-none-any.whl",
+      "sha256": "bee604c5af6e15fb0584913c632b222c09db1048c26fc05053203207c4b9e37d",
+      "tags": ["py3-none-any"]
+    },
+    {
+      "distribution": "h11",
+      "version": "0.16.0",
+      "module": "h11",
+      "filename": "h11-0.16.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl",
+      "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+      "tags": ["py3-none-any"]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+name: Runtime candidate QA report
+description: Report a reproducible issue with an unstable Linkora runtime candidate.
+title: "[Runtime QA] "
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        These are community QA builds, not stable releases. Do not attach project
+        source, credentials, database contents, signing keys, or personal data.
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime candidate
+      options:
+        - SQLite
+        - Python
+        - PostgreSQL
+        - NGINX
+        - Valkey
+        - Go HTTP sample
+        - OpenJDK
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: candidate-version
+    attributes:
+      label: Candidate version and APK version code
+      placeholder: "3.54.1-1"
+    validations:
+      required: true
+  - type: input
+    id: linkora-version
+    attributes:
+      label: Linkora version/build
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device or emulator, Android API, and ABI
+      placeholder: "Emulator, API 31, x86_64 with ARM64 native bridge"
+    validations:
+      required: true
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: What were you testing?
+      options:
+        - Marketplace download or install
+        - Runtime discovery or handshake
+        - Start or execution
+        - Stop or process lifecycle
+        - Filesystem access or persistence
+        - Networking
+        - Upgrade or uninstall
+        - Resource use
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include exact actions and a minimal input where possible.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or test report
+      description: Redact tokens, paths containing personal names, project data, and other private information.
+      render: text
+    validations:
+      required: false

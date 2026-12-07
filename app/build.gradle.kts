@@ -14,6 +14,7 @@ android {
         targetSdk = 36
         versionCode = 11
         versionName = "0.7.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "PC_CONTROL_BROKER_ACTION", "\"top.linkora.pccontrol.BROKER\"")
         buildConfigField("String", "PC_CONTROL_BROKER_PACKAGE", "\"top.linkora.mobile\"")
@@ -106,5 +107,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
