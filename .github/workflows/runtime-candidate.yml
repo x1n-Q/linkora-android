@@ -141,7 +141,10 @@ jobs:
       - name: Set up Android SDK and exact NDK
         uses: android-actions/setup-android@v4
         with:
-          packages: "platforms;android-37 build-tools;36.0.0 ndk;28.2.13676358 ndk;27.3.13750724 ndk;27.1.12297006"
+          packages: "build-tools;36.0.0 ndk;28.2.13676358 ndk;27.3.13750724 ndk;27.1.12297006"
+
+      - name: Install Android 17 preview SDK platform
+        run: sdkmanager --channel=3 --install "platforms;android-37.0"
 
       - name: Install OpenJDK host build dependencies
         if: matrix.runtime == 'openjdk'
