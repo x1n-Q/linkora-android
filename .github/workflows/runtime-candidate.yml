@@ -146,6 +146,22 @@ jobs:
       - name: Install Android 17 preview SDK platform
         run: sdkmanager --channel=3 --install "platforms;android-37.0"
 
+      - name: Select exact runtime NDK from build configuration
+        shell: bash
+        run: |
+          ndk_revision="$(python3 -c 'import json,sys; c=json.load(open("runtime-build-config.json")); print(c["runtimes"][sys.argv[1]].get("android", {}).get("ndkRevision", ""))' "$RUNTIME")"
+          if [[ -z "$ndk_revision" ]]; then
+            echo "No Android NDK is configured for $RUNTIME."
+            exit 0
+          fi
+          ndk_home="$ANDROID_SDK_ROOT/ndk/$ndk_revision"
+          if [[ ! -x "$ndk_home/ndk-build" ]]; then
+            echo "Configured Android NDK $ndk_revision is missing at $ndk_home." >&2
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$ndk_home" >> "$GITHUB_ENV"
+          echo "Selected Android NDK $ndk_revision at $ndk_home."
+
       - name: Install OpenJDK host build dependencies
         if: matrix.runtime == 'openjdk'
         run: |
