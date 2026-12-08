@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from runtime_ci_select import affected_runtimes
+from runtime_ci_select import affected_runtimes, scheduled_monitor_runtimes
 from runtime_build_config import load_config
 
 
@@ -17,6 +17,27 @@ class RuntimeCiSelectTest(unittest.TestCase):
             "docs/php-runtime-build.md",
         ], "origin/main", load_config())
         self.assertEqual(selected, ["php"])
+
+    def test_sqlite_specific_build_verify_test_and_module_changes_select_only_sqlite(self):
+        selected = affected_runtimes([
+            "runtime-sqlite/build.gradle.kts",
+            "scripts/build-sqlite-runtime.sh",
+            "scripts/verify-sqlite-runtime.sh",
+            "scripts/test-sqlite-runtime.sh",
+        ], "origin/main", load_config())
+        self.assertEqual(selected, ["sqlite"])
+
+    def test_scheduled_monitor_selects_only_validated_scheduled_runtimes(self):
+        config = load_config()
+        selected = scheduled_monitor_runtimes(config)
+        self.assertIn("php", selected)
+        self.assertIn("sqlite", selected)
+        self.assertIn("python", selected)
+        for runtime_id in selected:
+            policy = config["runtimes"][runtime_id]["releasePolicy"]
+            self.assertTrue(policy["scheduled"])
+            self.assertEqual("validated", policy["validationStatus"])
+        self.assertNotIn("node", selected)
 
     def test_shared_candidate_pipeline_selects_all_automated_runtimes(self):
         config = load_config()

@@ -405,10 +405,10 @@ class RuntimeReleaseMonitorTest(unittest.TestCase):
         self.assertFalse(node["releasePolicy"]["scheduled"])
         self.assertEqual(node["releasePolicy"]["validationStatus"], "unvalidated")
 
-    def test_python_remains_unvalidated_and_not_scheduled(self):
+    def test_python_is_scheduled_after_candidate_build_and_device_validation(self):
         python = load_config()["runtimes"]["python"]
-        self.assertFalse(python["releasePolicy"]["scheduled"])
-        self.assertEqual(python["releasePolicy"]["validationStatus"], "unvalidated")
+        self.assertTrue(python["releasePolicy"]["scheduled"])
+        self.assertEqual(python["releasePolicy"]["validationStatus"], "validated")
 
     def test_node_can_follow_minor_release_lines_inside_lts_major(self):
         config = copy.deepcopy(load_config())
@@ -473,6 +473,62 @@ class RuntimeReleaseMonitorTest(unittest.TestCase):
                 "3.54",
                 "https://www.sqlite.org/changes.html",
             )
+
+    def test_sqlite_downgrade_and_same_version_sha3_mutation_are_refused(self):
+        config = copy.deepcopy(load_config())
+        with self.assertRaisesRegex(ReleaseError, "Refusing downgrade"):
+            update_config("sqlite", config, {
+                "version": "3.54.0",
+                "sourceSha3_256": "c" * 64,
+                "archiveVersion": "3540000",
+                "sourceUrl": "https://www.sqlite.org/2026/sqlite-autoconf-3540000.tar.gz",
+            })
+        with self.assertRaisesRegex(ReleaseError, "changed"):
+            update_config("sqlite", config, {
+                "version": config["runtimes"]["sqlite"]["version"],
+                "sourceSha3_256": "0" * 64,
+                "archiveVersion": config["runtimes"]["sqlite"]["source"]["archiveVersion"],
+                "sourceUrl": config["runtimes"]["sqlite"]["source"]["url"],
+            })
+
+    def test_sqlite_pr_body_and_github_workflows_enforce_candidate_only_automation(self):
+        config = copy.deepcopy(load_config())
+        old = copy.deepcopy(config["runtimes"]["sqlite"])
+        release = {
+            "version": "3.54.2",
+            "sourceSha3_256": "c" * 64,
+            "archiveVersion": "3540200",
+            "sourceUrl": "https://www.sqlite.org/2026/sqlite-autoconf-3540200.tar.gz",
+            "date": "2026-12-01",
+            "security": True,
+            "releaseUrl": "https://www.sqlite.org/changes.html",
+            "verificationMethod": "SQLite official download-page CSV SHA3-256; downloaded autoconf archive SHA3-256 matches",
+            "releaseNotes": "Fix a heap-buffer overflow.",
+            "verifiedAt": "2026-12-08T00:00:00+00:00",
+        }
+        status, updated = update_config("sqlite", config, release)
+        self.assertEqual("update", status)
+        body = render_pr_body("sqlite", old, updated, release)
+        self.assertIn("SHA3-256", body)
+        self.assertIn("`" + "c" * 64 + "`", body)
+        self.assertIn("top.linkora.runtime.sqlite", body)
+        self.assertIn("will not be merged automatically", body)
+
+        monitor_wf = (ROOT / ".github/workflows/runtime-release-monitor.yml").read_text(encoding="utf-8")
+        candidate_wf = (ROOT / ".github/workflows/runtime-candidate.yml").read_text(encoding="utf-8")
+        self.assertIn("--event scheduled-monitor", monitor_wf)
+        self.assertIn("gh pr list --state open --head \"$GITHUB_REPOSITORY_OWNER:$branch\"", monitor_wf)
+        self.assertIn("automation/runtime-release-$RUNTIME", monitor_wf)
+        self.assertIn("gh workflow run runtime-candidate.yml", monitor_wf)
+        self.assertIn("actions/cache@v6", monitor_wf)
+        self.assertNotIn("gh pr merge", monitor_wf)
+        self.assertNotIn("gh release create", monitor_wf)
+        self.assertIn("runtime-sqlite/**", candidate_wf)
+        self.assertIn("scripts/build-runtime-candidate.sh", candidate_wf)
+        self.assertIn("actions/cache@v6", candidate_wf)
+        self.assertIn("build-tools;36.0.0", candidate_wf)
+        self.assertNotIn("gh pr merge", candidate_wf)
+        self.assertNotIn("gh release create", candidate_wf)
 
     def test_nginx_release_selection_stays_in_supported_stable_series(self):
         index = """

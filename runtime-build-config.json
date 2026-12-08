@@ -121,12 +121,12 @@
       "packageName": "top.linkora.runtime.python",
       "supportedSeries": "3.14",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "stable-and-security",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "releaseVerification": {
         "kind": "python-sigstore",
@@ -183,6 +183,10 @@
       "patches": [],
       "gradleTask": ":runtime-python:assembleDebug",
       "apkPath": "runtime-python/build/outputs/apk/debug/runtime-python-debug.apk",
+      "qaGradleTask": ":runtime-python:assembleQa",
+      "qaApkPath": "runtime-python/build/outputs/apk/qa/runtime-python-qa.apk",
+      "deviceQaGradleTask": ":runtime-python:assembleRuntimeQa",
+      "deviceQaApkPath": "runtime-python/build/outputs/apk/runtimeQa/runtime-python-runtimeQa.apk",
       "verifyScript": "scripts/verify-python-runtime.sh",
       "regressionCommands": [
         ["bash", "scripts/test-python-runtime.sh"]
@@ -204,12 +208,12 @@
       "packageName": "top.linkora.runtime.sqlite",
       "supportedSeries": "3.54",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "stable-and-security",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "releaseVerification": {
         "kind": "sqlite-official-download-page",
@@ -228,8 +232,8 @@
         "abi": "arm64-v8a"
       },
       "patches": [],
-    "gradleTask": ":runtime-sqlite:assembleDebug",
-    "apkPath": "runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk",
+      "gradleTask": ":runtime-sqlite:assembleDebug",
+      "apkPath": "runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk",
       "verifyScript": "scripts/verify-sqlite-runtime.sh",
       "regressionCommands": [
         ["bash", "scripts/test-sqlite-runtime.sh"]

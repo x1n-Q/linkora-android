@@ -1,0 +1,166 @@
+name: Runtime Upstream Release Monitor
+
+on:
+  schedule:
+    - cron: "17 8 * * 2"
+  workflow_dispatch:
+    inputs:
+      runtime:
+        description: Runtime to check (unvalidated runtimes are manual only)
+        type: choice
+        required: true
+        default: php
+        options:
+          - php
+          - node
+          - sqlite
+          - python
+          - nginx
+          - go
+          - openjdk
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linkora-runtime-release-monitor
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      empty: ${{ steps.select.outputs.empty }}
+    steps:
+      - name: Checkout protected default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Select runtimes for upstream release monitoring
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUNTIME: ${{ inputs.runtime }}
+        run: |
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            python3 scripts/runtime_ci_select.py --event scheduled-monitor >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/runtime_ci_select.py --event manual --runtime "$RUNTIME" >> "$GITHUB_OUTPUT"
+          fi
+
+  check-release:
+    needs: select
+    if: needs.select.outputs.empty != 'true' && (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      RUNTIME: ${{ matrix.runtime }}
+      MODE: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
+      LINKORA_RUNTIME_BUILD_CACHE: ${{ runner.temp }}/linkora-runtime-build-cache
+      GH_TOKEN: ${{ github.token }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout protected default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Validate release policy and monitor tests
+        run: |
+          python3 scripts/runtime_build_config.py validate
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
+      - name: Restore verified upstream archive cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/linkora-runtime-build-cache
+          key: runtime-release-monitor-${{ runner.os }}-${{ matrix.runtime }}-${{ hashFiles('runtime-build-config.json') }}
+          restore-keys: |
+            runtime-release-monitor-${{ runner.os }}-${{ matrix.runtime }}-
+
+      - name: Set up Python for pinned Sigstore verification
+        if: env.RUNTIME == 'python'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install the pinned Sigstore CLI
+        if: env.RUNTIME == 'python'
+        run: python -m pip install --disable-pip-version-check "sigstore==4.6.0"
+
+      - name: Authenticate upstream release and source archive
+        id: release
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/runtime-release"
+          set +e
+          python3 scripts/monitor_runtime_releases.py \
+            --runtime "$RUNTIME" \
+            --mode "$MODE" \
+            --output-dir "$RUNNER_TEMP/runtime-release"
+          result=$?
+          set -e
+          status="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$RUNNER_TEMP/runtime-release/release-check.json")"
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Open isolated update pull request and dispatch candidate CI
+        if: steps.release.outputs.status == 'update' && steps.release.outputs.exit_code == '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="automation/runtime-release-$RUNTIME"
+          existing="$(gh pr list --state open --head "$GITHUB_REPOSITORY_OWNER:$branch" --json number,url --jq '.[0].url // empty')"
+          if [[ -n "$existing" ]]; then
+            runs="$(gh run list --workflow runtime-candidate.yml --branch "$branch" --json databaseId --jq 'length')"
+            if [[ "$runs" == "0" ]]; then
+              gh workflow run runtime-candidate.yml --ref "$branch" -f "runtime=$RUNTIME"
+            fi
+            printf 'An update PR for %s is already open: %s\n' "$RUNTIME" "$existing" | tee "$RUNNER_TEMP/runtime-release/duplicate-pr.txt"
+            exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
+            echo "Reserved automation branch $branch exists without an open PR; refusing to overwrite it." \
+              | tee "$RUNNER_TEMP/runtime-release/branch-conflict.txt"
+            exit 1
+          fi
+
+          proposed="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["proposedVersion"])' "$RUNNER_TEMP/runtime-release/release-check.json")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$branch"
+          git add runtime-build-config.json
+          git commit -m "build(runtime-$RUNTIME): propose upstream $proposed"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create \
+            --base "$DEFAULT_BRANCH" \
+            --head "$branch" \
+            --title "[runtime-update:$RUNTIME] $RUNTIME $proposed" \
+            --body-file "$RUNNER_TEMP/runtime-release/pull-request-body.md"
+          gh workflow run runtime-candidate.yml --ref "$branch" -f "runtime=$RUNTIME"
+
+      - name: Upload release check evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: runtime-release-check-${{ env.RUNTIME }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/runtime-release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Fail the check when upstream evidence was not verified
+        if: always() && steps.release.outputs.exit_code != '0'
+        run: exit 1

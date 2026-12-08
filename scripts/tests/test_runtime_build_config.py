@@ -54,8 +54,13 @@ class RuntimeBuildConfigTest(unittest.TestCase):
         sqlite = self.config["runtimes"]["sqlite"]
         self.assertEqual("sqlite-official-download-page", sqlite["releaseVerification"]["kind"])
         self.assertEqual("top.linkora.runtime.sqlite", sqlite["packageName"])
+        self.assertEqual("3.54", sqlite["supportedSeries"])
         self.assertRegex(sqlite["source"]["sha3_256"], r"^[a-f0-9]{64}$")
-        self.assertFalse(sqlite["releasePolicy"]["scheduled"])
+        self.assertTrue(sqlite["releasePolicy"]["scheduled"])
+        self.assertEqual("validated", sqlite["releasePolicy"]["validationStatus"])
+        self.assertFalse(sqlite["releasePolicy"]["allowMajorUpgrade"])
+        self.assertFalse(sqlite["releasePolicy"]["allowMinorUpgrade"])
+        self.assertTrue(sqlite["releasePolicy"]["allowPatchUpgrade"])
 
         config = copy.deepcopy(self.config)
         config["runtimes"]["sqlite"]["source"]["sha3_256"] = "bad"

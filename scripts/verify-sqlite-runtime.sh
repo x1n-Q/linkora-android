@@ -2,9 +2,11 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-apk="${1:-$repo_root/runtime-sqlite/build/outputs/apk/qa/runtime-sqlite-qa.apk}"
+apk="${1:-$repo_root/runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk}"
 expected_package="$(python3 "$repo_root/scripts/runtime_build_config.py" get sqlite packageName)"
 expected_version="$(python3 "$repo_root/scripts/runtime_build_config.py" get sqlite version)"
+expected_version_code="${LINKORA_SQLITE_VERSION_CODE:-$(python3 "$repo_root/scripts/runtime_build_config.py" get sqlite apkVersionCode)}"
+expected_api="$(python3 "$repo_root/scripts/runtime_build_config.py" get sqlite android.api)"
 expected_payload_sha256="${LINKORA_SQLITE_RUNTIME_SHA256:-}"
 
 find_android_tool() {
@@ -42,8 +44,12 @@ done
 }
 
 badging="$("$aapt" dump badging "$apk")"
-grep -Fq "package: name='$expected_package'" <<<"$badging" || {
-  echo "SQLite APK package identity does not match $expected_package." >&2
+grep -Fq "package: name='$expected_package' versionCode='$expected_version_code' versionName='$expected_version-$expected_version_code'" <<<"$badging" || {
+  echo "SQLite APK package identity/version does not match $expected_package ($expected_version-$expected_version_code)." >&2
+  exit 1
+}
+grep -Fq "sdkVersion:'$expected_api'" <<<"$badging" || {
+  echo "SQLite APK minSdkVersion does not match API $expected_api." >&2
   exit 1
 }
 grep -Fq "native-code: 'arm64-v8a'" <<<"$badging" || {
@@ -85,11 +91,40 @@ actual_sha256="$(sha256sum "$temporary/libsqlite3_runtime.so" | cut -d ' ' -f 1)
 header="$(readelf -h "$temporary/libsqlite3_runtime.so")"
 grep -Fq 'AArch64' <<<"$header"
 grep -Fq 'DYN (Position-Independent Executable file)' <<<"$header"
+program_headers="$(readelf -lW "$temporary/libsqlite3_runtime.so")"
+grep -Fq '/system/bin/linker64' <<<"$program_headers" || {
+  echo "Packaged SQLite executable does not request /system/bin/linker64." >&2
+  exit 1
+}
+grep -Fq 'GNU_RELRO' <<<"$program_headers" || {
+  echo "Packaged SQLite executable is missing GNU_RELRO hardening." >&2
+  exit 1
+}
+if awk '$1 == "LOAD" && $NF != "0x4000" { exit 1 }' <<<"$program_headers"; then
+  :
+else
+  echo "Packaged SQLite executable LOAD segments are not 16 KiB aligned (0x4000)." >&2
+  exit 1
+fi
+dynamic_section="$(readelf -d "$temporary/libsqlite3_runtime.so")"
+grep -Fq 'BIND_NOW' <<<"$dynamic_section" || {
+  echo "Packaged SQLite executable is missing BIND_NOW hardening." >&2
+  exit 1
+}
+while IFS= read -r needed_lib; do
+  case "$needed_lib" in
+    libc.so|libm.so|libdl.so) ;;
+    *)
+      echo "Packaged SQLite executable has unexpected dynamic library dependency: $needed_lib" >&2
+      exit 1
+      ;;
+  esac
+done < <(sed -n 's/.*(NEEDED).*Shared library: \[\([^]]*\)\].*/\1/p' <<<"$dynamic_section")
 unzip -Z1 "$apk" > "$temporary/archive-entries.txt"
 grep -Fxq 'assets/licenses/sqlite-public-domain.txt' "$temporary/archive-entries.txt" || {
   echo "SQLite APK is missing its public-domain notice." >&2
   exit 1
 }
 
-printf 'SQLite runtime APK identity and ARM64 payload verified: %s (%s)\n' "$expected_package" "$expected_version"
+printf 'SQLite runtime APK identity and ARM64 payload verified: %s (%s-%s)\n' "$expected_package" "$expected_version" "$expected_version_code"
 printf 'Packaged executable SHA-256: %s\n' "$actual_sha256"

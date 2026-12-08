@@ -47,6 +47,13 @@ def affected_runtimes(files: list[str], base_ref: str, config: dict) -> list[str
             for runtime_id in ids:
                 if path == f"scripts/build-{runtime_id}-runtime.sh":
                     selected.add(runtime_id)
+        elif (path.startswith("scripts/verify-") or path.startswith("scripts/test-")) and path.endswith("-runtime.sh"):
+            for runtime_id in ids:
+                if path in {
+                    f"scripts/verify-{runtime_id}-runtime.sh",
+                    f"scripts/test-{runtime_id}-runtime.sh",
+                }:
+                    selected.add(runtime_id)
         elif path in {
             "scripts/python_runtime_build.py",
             "scripts/verify-python-runtime.sh",
@@ -79,9 +86,18 @@ def affected_runtimes(files: list[str], base_ref: str, config: dict) -> list[str
     return sorted(selected)
 
 
+def scheduled_monitor_runtimes(config: dict) -> list[str]:
+    selected: list[str] = []
+    for runtime_id, runtime in config["runtimes"].items():
+        policy = runtime.get("releasePolicy", {})
+        if policy.get("scheduled") is True and policy.get("validationStatus") == "validated":
+            selected.append(runtime_id)
+    return sorted(selected)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--event", choices=("pull-request", "manual"), required=True)
+    parser.add_argument("--event", choices=("pull-request", "manual", "scheduled-monitor"), required=True)
     parser.add_argument("--runtime", choices=tuple(load_config()["runtimes"]))
     parser.add_argument("--base-ref", default="")
     args = parser.parse_args()
@@ -91,6 +107,8 @@ def main() -> int:
             if not args.runtime:
                 raise ValueError("--runtime is required for a manual candidate build.")
             selected = [args.runtime]
+        elif args.event == "scheduled-monitor":
+            selected = scheduled_monitor_runtimes(config)
         else:
             if not args.base_ref:
                 raise ValueError("--base-ref is required for pull request selection.")

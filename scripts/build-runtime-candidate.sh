@@ -148,6 +148,20 @@ if [[ -n "$qa_gradle_task" ]]; then
   "$repo_root/$verify_script" --qa "$qa_apk" "$LINKORA_RUNTIME_PAYLOAD_ROOT/$runtime_id"
   mark_stage "qa-apk-verification-pass"
 fi
+device_qa_gradle_task="$(python3 "$repo_root/scripts/runtime_build_config.py" get "$runtime_id" deviceQaGradleTask 2>/dev/null || true)"
+if [[ -n "$device_qa_gradle_task" ]]; then
+  device_qa_apk_path="$(python3 "$repo_root/scripts/runtime_build_config.py" get "$runtime_id" deviceQaApkPath)"
+  device_qa_apk="$repo_root/$device_qa_apk_path"
+  mark_stage "device-qa-apk-packaging-start"
+  if [[ -n "$gradle_project_dir" ]]; then
+    "$repo_root/gradlew" -p "$repo_root/$gradle_project_dir" "${gradle_args[@]}" "$device_qa_gradle_task"
+  else
+    "$repo_root/gradlew" "${gradle_args[@]}" "$device_qa_gradle_task"
+  fi
+  mark_stage "device-qa-apk-packaging-pass"
+  "$repo_root/$verify_script" --runtime-qa "$device_qa_apk" "$LINKORA_RUNTIME_PAYLOAD_ROOT/$runtime_id"
+  mark_stage "device-qa-apk-verification-pass"
+fi
 mark_stage "apk-verification-pass"
 
 mark_stage "regression-tests-start"

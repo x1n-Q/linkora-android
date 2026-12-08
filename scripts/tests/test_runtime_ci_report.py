@@ -94,6 +94,47 @@ class RuntimeCiReportTest(unittest.TestCase):
             self.assertTrue((output / "failure-report.md").is_file())
             self.assertTrue((output / "build.log.sanitized.txt").is_file())
 
+    def test_sqlite_report_supports_sha3_source_digest_and_all_passing_stages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "candidate.log"
+            log.write_text("SQLite 3.54.1 host CLI regression passed.\n", encoding="utf-8")
+            stages = root / "stages.txt"
+            stages.write_text(
+                "native-build-start\nnative-build-pass\n"
+                "apk-packaging-start\napk-packaging-pass\n"
+                "apk-verification-start\napk-verification-pass\n"
+                "regression-tests-start\nregression-tests-pass\ncandidate-pass\n",
+                encoding="utf-8",
+            )
+            output = root / "report"
+            report = write_report(Namespace(
+                runtime="sqlite",
+                base_ref="",
+                log=log,
+                config_test_log=root / "config-tests.log",
+                stages=stages,
+                junit_root=root,
+                exit_code=0,
+                config_test_exit_code=0,
+                cache_root=root / "cache",
+                output_dir=output,
+                run_url="https://github.com/x1n-Q/linkora-android/actions/runs/456",
+            ))
+            self.assertEqual(report["overall"], "pass")
+            self.assertEqual(report["sourceDigestAlgorithm"], "SHA3-256")
+            self.assertEqual(report["packageIdentity"], "top.linkora.runtime.sqlite")
+            self.assertIsNone(report["sourceSha256"])
+            self.assertRegex(report["sourceDigest"], r"^[a-f0-9]{64}$")
+            self.assertEqual(report["stageResults"]["nativeCompilation"], "passed")
+            self.assertEqual(report["stageResults"]["apkPackaging"], "passed")
+            self.assertEqual(report["stageResults"]["apkVerification"], "passed")
+            self.assertEqual(report["stageResults"]["regressionTests"], "passed")
+            self.assertEqual(report["stageResults"]["physicalDeviceValidation"], "not performed by CI")
+            markdown = (output / "failure-report.md").read_text(encoding="utf-8")
+            self.assertIn("Candidate source SHA3-256:", markdown)
+            self.assertIn("top.linkora.runtime.sqlite", markdown)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,19 +39,44 @@ binary="$test_dir/sqlite3"
 [[ "$("$binary" -version | awk '{print $1}')" == "$version" ]]
 database="$test_dir/persistent.db"
 batch_output="$("$binary" -safe -batch -bail -list -noheader "$database" <<'SQL'
+PRAGMA journal_mode=WAL;
 CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
 BEGIN IMMEDIATE;
-INSERT INTO records(value) VALUES ('before');
+INSERT INTO records(value) VALUES ('before'), ('ephemeral');
 UPDATE records SET value = 'after' WHERE id = 1;
+DELETE FROM records WHERE value = 'ephemeral';
 COMMIT;
+BEGIN IMMEDIATE;
+INSERT INTO records(value) VALUES ('rolled-back');
+ROLLBACK;
 SELECT id || ':' || value FROM records ORDER BY id;
 SQL
 )"
-[[ "$batch_output" == "1:after" ]]
+[[ "${batch_output##*$'\n'}" == "1:after" ]]
 
 persisted_output="$("$binary" -safe -batch -bail -list -noheader "$database" \
-  'SELECT value FROM records WHERE id = 1;')"
-[[ "$persisted_output" == "after" ]]
+  'SELECT COUNT(*) || ":" || COALESCE(GROUP_CONCAT(value, ","), "") FROM records;')"
+[[ "$persisted_output" == "1:after" ]]
+
+features_output="$("$binary" -safe -batch -bail -list -noheader :memory: <<'SQL'
+CREATE VIRTUAL TABLE docs USING fts5(body);
+INSERT INTO docs(body) VALUES ('linkora sqlite runtime');
+CREATE VIRTUAL TABLE boxes USING rtree(id, minX, maxX, minY, maxY);
+INSERT INTO boxes VALUES (1, 0.0, 10.0, 0.0, 10.0);
+SELECT (SELECT COUNT(*) FROM docs WHERE docs MATCH 'sqlite') || ':' ||
+       (SELECT COUNT(*) FROM boxes WHERE maxX >= 5.0) || ':' ||
+       CAST(sqrt(81) AS INTEGER) || ':' ||
+       (SELECT COUNT(*) >= 1 FROM dbstat);
+SQL
+)"
+[[ "$features_output" == "1:1:9:1" ]]
+
+if "$binary" -batch -bail -list -noheader :memory: \
+    "SELECT load_extension('nonexistent');" >"$test_dir/loadext.out" 2>"$test_dir/loadext.err"; then
+  echo "SQLite unexpectedly permitted load_extension despite SQLITE_OMIT_LOAD_EXTENSION=1." >&2
+  exit 1
+fi
+grep -qi 'no such function: load_extension' "$test_dir/loadext.err"
 
 filesystem_path="$test_dir/sqlite-shell-file.txt"
 filesystem_output="$("$binary" -batch -list -noheader :memory: \
@@ -75,4 +100,4 @@ interactive_output="$(printf "SELECT 'interactive-ok';\\n.quit\\n" | \
   "$binary" -safe -interactive -list -noheader "$database" 2>"$test_dir/interactive.err")"
 [[ "$interactive_output" == *"interactive-ok"* ]]
 
-printf 'SQLite %s host CLI regression passed: version, batch CRUD/transaction, persistence, shell filesystem functions, error handling, safe mode and interactive input.\n' "$version"
+printf 'SQLite %s host CLI regression passed: version, WAL/CRUD/commit/rollback, persistence, FTS5/R*Tree/math/dbstat, disabled load_extension, shell filesystem functions, error handling, safe mode and interactive input.\n' "$version"

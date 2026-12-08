@@ -5,7 +5,10 @@ plugins {
 val buildConfig = groovy.json.JsonSlurper().parse(rootProject.file("runtime-build-config.json")) as Map<*, *>
 val runtimeConfig = (buildConfig["runtimes"] as Map<*, *>)["sqlite"] as Map<*, *>
 val runtimeVersion = runtimeConfig["version"] as String
-val runtimeVersionCode = (runtimeConfig["apkVersionCode"] as Number).toInt()
+val runtimeVersionCode = providers.gradleProperty("linkoraRuntimeVersionCode")
+    .map { it.toInt() }
+    .orElse((runtimeConfig["apkVersionCode"] as Number).toInt())
+    .get()
 val runtimePayloadRoot = providers.gradleProperty("linkoraRuntimePayloadRoot")
     .orElse(rootProject.file("runtime-payloads").absolutePath)
     .get()

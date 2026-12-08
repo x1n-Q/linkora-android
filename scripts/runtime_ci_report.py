@@ -126,12 +126,23 @@ def git_text(*args: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
+def file_digest(path: Path, algorithm: str = "sha256") -> str:
+    digest = hashlib.new(algorithm)
     with path.open("rb") as stream:
         while chunk := stream.read(1024 * 1024):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def file_sha256(path: Path) -> str:
+    return file_digest(path, "sha256")
+
+
+def source_digest_info(runtime: dict) -> tuple[str, str]:
+    source = runtime.get("source", {})
+    if source.get("sha3_256"):
+        return "sha3_256", source["sha3_256"]
+    return "sha256", source["sha256"]
 
 
 def config_at(ref: str) -> dict | None:
@@ -146,18 +157,18 @@ def config_at(ref: str) -> dict | None:
 
 def download_verified_source(runtime_id: str, runtime: dict, version: str, cache_root: Path) -> Path:
     url = runtime["source"]["url"].replace("{version}", version)
-    expected = runtime["source"]["sha256"]
+    algorithm, expected = source_digest_info(runtime)
     name = Path(urlparse(url).path).name
     path = cache_root / f"{runtime_id}-{version}-{expected[:12]}" / "downloads" / name
     if path.is_file():
-        digest = file_sha256(path)
+        digest = file_digest(path, algorithm)
         if digest == expected:
             return path
         path.unlink()
     request = urllib.request.Request(url, headers={"User-Agent": "Linkora-Candidate-Report/1.0"})
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".report-part")
-    digest = hashlib.sha256()
+    digest = hashlib.new(algorithm)
     total = 0
     try:
         with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as output:
@@ -194,7 +205,7 @@ def patch_targets(runtime: dict) -> list[str]:
 
 def read_tar_target(archive_path: Path, target: str) -> bytes | None:
     wanted = PurePosixPath(target)
-    with tarfile.open(archive_path, "r:xz") as archive:
+    with tarfile.open(archive_path, "r:*") as archive:
         matches = []
         for member in archive.getmembers():
             member_path = PurePosixPath(member.name)
@@ -282,6 +293,9 @@ def write_report(args: argparse.Namespace) -> dict:
     upstream = upstream_patch_context(args.runtime, old_runtime, runtime, cache_root)
     overall_exit = 0 if args.exit_code == 0 and args.config_test_exit_code == 0 else 1
     patches = [match.group(1) for match in (PATCH_RE.search(line) for line in log.splitlines()) if match]
+    base_digest_algo, base_digest = source_digest_info(old_runtime)
+    candidate_digest_algo, candidate_digest = source_digest_info(runtime)
+    digest_label = "SHA3-256" if candidate_digest_algo == "sha3_256" else "SHA-256"
     report = {
         "runtime": args.runtime,
         "generatedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -293,8 +307,11 @@ def write_report(args: argparse.Namespace) -> dict:
         "overall": "pass" if overall_exit == 0 else "failure",
         "failureCategory": category,
         "version": {"base": old_runtime.get("version"), "candidate": runtime.get("version")},
-        "baseSourceSha256": old_runtime["source"]["sha256"],
-        "sourceSha256": runtime["source"]["sha256"],
+        "sourceDigestAlgorithm": digest_label,
+        "baseSourceDigest": base_digest,
+        "sourceDigest": candidate_digest,
+        "baseSourceSha256": base_digest if base_digest_algo == "sha256" else None,
+        "sourceSha256": candidate_digest if candidate_digest_algo == "sha256" else None,
         "releaseMetadata": runtime.get("releaseMetadata", {}),
         "packageIdentity": runtime["packageName"],
         "validationStatus": runtime.get("releasePolicy", {}).get("validationStatus", "unknown"),
@@ -331,8 +348,8 @@ Workflow run: {report['workflowRunUrl']}
 ## Candidate
 
 - Version: `{old_runtime.get('version')}` -> `{runtime.get('version')}`
-- Base source SHA-256: `{old_runtime['source']['sha256']}`
-- Candidate source SHA-256: `{runtime['source']['sha256']}`
+- Base source {digest_label}: `{base_digest}`
+- Candidate source {digest_label}: `{candidate_digest}`
 - Package identity: `{runtime['packageName']}` (preserved)
 - Upstream release: {runtime.get('releaseMetadata', {}).get('releaseUrl', 'not recorded')}
 - Runtime validation status: `{report['validationStatus']}`
@@ -374,7 +391,7 @@ Agent invocation: not performed; no supported Codex/Muse CI API is configured. N
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runtime", choices=("php", "node"), default="php")
+    parser.add_argument("--runtime", choices=tuple(load_config()["runtimes"]), default="php")
     parser.add_argument("--exit-code", type=int)
     parser.add_argument("--config-test-exit-code", type=int, default=0)
     parser.add_argument("--log", type=Path, required=True)

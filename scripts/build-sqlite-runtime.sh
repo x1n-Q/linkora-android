@@ -65,6 +65,7 @@ temporary="$candidate.tmp.$$"
 trap 'rm -f "$temporary"; cleanup' EXIT
 "$cc" \
   -O2 -fPIE \
+  -ffile-prefix-map="$source_dir=sqlite-autoconf-${archive_version}" \
   -DSQLITE_THREADSAFE=1 \
   -DSQLITE_ENABLE_FTS5=1 \
   -DSQLITE_ENABLE_RTREE=1 \
@@ -72,7 +73,7 @@ trap 'rm -f "$temporary"; cleanup' EXIT
   -DSQLITE_ENABLE_MATH_FUNCTIONS=1 \
   -DSQLITE_OMIT_LOAD_EXTENSION=1 \
   "$source_dir/shell.c" "$source_dir/sqlite3.c" \
-  -Wl,-z,relro -Wl,-z,now -Wl,-z,max-page-size=16384 \
+  -Wl,-z,relro -Wl,-z,now -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
   -pie -lm -ldl -o "$temporary"
 "$strip" --strip-unneeded "$temporary"
 chmod 755 "$temporary"
