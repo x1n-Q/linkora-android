@@ -156,6 +156,12 @@ class OpenJdkCrossBuildIsolationTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("PackageManager.GET_META_DATA", device_test)
 
+    def test_openjdk_output_capture_handles_pipe_close_on_stop(self):
+        manager = (
+            ROOT / "runtime-openjdk/src/main/java/top/linkora/runtime/openjdk/OpenJdkProcessManager.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("catch (_: java.io.IOException)", manager)
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)

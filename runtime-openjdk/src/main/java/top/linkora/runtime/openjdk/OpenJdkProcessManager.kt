@@ -326,20 +326,27 @@ internal class OpenJdkProcessManager(private val service: OpenJdkRuntimeService)
     }
 
     private fun captureOutput(process: Process) {
-        process.inputStream.use { input ->
-            FileOutputStream(logFile, true).use { output ->
-                val buffer = ByteArray(8 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    synchronized(this) {
-                        val available = (MAX_LOG_BYTES - logFile.length()).coerceAtLeast(0).toInt()
-                        val writeCount = minOf(count, available)
-                        if (writeCount > 0) output.write(buffer, 0, writeCount)
-                        if (writeCount < count) logTruncated = true
+        runCatching {
+            process.inputStream.use { input ->
+                FileOutputStream(logFile, true).use { output ->
+                    val buffer = ByteArray(8 * 1024)
+                    try {
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            synchronized(this) {
+                                val available = (MAX_LOG_BYTES - logFile.length()).coerceAtLeast(0).toInt()
+                                val writeCount = minOf(count, available)
+                                if (writeCount > 0) output.write(buffer, 0, writeCount)
+                                if (writeCount < count) logTruncated = true
+                            }
+                        }
+                    } catch (_: java.io.IOException) {
+                        // Android closes process pipes when stop() destroys the child, interrupting read().
+                    } finally {
+                        runCatching { output.fd.sync() }
                     }
                 }
-                output.fd.sync()
             }
         }
     }
