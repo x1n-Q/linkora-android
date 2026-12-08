@@ -24,6 +24,8 @@ data class RuntimePackRelease(
 object RuntimePackCatalog {
     private const val RELEASE_BASE =
         "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0"
+    private const val SQLITE_RELEASE_BASE =
+        "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.1"
 
     val Node = release(
         spec = RuntimePacks.Node,
@@ -55,6 +57,21 @@ object RuntimePackCatalog {
         ),
     )
 
+    val Sqlite = RuntimePackRelease(
+        spec = RuntimePacks.Sqlite,
+        artifacts = listOf(
+            RuntimePackArtifact(
+                spec = RuntimePacks.Sqlite,
+                abi = "arm64-v8a",
+                fileName = "linkora-runtime-sqlite-arm64-v8a.apk",
+                downloadUrl = "$SQLITE_RELEASE_BASE/linkora-runtime-sqlite-arm64-v8a.apk",
+                estimatedBytes = 932_409L,
+                archiveSha256 =
+                    "57bdbf512fb3554d69fab6afe9f570e854c7d4441553cee234ce7be3f9a98c85",
+            ),
+        ),
+    )
+
     val Connector = release(
         spec = RuntimePacks.Connector,
         artifacts = mapOf(
@@ -65,7 +82,7 @@ object RuntimePackCatalog {
         ),
     )
 
-    val releases = listOf(Node, Php, MariaDb, Connector)
+    val releases = listOf(Node, Php, MariaDb, Sqlite, Connector)
 
     fun release(id: String): RuntimePackRelease? = releases.firstOrNull { it.spec.id == id }
 

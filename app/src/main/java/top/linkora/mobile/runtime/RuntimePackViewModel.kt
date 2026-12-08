@@ -16,6 +16,7 @@ data class RuntimePackUiState(
     val node: RuntimePackInspection,
     val php: RuntimePackInspection,
     val mariaDb: RuntimePackInspection,
+    val sqlite: RuntimePackInspection,
     val connector: RuntimePackInspection,
     val modules: List<LinkoraModuleInspection> = emptyList(),
 )
@@ -37,6 +38,11 @@ class RuntimePackViewModel(application: Application) : AndroidViewModel(applicat
                 spec = RuntimePacks.MariaDb,
                 state = RuntimePackState.Checking,
                 message = "Checking the MariaDB Runtime Pack...",
+            ),
+            sqlite = RuntimePackInspection(
+                spec = RuntimePacks.Sqlite,
+                state = RuntimePackState.Checking,
+                message = "Checking SQLite...",
             ),
             connector = RuntimePackInspection(
                 spec = RuntimePacks.Connector,
@@ -63,6 +69,7 @@ class RuntimePackViewModel(application: Application) : AndroidViewModel(applicat
         node = RuntimePacks.inspectNode(getApplication()),
         php = RuntimePacks.inspectPhp(getApplication()),
         mariaDb = RuntimePacks.inspectMariaDb(getApplication()),
+        sqlite = RuntimePacks.inspectSqlite(getApplication()),
         connector = RuntimePacks.inspectConnector(getApplication()),
         modules = LinkoraModuleRegistry(getApplication()).discover(),
     )

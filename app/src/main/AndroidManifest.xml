@@ -17,6 +17,7 @@
         <package android:name="top.linkora.runtime.node" />
         <package android:name="top.linkora.runtime.php" />
         <package android:name="top.linkora.runtime.mariadb" />
+        <package android:name="top.linkora.runtime.sqlite" />
         <package android:name="top.linkora.runtime.connector" />
         <package android:name="top.linkora.runtime.dotnet" />
         <package android:name="${pcControlExtensionPackage}" />
