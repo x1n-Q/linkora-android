@@ -77,6 +77,13 @@ actual_cmake_version="$("$cmake_bin" --version | sed -n '1s/^cmake version //p')
 
 marker="$work/build-complete.json"
 candidate_root="$work/candidate-root"
+if [[ -f "$marker" ]]; then
+  cached_launcher="$work/openjdk-payload/jniLibs/arm64-v8a/libjava_runtime.so"
+  if [[ ! -f "$cached_launcher" ]] || ! readelf -d "$cached_launcher" 2>/dev/null | grep -Eq '\((GNU_)?HASH\)'; then
+    echo "Invalidating stale OpenJDK cache missing Android ELF symbol hash table (DT_HASH/DT_GNU_HASH)."
+    rm -rf "$marker" "$work/jre-image-built" "$work/openjdk-payload" "$candidate_root/openjdk"
+  fi
+fi
 if [[ ! -f "$marker" ]]; then
   recipe_root="$work/android-build-recipe"
   source_root="$recipe_root/openjdk-17"
@@ -268,7 +275,7 @@ PY
 
   while IFS= read -r -d '' file; do
     if "$TOOLCHAIN/bin/llvm-readelf" -h "$file" >/dev/null 2>&1; then
-      "$elf_cleaner" "$file"
+      "$elf_cleaner" --api-level "$LINKORA_ANDROID_API" "$file"
       if [[ "$file" == *.so ]]; then "$TOOLCHAIN/bin/llvm-strip" "$file"; fi
     fi
   done < <(find "$recipe_root/jreout" -type f -print0)

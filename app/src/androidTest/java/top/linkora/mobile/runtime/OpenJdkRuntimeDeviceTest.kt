@@ -107,11 +107,16 @@ class OpenJdkRuntimeDeviceTest {
         val services = if (android.os.Build.VERSION.SDK_INT >= 33) {
             context.packageManager.queryIntentServices(
                 serviceIntent,
-                android.content.pm.PackageManager.ResolveInfoFlags.of(0),
+                android.content.pm.PackageManager.ResolveInfoFlags.of(
+                    android.content.pm.PackageManager.GET_META_DATA.toLong(),
+                ),
             )
         } else {
             @Suppress("DEPRECATION")
-            context.packageManager.queryIntentServices(serviceIntent, 0)
+            context.packageManager.queryIntentServices(
+                serviceIntent,
+                android.content.pm.PackageManager.GET_META_DATA,
+            )
         }
         val service = services.firstOrNull { it.serviceInfo.packageName == runtimePackage }?.serviceInfo
         assertNotNull("OpenJDK runtime service was not discoverable", service)

@@ -51,6 +51,29 @@ class OpenJdkCandidateTest(unittest.TestCase):
         program_headers = subprocess.run(["readelf", "-l", str(launcher)], check=True, capture_output=True, text=True).stdout
         self.assertIn("INTERP", program_headers)
         self.assertIn("/system/bin/linker64", program_headers)
+        dynamic = subprocess.run(["readelf", "-d", str(launcher)], check=True, capture_output=True, text=True).stdout
+        self.assertRegex(dynamic, r"\((GNU_)?HASH\)")
+
+    def test_runtime_image_elf_binaries_retain_android_symbol_hash_tables(self):
+        asset = self.payload / "assets/openjdk-runtime.zip"
+        with zipfile.ZipFile(asset) as archive, tempfile.TemporaryDirectory() as directory:
+            for entry in archive.infolist():
+                if entry.is_dir():
+                    continue
+                data = archive.read(entry.filename)
+                if not data.startswith(b"\x7fELF"):
+                    continue
+                target = Path(directory) / Path(entry.filename).name
+                target.write_bytes(data)
+                dynamic = subprocess.run(
+                    ["readelf", "-d", str(target)], check=True, capture_output=True, text=True
+                ).stdout
+                if "Dynamic section" in dynamic:
+                    self.assertRegex(
+                        dynamic,
+                        r"\((GNU_)?HASH\)",
+                        f"OpenJDK ELF {entry.filename} is missing DT_HASH/DT_GNU_HASH for Android linker",
+                    )
 
     def test_java_sound_jni_is_present_without_a_linux_alsa_dependency(self):
         asset = self.payload / "assets/openjdk-runtime.zip"
@@ -114,6 +137,7 @@ class OpenJdkCrossBuildIsolationTest(unittest.TestCase):
         self.assertIn('export CFLAGS="-I$ANDROID_INCLUDE"', build_script)
         self.assertNotIn('export CFLAGS="${CFLAGS:+$CFLAGS }-I$ANDROID_INCLUDE -I$x11_include"', build_script)
         self.assertIn("sh ./config.sub aarch64-linux-android", build_script)
+        self.assertIn('"$elf_cleaner" --api-level "$LINKORA_ANDROID_API" "$file"', build_script)
 
     def test_ci_openjdk_host_dependency_install_is_bounded_and_noninteractive(self):
         workflow = (ROOT / ".github/workflows/runtime-candidate.yml").read_text(encoding="utf-8")
@@ -125,6 +149,12 @@ class OpenJdkCrossBuildIsolationTest(unittest.TestCase):
         self.assertIn("DEBIAN_FRONTEND=noninteractive", workflow)
         self.assertIn("timeout --foreground --kill-after=15s", workflow)
         self.assertIn("http://archive.ubuntu.com/ubuntu/", workflow)
+
+    def test_openjdk_device_test_requests_service_metadata(self):
+        device_test = (
+            ROOT / "app/src/androidTest/java/top/linkora/mobile/runtime/OpenJdkRuntimeDeviceTest.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("PackageManager.GET_META_DATA", device_test)
 
 
 if __name__ == "__main__":

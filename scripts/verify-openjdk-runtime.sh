@@ -107,6 +107,11 @@ grep -Fq 'INTERP' <<<"$program_headers" && grep -Fq '/system/bin/linker64' <<<"$
   echo "Java launcher does not target Android's ARM64 linker." >&2
   exit 1
 }
+launcher_dynamic="$(readelf -d "$launcher")"
+grep -Eq '\((GNU_)?HASH\)' <<<"$launcher_dynamic" || {
+  echo "Java launcher is missing DT_HASH/DT_GNU_HASH required by Android's dynamic linker." >&2
+  exit 1
+}
 file "$launcher" | grep -Fq 'ARM aarch64' || { echo "Java launcher file type is not ARM64." >&2; exit 1; }
 
 python3 - "$asset" "$version" "$expected_launcher" "$expected_asset" "$manifest_file" <<'PY'
