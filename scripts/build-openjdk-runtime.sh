@@ -183,7 +183,6 @@ fi
     echo "OpenJDK build requires X11/extensions/Xrender.h; install libxrender-dev or set LINKORA_X11_INCLUDE." >&2
     exit 1
   }
-  export CFLAGS="${CFLAGS:+$CFLAGS }-I$ANDROID_INCLUDE -I$x11_include"
   export FREETYPE_DIR="$recipe_root/freetype-2.15.0/build_android-arm64"
   export CUPS_DIR="$recipe_root/cups-2.2.4"
   export LINKORA_OPENJDK_POST_PATCH="$post_patch_path"
@@ -196,7 +195,7 @@ fi
     export thecc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}${LINKORA_ANDROID_API}-clang"
     export thecxx="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}${LINKORA_ANDROID_API}-clang++"
     export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
-    (cd "$recipe_root" && bash ./4_buildlibs.sh)
+    (cd "$recipe_root" && env -u CFLAGS -u CXXFLAGS -u CPPFLAGS bash ./4_buildlibs.sh)
     : > "$work/freetype-built"
   fi
 
@@ -238,6 +237,7 @@ PY
     export API="$LINKORA_ANDROID_API"
     export thecc="$TOOLCHAIN/bin/${TARGET}${API}-clang"
     export thecxx="$TOOLCHAIN/bin/${TARGET}${API}-clang++"
+    export CFLAGS="-I$ANDROID_INCLUDE"
     cp "$recipe_root/devkit.info.arm64" "$TOOLCHAIN/devkit.info.arm64"
     (cd "$recipe_root" && bash ./6_buildjdk.sh) 2>&1 | tee "$work/openjdk-build.log"
     : > "$work/jdk-built"
