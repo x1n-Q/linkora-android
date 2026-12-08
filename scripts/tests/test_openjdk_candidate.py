@@ -101,5 +101,28 @@ class OpenJdkCandidateTest(unittest.TestCase):
             self.assertTrue(archive.read("legal/java.base/ASSEMBLY_EXCEPTION").strip())
 
 
+class OpenJdkCrossBuildIsolationTest(unittest.TestCase):
+    def test_freetype_cross_build_isolates_host_headers_and_pkg_config(self):
+        build_script = (ROOT / "scripts/build-openjdk-runtime.sh").read_text(encoding="utf-8")
+        self.assertIn(
+            "env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u PKG_CONFIG_PATH -u PKG_CONFIG_SYSROOT_DIR",
+            build_script,
+        )
+        self.assertIn("PKG_CONFIG=false", build_script)
+        self.assertIn('PKG_CONFIG_LIBDIR=""', build_script)
+        self.assertIn('EXTRA_ARGS="--with-bzip2=no --with-brotli=no --with-librsvg=no"', build_script)
+        self.assertIn('export CFLAGS="-I$ANDROID_INCLUDE"', build_script)
+        self.assertNotIn('export CFLAGS="${CFLAGS:+$CFLAGS }-I$ANDROID_INCLUDE -I$x11_include"', build_script)
+
+    def test_ci_openjdk_host_dependency_install_is_bounded_and_noninteractive(self):
+        workflow = (ROOT / ".github/workflows/runtime-candidate.yml").read_text(encoding="utf-8")
+        self.assertIn("Acquire::ForceIPv4=true", workflow)
+        self.assertIn("Acquire::http::Timeout=45", workflow)
+        self.assertIn("Acquire::https::Timeout=45", workflow)
+        self.assertIn("Dpkg::Use-Pty=0", workflow)
+        self.assertIn("DEBIAN_FRONTEND=noninteractive", workflow)
+        self.assertIn("timeout --foreground --kill-after=15s 300s", workflow)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)

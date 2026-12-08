@@ -195,7 +195,14 @@ fi
     export thecc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}${LINKORA_ANDROID_API}-clang"
     export thecxx="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}${LINKORA_ANDROID_API}-clang++"
     export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
-    (cd "$recipe_root" && env -u CFLAGS -u CXXFLAGS -u CPPFLAGS bash ./4_buildlibs.sh)
+    (
+      cd "$recipe_root" &&
+        env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u PKG_CONFIG_PATH -u PKG_CONFIG_SYSROOT_DIR \
+          PKG_CONFIG=false \
+          PKG_CONFIG_LIBDIR="" \
+          EXTRA_ARGS="--with-bzip2=no --with-brotli=no --with-librsvg=no" \
+          bash ./4_buildlibs.sh
+    )
     : > "$work/freetype-built"
   fi
 
