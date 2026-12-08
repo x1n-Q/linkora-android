@@ -23,19 +23,32 @@ def changed_files(base_ref: str) -> list[str]:
     return [line for line in result.stdout.splitlines() if line]
 
 
+def base_runtime_config(base_ref: str) -> dict:
+    tracked = subprocess.run(
+        ["git", "ls-tree", "--name-only", base_ref, "--", "runtime-build-config.json"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if not tracked:
+        return {}
+    old_text = subprocess.run(
+        ["git", "show", f"{base_ref}:runtime-build-config.json"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return json.loads(old_text).get("runtimes", {})
+
+
 def affected_runtimes(files: list[str], base_ref: str, config: dict) -> list[str]:
     selected: set[str] = set()
     ids = set(config["runtimes"])
     for path in files:
         if path == "runtime-build-config.json":
-            old_text = subprocess.run(
-                ["git", "show", f"{base_ref}:runtime-build-config.json"],
-                cwd=ROOT,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout
-            old = json.loads(old_text).get("runtimes", {})
+            old = base_runtime_config(base_ref)
             for runtime_id in ids:
                 if old.get(runtime_id) != config["runtimes"].get(runtime_id):
                     selected.add(runtime_id)

@@ -1,6 +1,8 @@
 import sys
+import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -42,6 +44,15 @@ class RuntimeCiSelectTest(unittest.TestCase):
     def test_shared_candidate_pipeline_selects_all_automated_runtimes(self):
         config = load_config()
         selected = affected_runtimes(["scripts/runtime_build_common.sh"], "origin/main", config)
+        self.assertEqual(selected, sorted(config["runtimes"]))
+
+    def test_initial_runtime_config_selects_all_defined_runtimes(self):
+        config = load_config()
+        missing_base_file = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="", stderr=""
+        )
+        with patch("runtime_ci_select.subprocess.run", return_value=missing_base_file):
+            selected = affected_runtimes(["runtime-build-config.json"], "origin/main", config)
         self.assertEqual(selected, sorted(config["runtimes"]))
 
     def test_python_build_and_package_changes_select_only_python(self):
