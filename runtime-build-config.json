@@ -7,12 +7,12 @@
       "packageName": "top.linkora.runtime.node",
       "supportedSeries": "24",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "lts",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": true,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "releaseVerification": {
         "kind": "node-signed-shasums",

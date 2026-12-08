@@ -944,6 +944,7 @@ def update_config(runtime_id: str, config: dict, release: dict) -> tuple[str, di
 
     runtime["version"] = release["version"]
     runtime["apkVersionCode"] += 1
+    runtime["releasePolicy"]["validationStatus"] = "unvalidated"
     runtime["source"][digest_key] = release_digest
     if is_go:
         runtime["buildToolchain"]["sha256"] = toolchain_digest

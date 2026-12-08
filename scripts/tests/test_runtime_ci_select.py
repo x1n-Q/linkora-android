@@ -39,7 +39,7 @@ class RuntimeCiSelectTest(unittest.TestCase):
             policy = config["runtimes"][runtime_id]["releasePolicy"]
             self.assertTrue(policy["scheduled"])
             self.assertEqual("validated", policy["validationStatus"])
-        self.assertNotIn("node", selected)
+        self.assertIn("node", selected)
 
     def test_shared_candidate_pipeline_selects_all_automated_runtimes(self):
         config = load_config()

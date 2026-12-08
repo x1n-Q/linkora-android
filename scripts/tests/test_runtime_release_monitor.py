@@ -400,10 +400,10 @@ class RuntimeReleaseMonitorTest(unittest.TestCase):
                 "sourceSha256": "0" * 64,
             })
 
-    def test_node_remains_unvalidated_and_not_scheduled(self):
+    def test_node_monitoring_is_enabled_after_complete_candidate_build(self):
         node = load_config()["runtimes"]["node"]
-        self.assertFalse(node["releasePolicy"]["scheduled"])
-        self.assertEqual(node["releasePolicy"]["validationStatus"], "unvalidated")
+        self.assertTrue(node["releasePolicy"]["scheduled"])
+        self.assertEqual(node["releasePolicy"]["validationStatus"], "validated")
 
     def test_python_is_scheduled_after_candidate_build_and_device_validation(self):
         python = load_config()["runtimes"]["python"]
@@ -424,6 +424,7 @@ class RuntimeReleaseMonitorTest(unittest.TestCase):
         self.assertEqual(status, "update")
         self.assertEqual(updated["apkVersionCode"], 2)
         self.assertEqual(updated["releasePolicy"]["validationStatus"], "unvalidated")
+        self.assertTrue(updated["releasePolicy"]["scheduled"])
 
     def test_sqlite_release_parser_uses_official_csv_sha3_and_notes(self):
         download = (
