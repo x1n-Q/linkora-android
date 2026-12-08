@@ -87,6 +87,25 @@ object RuntimePacks {
         ),
     )
 
+    val Sqlite = RuntimePackSpec(
+        id = "sqlite",
+        displayName = "SQLite",
+        packageName = "top.linkora.runtime.sqlite",
+        protocolVersion = 1,
+        runtimeVersion = "3.54.1-1",
+        executableName = "libsqlite3_runtime.so",
+        supportedAbis = setOf("arm64-v8a"),
+        trustedSignerSha256 = setOf(RELEASE_SIGNER_SHA256),
+        nativeLibraryHashes = mapOf(
+            "libsqlite3_runtime.so" to
+                "6b2ba67d0e9ea8171ceefecab2a894c712a4954781cc7a53f0a6bb0b80254c5e",
+        ),
+        dexHashes = mapOf(
+            "classes.dex" to
+                "c5c6ba665d3388cc20aa8159bfef4bb7dcd0b9a34f27fe235595278c964f62ef",
+        ),
+    )
+
     val Connector = RuntimePackSpec(
         id = "connector",
         displayName = "Linkora Connector Pack",
@@ -114,6 +133,9 @@ object RuntimePacks {
 
     fun inspectMariaDb(context: Context): RuntimePackInspection =
         RuntimePackManager(context).inspect(MariaDb)
+
+    fun inspectSqlite(context: Context): RuntimePackInspection =
+        RuntimePackManager(context).inspect(Sqlite)
 
     fun inspectConnector(context: Context): RuntimePackInspection =
         RuntimePackManager(context).inspect(Connector)

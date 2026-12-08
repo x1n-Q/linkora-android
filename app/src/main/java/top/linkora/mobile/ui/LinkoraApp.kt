@@ -691,6 +691,7 @@ private fun marketplaceInstalledItems(
         runtimePackState.node,
         runtimePackState.php,
         runtimePackState.mariaDb,
+        runtimePackState.sqlite,
         runtimePackState.connector,
     ).filter { it.state == RuntimePackState.Ready }.map { inspection ->
         MarketplaceInstalledItem(
@@ -770,6 +771,7 @@ private fun marketplaceRuntimeId(
         runtimePackState.node,
         runtimePackState.php,
         runtimePackState.mariaDb,
+        runtimePackState.sqlite,
         runtimePackState.connector,
     ).firstOrNull { it.spec.packageName == listing.id } ?: return null
     val artifact = RuntimePackCatalog.resolve(inspection.spec.id) ?: return null
@@ -1573,6 +1575,13 @@ private fun CleanSettingsScreen(
                     title = "MariaDB",
                     subtitle = "Optional local database",
                     value = runtimeLabel(runtimePackState.mariaDb.state),
+                    onClick = onOpenRuntimes,
+                )
+                CleanSettingsRow(
+                    icon = Icons.Rounded.Storage,
+                    title = "SQLite",
+                    subtitle = runtimePackState.sqlite.message,
+                    value = runtimeLabel(runtimePackState.sqlite.state),
                     onClick = onOpenRuntimes,
                     last = true,
                 )
@@ -2930,6 +2939,7 @@ private fun RuntimeManagerScreen(
         packState.node to downloadState["node"],
         packState.php to downloadState["php"],
         packState.mariaDb to downloadState["mariadb"],
+        packState.sqlite to downloadState["sqlite"],
         packState.connector to downloadState["connector"],
     )
     val installedCount = runtimes.count { it.first.state == RuntimePackState.Ready }
@@ -3599,6 +3609,7 @@ private fun runtimeTitle(runtimeId: String): String = when (runtimeId) {
     "node" -> "Node.js"
     "php" -> "PHP"
     "mariadb" -> "MariaDB"
+    "sqlite" -> "SQLite"
     "connector" -> "Public connector"
     else -> "Runtime"
 }
@@ -3607,6 +3618,7 @@ private fun runtimeIcon(runtimeId: String): ImageVector = when (runtimeId) {
     "node" -> Icons.Rounded.Code
     "php" -> Icons.Rounded.Terminal
     "mariadb" -> Icons.Rounded.Storage
+    "sqlite" -> Icons.Rounded.Storage
     "connector" -> Icons.Rounded.Cloud
     else -> Icons.Rounded.Code
 }
@@ -3615,6 +3627,7 @@ private fun runtimePurpose(runtimeId: String): String = when (runtimeId) {
     "node" -> "JavaScript servers and npm"
     "php" -> "PHP websites and APIs"
     "mariadb" -> "MySQL-compatible database"
+    "sqlite" -> "Embedded project database"
     "connector" -> "Public domain connection"
     else -> "Optional project runtime"
 }
