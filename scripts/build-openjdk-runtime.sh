@@ -233,7 +233,7 @@ for patch in json.load(open(sys.argv[1], encoding="utf-8"))["runtimes"]["openjdk
     print("\t".join((patch["path"], patch["sha256"])))
 PY
       )
-      config_sub_result="$(cd "$source_root/make/autoconf/build-aux" && ./config.sub aarch64-linux-android)"
+      config_sub_result="$(cd "$source_root/make/autoconf/build-aux" && sh ./config.sub aarch64-linux-android)"
       [[ "$config_sub_result" == "aarch64-linux-android" ]] || {
         echo "OpenJDK source did not accept the pinned Android target triplet: $config_sub_result" >&2
         exit 1

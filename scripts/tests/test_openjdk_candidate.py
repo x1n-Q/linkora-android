@@ -113,6 +113,7 @@ class OpenJdkCrossBuildIsolationTest(unittest.TestCase):
         self.assertIn('EXTRA_ARGS="--with-bzip2=no --with-brotli=no --with-librsvg=no"', build_script)
         self.assertIn('export CFLAGS="-I$ANDROID_INCLUDE"', build_script)
         self.assertNotIn('export CFLAGS="${CFLAGS:+$CFLAGS }-I$ANDROID_INCLUDE -I$x11_include"', build_script)
+        self.assertIn("sh ./config.sub aarch64-linux-android", build_script)
 
     def test_ci_openjdk_host_dependency_install_is_bounded_and_noninteractive(self):
         workflow = (ROOT / ".github/workflows/runtime-candidate.yml").read_text(encoding="utf-8")
