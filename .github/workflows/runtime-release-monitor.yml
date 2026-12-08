@@ -67,7 +67,6 @@ jobs:
     env:
       RUNTIME: ${{ matrix.runtime }}
       MODE: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
-      LINKORA_RUNTIME_BUILD_CACHE: ${{ runner.temp }}/linkora-runtime-build-cache
       GH_TOKEN: ${{ github.token }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       PYTHONDONTWRITEBYTECODE: "1"
@@ -104,6 +103,8 @@ jobs:
       - name: Authenticate upstream release and source archive
         id: release
         shell: bash
+        env:
+          LINKORA_RUNTIME_BUILD_CACHE: ${{ runner.temp }}/linkora-runtime-build-cache
         run: |
           mkdir -p "$RUNNER_TEMP/runtime-release"
           set +e
