@@ -117,11 +117,13 @@ class OpenJdkCrossBuildIsolationTest(unittest.TestCase):
     def test_ci_openjdk_host_dependency_install_is_bounded_and_noninteractive(self):
         workflow = (ROOT / ".github/workflows/runtime-candidate.yml").read_text(encoding="utf-8")
         self.assertIn("Acquire::ForceIPv4=true", workflow)
-        self.assertIn("Acquire::http::Timeout=45", workflow)
-        self.assertIn("Acquire::https::Timeout=45", workflow)
+        self.assertIn("Acquire::http::Pipeline-Depth=0", workflow)
+        self.assertIn("Acquire::http::Timeout=15", workflow)
+        self.assertIn("Acquire::https::Timeout=15", workflow)
         self.assertIn("Dpkg::Use-Pty=0", workflow)
         self.assertIn("DEBIAN_FRONTEND=noninteractive", workflow)
-        self.assertIn("timeout --foreground --kill-after=15s 300s", workflow)
+        self.assertIn("timeout --foreground --kill-after=15s", workflow)
+        self.assertIn("http://archive.ubuntu.com/ubuntu/", workflow)
 
 
 if __name__ == "__main__":
