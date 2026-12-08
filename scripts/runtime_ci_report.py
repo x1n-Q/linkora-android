@@ -43,13 +43,20 @@ def read_log(path: Path) -> str:
     if not path.is_file():
         return "No build log was captured."
     with path.open("rb") as stream:
-        raw = stream.read(MAX_LOG_BYTES + 1)
-    truncated = len(raw) > MAX_LOG_BYTES
-    text = raw[:MAX_LOG_BYTES].decode("utf-8", errors="replace")
+        stream.seek(0, 2)
+        size = stream.tell()
+        truncated = size > MAX_LOG_BYTES
+        if truncated:
+            stream.seek(-MAX_LOG_BYTES, 2)
+            stream.readline()
+        else:
+            stream.seek(0)
+        raw = stream.read(MAX_LOG_BYTES)
+    text = raw.decode("utf-8", errors="replace")
     lines = text.splitlines()[-1600:]
     text = sanitize("\n".join(lines))
     if truncated:
-        text = "[Earlier log content omitted at the 2 MiB report limit.]\n" + text
+        text = "[Earlier log content omitted; showing the final 2 MiB of the build log.]\n" + text
     return text
 
 

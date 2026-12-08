@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from runtime_ci_report import classify_failure, parse_junit, parse_unittest_log, sanitize, write_report
+from runtime_ci_report import classify_failure, parse_junit, parse_unittest_log, read_log, sanitize, write_report
 
 
 class RuntimeCiReportTest(unittest.TestCase):
@@ -18,6 +18,16 @@ class RuntimeCiReportTest(unittest.TestCase):
         self.assertNotIn("ghp_abcdefghijklmnopqrstuvwxyz0123456789", redacted)
         self.assertNotIn("hunter2", redacted)
         self.assertNotIn("user:pass", redacted)
+
+    def test_large_build_log_keeps_sanitized_failure_at_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "build.log"
+            log.write_text("early output\n" + ("x" * (2 * 1024 * 1024)) +
+                           "\nExecution failed for task ':runtime:assembleRelease'.\n", encoding="utf-8")
+            result = read_log(log)
+        self.assertIn("final 2 MiB", result)
+        self.assertIn("Execution failed for task ':runtime:assembleRelease'.", result)
+        self.assertNotIn("early output", result)
 
     def test_patch_failure_classification_includes_repair_guidance(self):
         category, next_step = classify_failure("Applying patch\nHunk #2 FAILED", ["native-build-start"], 1)
