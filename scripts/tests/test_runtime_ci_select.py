@@ -75,6 +75,16 @@ class RuntimeCiSelectTest(unittest.TestCase):
         selected = affected_runtimes(["app/src/main/java/top/linkora/mobile/MainActivity.kt"], "origin/main", load_config())
         self.assertEqual(selected, [])
 
+    def test_postgresql_is_supported_in_candidate_workflow_and_selection(self):
+        selected = affected_runtimes([
+            "runtime-postgresql/build.gradle.kts",
+            "scripts/build-postgresql-runtime.sh",
+        ], "origin/main", load_config())
+        self.assertEqual(selected, ["postgresql"])
+        workflow = (ROOT / ".github/workflows/runtime-candidate.yml").read_text(encoding="utf-8")
+        self.assertIn('"runtime-postgresql/**"', workflow)
+        self.assertIn("          - postgresql", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

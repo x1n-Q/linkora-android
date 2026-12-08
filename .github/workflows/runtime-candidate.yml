@@ -9,6 +9,7 @@ on:
       - "runtime-sqlite/**"
       - "runtime-python/**"
       - "runtime-nginx/**"
+      - "runtime-postgresql/**"
       - "runtime-valkey/**"
       - "runtime-go/**"
       - "runtime-openjdk/**"
@@ -44,6 +45,7 @@ on:
           - sqlite
           - python
           - nginx
+          - postgresql
           - go
           - openjdk
           - bun
