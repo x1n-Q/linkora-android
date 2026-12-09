@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,9 +46,14 @@ import top.linkora.mobile.runtime.RuntimePackDownloadViewModel
 import top.linkora.mobile.runtime.RuntimeServiceRestorer
 import top.linkora.mobile.settings.AppModeViewModel
 import top.linkora.mobile.settings.HostingSettingsViewModel
+import top.linkora.mobile.settings.ThemeModeSettings
+import top.linkora.mobile.settings.ThemeModeViewModel
+import top.linkora.mobile.sqlite.SqliteExplorerViewModel
 import top.linkora.mobile.ui.LinkoraApp
 import top.linkora.mobile.ui.theme.LinkoraTheme
 import top.linkora.mobile.update.AppUpdateViewModel
+import top.linkora.mobile.valkey.ValkeyExplorerViewModel
+import top.linkora.mobile.valkey.ValkeyRuntimeViewModel
 
 class MainActivity : ComponentActivity() {
     private val authViewModel: LinkoraAuthViewModel by viewModels()
@@ -56,12 +62,16 @@ class MainActivity : ComponentActivity() {
     private val nodeRuntimeViewModel: NodeRuntimeViewModel by viewModels()
     private val phpRuntimeViewModel: PhpRuntimeViewModel by viewModels()
     private val mariaDbRuntimeViewModel: MariaDbRuntimeViewModel by viewModels()
+    private val valkeyRuntimeViewModel: ValkeyRuntimeViewModel by viewModels()
+    private val valkeyExplorerViewModel: ValkeyExplorerViewModel by viewModels()
     private val databaseExplorerViewModel: DatabaseExplorerViewModel by viewModels()
+    private val sqliteExplorerViewModel: SqliteExplorerViewModel by viewModels()
     private val marketplaceViewModel: MarketplaceViewModel by viewModels()
     private val runtimePackViewModel: RuntimePackViewModel by viewModels()
     private val runtimeDownloadViewModel: RuntimePackDownloadViewModel by viewModels()
     private val appModeViewModel: AppModeViewModel by viewModels()
     private val hostingSettingsViewModel: HostingSettingsViewModel by viewModels()
+    private val themeModeViewModel: ThemeModeViewModel by viewModels()
     private val appUpdateViewModel: AppUpdateViewModel by viewModels()
     private val pcControlViewModel: PcControlSettingsViewModel by viewModels()
     private var pendingRuntimeAction: (() -> Unit)? = null
@@ -97,6 +107,20 @@ class MainActivity : ComponentActivity() {
         mariaDbRuntimeViewModel.stop()
         TunnelConnectorService.stop(this)
         projectViewModel.selectProjectFolder(uri)
+    }
+    private val sqliteImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            sqliteExplorerViewModel.stageSqlImport(uri)
+        }
+    }
+    private val mariaDbImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            databaseExplorerViewModel.stageSqlImport(uri)
+        }
     }
     private val runtimeInstallLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -148,16 +172,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RuntimeServiceRestorer.restore(this)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT,
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT,
-            ),
-        )
+        val initialDark = ThemeModeSettings(this).isDarkNow(this)
+        applySystemBars(initialDark)
 
         setContent {
             val authState by authViewModel.uiState.collectAsState()
@@ -167,15 +183,25 @@ class MainActivity : ComponentActivity() {
             val nodeRuntimeState by nodeRuntimeViewModel.uiState.collectAsState()
             val phpRuntimeState by phpRuntimeViewModel.uiState.collectAsState()
             val mariaDbRuntimeState by mariaDbRuntimeViewModel.uiState.collectAsState()
+            val valkeyRuntimeState by valkeyRuntimeViewModel.state.collectAsState()
+            val valkeyExplorerState by valkeyExplorerViewModel.state.collectAsState()
             val databaseExplorerState by databaseExplorerViewModel.uiState.collectAsState()
+            val sqliteExplorerState by sqliteExplorerViewModel.uiState.collectAsState()
             val marketplaceState by marketplaceViewModel.state.collectAsState()
             val marketplaceInstallingIds by marketplaceViewModel.installingIds.collectAsState()
             val runtimePackState by runtimePackViewModel.uiState.collectAsState()
             val runtimeDownloadState by runtimeDownloadViewModel.uiState.collectAsState()
             val appMode by appModeViewModel.mode.collectAsState()
             val hostingSettings by hostingSettingsViewModel.state.collectAsState()
+            val themeMode by themeModeViewModel.mode.collectAsState()
             val appUpdateState by appUpdateViewModel.state.collectAsState()
             val pcControlState by pcControlViewModel.state.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = themeMode.resolveDark(systemDark)
+
+            LaunchedEffect(darkTheme) {
+                applySystemBars(darkTheme)
+            }
 
             LaunchedEffect(authViewModel) {
                 authViewModel.browserRequests.collect(::openWebSignIn)
@@ -217,9 +243,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LinkoraTheme {
+            LinkoraTheme(darkTheme = darkTheme) {
                 LinkoraApp(
                     appMode = appMode,
+                    themeMode = themeMode,
+                    onSelectThemeMode = themeModeViewModel::select,
                     hostingAccess = hostingSettings.access,
                     localNetworkUrl = hostingSettings.localNetworkUrl,
                     authState = authState,
@@ -229,7 +257,10 @@ class MainActivity : ComponentActivity() {
                     nodeRuntimeState = nodeRuntimeState,
                     phpRuntimeState = phpRuntimeState,
                     mariaDbRuntimeState = mariaDbRuntimeState,
+                    valkeyRuntimeState = valkeyRuntimeState,
+                    valkeyExplorerState = valkeyExplorerState,
                     databaseExplorerState = databaseExplorerState,
+                    sqliteExplorerState = sqliteExplorerState,
                     runtimePackState = runtimePackState,
                     runtimeDownloadState = runtimeDownloadState,
                     marketplaceState = marketplaceState,
@@ -309,6 +340,21 @@ class MainActivity : ComponentActivity() {
                         runWithRuntimeNotification(mariaDbRuntimeViewModel::restart)
                     },
                     onStopMariaDb = mariaDbRuntimeViewModel::stop,
+                    onStartValkey = {
+                        runWithRuntimeNotification(valkeyRuntimeViewModel::start)
+                    },
+                    onRestartValkey = {
+                        runWithRuntimeNotification(valkeyRuntimeViewModel::restart)
+                    },
+                    onStopValkey = valkeyRuntimeViewModel::stop,
+                    onRefreshValkeyExplorer = { valkeyExplorerViewModel.refresh() },
+                    onSetValkeyExplorerMode = valkeyExplorerViewModel::setMode,
+                    onInspectValkeyKey = valkeyExplorerViewModel::inspectKey,
+                    onClearValkeySelection = valkeyExplorerViewModel::clearSelection,
+                    onSetValkeyKey = valkeyExplorerViewModel::setKey,
+                    onDeleteValkeyKey = valkeyExplorerViewModel::deleteKey,
+                    onUpdateValkeyCommand = valkeyExplorerViewModel::updateCommand,
+                    onRunValkeyCommand = valkeyExplorerViewModel::runCommand,
                     onDownloadRuntime = runtimeDownloadViewModel::download,
                     onCancelRuntimeDownload = runtimeDownloadViewModel::cancel,
                     onInstallRuntime = ::requestRuntimeInstall,
@@ -339,6 +385,11 @@ class MainActivity : ComponentActivity() {
                     onSetPairedPcManagement = pcControlViewModel::setClientManagement,
                     onRemovePairedPc = pcControlViewModel::removePc,
                     onRevokePcControlAccess = pcControlViewModel::revokeAll,
+                    onRevokePanelSession = pcControlViewModel::revokePanelSession,
+                    onRevokeAllPanelSessions = pcControlViewModel::revokeAllPanelSessions,
+                    onRotatePcControlTls = pcControlViewModel::rotateTlsIdentity,
+                    onSetRequireBrowserPairing = pcControlViewModel::setRequireBrowserPairing,
+                    onSetUseHttps = pcControlViewModel::setUseHttps,
                     onRefreshDatabaseExplorer = databaseExplorerViewModel::refresh,
                     onSetDatabaseExplorerMode = databaseExplorerViewModel::setMode,
                     onShowDatabaseTables = databaseExplorerViewModel::showTables,
