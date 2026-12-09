@@ -117,3 +117,120 @@ class SqliteRepository(
             limits = limits,
         )
 
+        val verified = SqlitePathGuard.resolveExistingDatabase(root, prepared.relativePath)
+        return SqliteDatabaseEntry(
+            relativePath = verified.relativePath,
+            name = verified.file.name,
+            sizeBytes = verified.file.length(),
+            lastModifiedEpochMs = verified.file.lastModified(),
+        )
+    }
+
+    fun listTables(
+        kind: ProjectKind,
+        relativePath: String,
+        limits: SqliteExecutionLimits = SqliteExecutionLimits.LOCAL,
+    ): SqliteTablesResult {
+        val executable = requireExecutable()
+        val resolved = SqlitePathGuard.resolveExistingDatabase(projectRootProvider(kind), relativePath)
+        val raw = executor.execute(
+            executable = executable,
+            databaseFile = resolved.file,
+            sql = """
+                SELECT name, type
+                FROM sqlite_master
+                WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'
+                ORDER BY type ASC, name ASC
+                LIMIT ${MAX_TABLES + 1};
+            """.trimIndent(),
+            mode = SqliteAccessMode.ReadOnly,
+            tempDirectory = tempDirProvider(),
+            limits = limits.copy(maxRows = MAX_TABLES + 1),
+        )
+        val allTables = raw.rows.mapNotNull { row ->
+            val name = row.getOrNull(0)?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val type = row.getOrNull(1).orEmpty().ifBlank { "table" }
+            SqliteTableInfo(name = name, type = type)
+        }
+        val limited = allTables.size > MAX_TABLES || raw.truncated
+        return SqliteTablesResult(
+            databasePath = resolved.relativePath,
+            tables = allTables.take(MAX_TABLES),
+            limited = limited,
+            durationMs = raw.durationMs,
+        )
+    }
+
+    fun readTable(
+        kind: ProjectKind,
+        relativePath: String,
+        tableName: String,
+        limits: SqliteExecutionLimits = SqliteExecutionLimits.LOCAL,
+    ): SqliteTablePreview {
+        val executable = requireExecutable()
+        val resolved = SqlitePathGuard.resolveExistingDatabase(projectRootProvider(kind), relativePath)
+        val cleanName = validateTableName(tableName)
+        val tempDir = tempDirProvider()
+
+        val existsRaw = executor.execute(
+            executable = executable,
+            databaseFile = resolved.file,
+            sql = """
+                SELECT name
+                FROM sqlite_master
+                WHERE type IN ('table', 'view') AND name = ${quoteSqlString(cleanName)}
+                LIMIT 1;
+            """.trimIndent(),
+            mode = SqliteAccessMode.ReadOnly,
+            tempDirectory = tempDir,
+            limits = limits,
+        )
+        if (existsRaw.rows.isEmpty()) {
+            throw SqliteQueryException("That table or view does not exist in ${resolved.relativePath}.")
+        }
+
+        val infoRaw = executor.execute(
+            executable = executable,
+            databaseFile = resolved.file,
+            sql = "PRAGMA table_info(${quoteSqlIdentifier(cleanName)});",
+            mode = SqliteAccessMode.ReadOnly,
+            tempDirectory = tempDir,
+            limits = limits.copy(maxRows = limits.maxColumns + 1),
+        )
+        val nameIdx = infoRaw.columns.indexOf("name").takeIf { it >= 0 } ?: 1
+        val typeIdx = infoRaw.columns.indexOf("type").takeIf { it >= 0 } ?: 2
+        val schemaColumns = infoRaw.rows.mapNotNull { row ->
+            val colName = row.getOrNull(nameIdx) ?: return@mapNotNull null
+            val colType = row.getOrNull(typeIdx).orEmpty()
+            SqliteColumnInfo(name = colName, type = colType)
+        }
+
+        val rowsRaw = executor.execute(
+            executable = executable,
+            databaseFile = resolved.file,
+            sql = "SELECT * FROM ${quoteSqlIdentifier(cleanName)} LIMIT ${limits.maxRows + 1};",
+            mode = SqliteAccessMode.ReadOnly,
+            tempDirectory = tempDir,
+            limits = limits,
+        )
+
+        val visibleColumns = if (schemaColumns.isNotEmpty()) {
+            schemaColumns.take(limits.maxColumns)
+        } else {
+            rowsRaw.columns.take(limits.maxColumns).map { SqliteColumnInfo(it, "") }
+        }
+        val columnsTruncated = schemaColumns.size > limits.maxColumns || rowsRaw.truncated
+
+        val mappedRows = if (rowsRaw.rows.isEmpty()) {
+            emptyList()
+        } else if (rowsRaw.columns == visibleColumns.map(SqliteColumnInfo::name)) {
+            rowsRaw.rows
+        } else {
+            val colIndexByName = rowsRaw.columns.withIndex().associate { it.value to it.index }
+            rowsRaw.rows.map { row ->
+                visibleColumns.map { col ->
+                    colIndexByName[col.name]?.let { idx -> row.getOrNull(idx) }
+                }
+            }
+        }
+
