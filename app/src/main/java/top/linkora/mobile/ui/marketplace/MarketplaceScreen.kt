@@ -358,23 +358,62 @@ private fun MarketplaceCatalog(
                         val runtimes = visible.filter { it.type == MarketplaceModuleType.Runtime }
                         val externalRuntimes = external.filter { it.type == MarketplaceModuleType.Runtime }
                         val extensions = visible.filter { it.type == MarketplaceModuleType.Extension }
-                        if (runtimes.isNotEmpty()) item { MarketplaceSectionLabel("Popular runtimes", colors) }
-                        items(runtimes, key = { it.id }) { listing ->
-                            MarketplaceListingRow(
-                                listing,
-                                listing.id in installedIds,
-                                colors,
-                                onClick = { onSelect(listing) },
-                            )
+                        val externalExtensions = external.filter { it.type == MarketplaceModuleType.Extension }
+                        if (runtimes.isNotEmpty() || externalRuntimes.isNotEmpty()) {
+                            item { MarketplaceSectionLabel("RUNTIMES", colors) }
+                            item {
+                                DetailGroup(colors) {
+                                    runtimes.forEachIndexed { index, listing ->
+                                        MarketplaceListingRow(
+                                            listing = listing,
+                                            installed = listing.isInstalledIn(installed),
+                                            colors = colors,
+                                            onClick = { onSelect(listing) },
+                                            last = index == runtimes.lastIndex && externalRuntimes.isEmpty(),
+                                        )
+                                    }
+                                    externalRuntimes.forEachIndexed { index, provider ->
+                                        InstalledProviderRow(
+                                            item = provider,
+                                            colors = colors,
+                                            onClick = if (provider.openAction != null) {
+                                                { onOpenInstalled(provider) }
+                                            } else {
+                                                null
+                                            },
+                                            last = index == externalRuntimes.lastIndex,
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        if (extensions.isNotEmpty()) item { MarketplaceSectionLabel("Featured extensions", colors) }
-                        items(extensions, key = { it.id }) { listing ->
-                            MarketplaceListingRow(
-                                listing,
-                                listing.id in installedIds,
-                                colors,
-                                onClick = { onSelect(listing) },
-                            )
+                        if (extensions.isNotEmpty() || externalExtensions.isNotEmpty()) {
+                            item { MarketplaceSectionLabel("EXTENSIONS", colors) }
+                            item {
+                                DetailGroup(colors) {
+                                    extensions.forEachIndexed { index, listing ->
+                                        MarketplaceListingRow(
+                                            listing = listing,
+                                            installed = listing.isInstalledIn(installed),
+                                            colors = colors,
+                                            onClick = { onSelect(listing) },
+                                            last = index == extensions.lastIndex && externalExtensions.isEmpty(),
+                                        )
+                                    }
+                                    externalExtensions.forEachIndexed { index, provider ->
+                                        InstalledProviderRow(
+                                            item = provider,
+                                            colors = colors,
+                                            onClick = if (provider.openAction != null) {
+                                                { onOpenInstalled(provider) }
+                                            } else {
+                                                null
+                                            },
+                                            last = index == externalExtensions.lastIndex,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     } else {
                         items(visible, key = { it.id }) { listing ->
