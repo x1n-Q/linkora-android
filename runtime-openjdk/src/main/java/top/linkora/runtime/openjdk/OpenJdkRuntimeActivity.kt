@@ -183,57 +183,76 @@ class OpenJdkRuntimeActivity : Activity() {
                     val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                         WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                     window.insetsController?.setSystemBarsAppearance(
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        if (darkMode) 0 else mask,
+                        mask,
                     )
                 }
             }
         } else {
             @Suppress("DEPRECATION")
-            decor.systemUiVisibility =
+            decor.systemUiVisibility = if (darkMode) {
+                0
+            } else {
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
         }
     }
 
     private fun buildContent(): View {
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(COLOR_WARM_PAPER)
+            setBackgroundColor(palette.canvas)
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(COLOR_PAPER_RAISED)
+            setBackgroundColor(palette.surface)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleBlock.addView(TextView(this).apply {
             text = "OpenJDK"
-            textSize = 18f
-            setTextColor(COLOR_CHARCOAL)
+            textSize = 19f
+            setTextColor(palette.textPrimary)
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
         })
         titleBlock.addView(TextView(this).apply {
-            text = "v${BuildConfig.OPENJDK_VERSION} · Java 17 JAR runner"
+            text = "v${BuildConfig.OPENJDK_VERSION} · Java 17"
             textSize = 12f
-            setTextColor(COLOR_MUTED)
+            setTextColor(palette.textSecondary)
             typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, 0)
         })
         header.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        statusBadgeView = TextView(this).apply {
-            text = "Checking"
+
+        themeButton = TextView(this).apply {
+            text = themeButtonLabel()
+            contentDescription = "Theme: ${themeButtonLabel()}. Tap to switch."
             textSize = 11.5f
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
-            setTextColor(COLOR_MUTED)
+            setTextColor(palette.textSecondary)
+            gravity = Gravity.CENTER
+            minHeight = dp(36)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedDrawable(palette.actionSurface, palette.border, dp(8))
+            setOnClickListener { cycleThemePreference() }
         }
-        header.addView(statusBadgeView, wrapContent())
+        header.addView(themeButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { rightMargin = dp(8) })
+
+        statusBadgeView = TextView(this).apply {
+            text = "Ready"
+            textSize = 11.5f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+        }
+        setBadge("Ready", STATE_MUTED)
+        header.addView(statusBadgeView)
         shell.addView(header, fullWidth())
-        shell.addView(View(this).apply { setBackgroundColor(COLOR_PALE_STONE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        shell.addView(dividerView())
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -243,22 +262,23 @@ class OpenJdkRuntimeActivity : Activity() {
         body.addView(sectionLabel("RUNTIME"))
         val controlCard = cardContainer()
         jarSummaryView = TextView(this).apply {
-            text = "No JAR imported yet"
-            textSize = 15f
+            text = "No JAR selected"
+            textSize = 15.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(COLOR_CHARCOAL)
+            setTextColor(palette.textPrimary)
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            maxLines = 2
         }
         controlCard.addView(jarSummaryView, fullWidth())
         messageView = TextView(this).apply {
-            text = "Heap limited to 512 MiB; imported JAR storage limited to 512 MiB. Only run trusted JARs."
+            text = "512 MiB heap · Only run trusted JARs"
             textSize = 12.5f
-            setTextColor(COLOR_MUTED)
-            setPadding(0, dp(4), 0, dp(12))
+            setTextColor(palette.textSecondary)
+            setPadding(0, dp(4), 0, dp(14))
         }
         controlCard.addView(messageView, fullWidth())
 
-        chooseJarButton = styledButton("Choose & run JAR", primary = true) {
+        chooseJarButton = styledButton("Choose JAR (.jar)", primary = true) {
             startActivityForResult(
                 Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .setType("*/*")
@@ -267,7 +287,7 @@ class OpenJdkRuntimeActivity : Activity() {
                 PICK_JAR_REQUEST,
             )
         }
-        controlCard.addView(chooseJarButton, fullWidth(bottomMargin = dp(8)))
+        controlCard.addView(chooseJarButton, fullWidth())
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         runLastButton = styledButton("Run last JAR", primary = false) {
