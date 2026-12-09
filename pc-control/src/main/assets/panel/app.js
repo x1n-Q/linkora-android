@@ -637,6 +637,807 @@ async function openDatabaseTable(tableName, button) {
   }
 }
 
+function selectedSqliteKind() {
+  if (state.sqlite.kind) return state.sqlite.kind;
+  const active = state.data.projects?.active;
+  if (active) return active;
+  return state.data.projects?.projects?.[0]?.kind || "static";
+}
+
+function cancelSqliteOperation() {
+  if (state.sqlite.abortController) {
+    state.sqlite.abortController.abort();
+    state.sqlite.abortController = null;
+    state.sqlite.loading = false;
+    state.sqlite.message = "SQLite request cancelled.";
+    render();
+  }
+}
+
+async function sqlitePost(path, payload, timeoutMs = 5500) {
+  if (state.sqlite.abortController) state.sqlite.abortController.abort();
+  const controller = new AbortController();
+  state.sqlite.abortController = controller;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      cache: "no-store",
+      headers: panelAuthHeaders({ "X-Linkora-Panel": "1", "Content-Type": "application/json" }),
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = await response.json().catch(() => ({ message: `HTTP ${response.status}` }));
+    if (response.status === 401) {
+      clearPanelAuth(data.message || "Pair this browser with the pairing code shown on your phone.");
+      render();
+    }
+    if (!response.ok) {
+      const error = new Error(data.message || data.error || `HTTP ${response.status}`);
+      error.status = response.status;
+      error.code = data.error;
+      error.packState = data.packState;
+      throw error;
+    }
+    return data;
+  } finally {
+    clearTimeout(timeout);
+    if (state.sqlite.abortController === controller) state.sqlite.abortController = null;
+  }
+}
+
+async function v2Post(payload, timeoutMs = 25000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch("/api/v2/runtime/action", {
+      method: "POST",
+      cache: "no-store",
+      headers: panelAuthHeaders({ "X-Linkora-Panel": "1", "Content-Type": "application/json" }),
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = await response.json().catch(() => ({ message: `HTTP ${response.status}` }));
+    if (response.status === 401) {
+      clearPanelAuth(data.message || "Pair this browser with the pairing code shown on your phone.");
+      render();
+    }
+    if (!response.ok || data.ok === false) {
+      throw new Error(data.message || data.output || data.error || `HTTP ${response.status}`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function installedV2Runtimes() {
+  return (state.data.runtimes?.runtimes || []).filter(r => r.protocol === 2 && r.installState === "installed");
+}
+
+function findV2Runtime(packageName) {
+  return installedV2Runtimes().find(r => r.packageName === packageName) || null;
+}
+
+function installedPostgresRuntime() {
+  return installedV2Runtimes().find(r => (r.capabilities || []).includes("database.postgresql")) || null;
+}
+
+function installedPythonRuntime() {
+  return installedV2Runtimes().find(r => (r.capabilities || []).includes("python.script.execution")) || null;
+}
+
+function installedOpenJdkRuntime() {
+  return installedV2Runtimes().find(r => (r.capabilities || []).includes("java.jar.execution")) || null;
+}
+
+function installedRunnableV2Runtimes() {
+  return installedV2Runtimes().filter(r => {
+    const caps = r.capabilities || [];
+    return caps.includes("python.script.execution") || caps.includes("java.jar.execution");
+  });
+}
+
+function isCoreRuntimeInstalled(kind) {
+  if (kind === "static") return true;
+  const rt = (state.data.runtimes?.runtimes || []).find(r => r.protocol !== 2 && r.id === kind);
+  return rt?.installState === "installed" || rt?.installState === "built_in";
+}
+
+function v2RuntimeExt(runtime) {
+  const caps = runtime?.capabilities || [];
+  if (caps.includes("python.script.execution")) return ".py";
+  if (caps.includes("java.jar.execution")) return ".jar";
+  return "";
+}
+
+function v2RuntimeMaxBytes(runtime) {
+  const caps = runtime?.capabilities || [];
+  if (caps.includes("java.jar.execution")) return 32 * 1024 * 1024;
+  if (caps.includes("python.script.execution")) return 8 * 1024 * 1024;
+  return null;
+}
+
+async function loadV2ProjectDetails(packageName, force = false) {
+  const runtime = findV2Runtime(packageName);
+  if (!runtime) return;
+  if (!force && state.v2.artifactsByPkg[packageName] && state.v2.logsByPkg[packageName] != null) return;
+  try {
+    const [listData, logsData] = await Promise.all([
+      v2Post({ packageName, action: "list" }, 12000).catch(() => null),
+      v2Post({ packageName, action: "logs" }, 12000).catch(() => null),
+    ]);
+    if (listData) {
+      state.v2.artifactsByPkg[packageName] = listData.artifacts || [];
+      if (listData.uploadedName) {
+        state.v2.uploadedByPkg[packageName] = {
+          fileName: listData.uploadedName,
+          bytes: listData.uploadedBytes || 0,
+        };
+      }
+    }
+    if (logsData) {
+      delete state.console.clearedKeys[`v2:${packageName}`];
+      state.v2.logsByPkg[packageName] = logsData.output || "No output yet.";
+    }
+    render();
+  } catch (error) {
+    state.v2.errorByPkg[packageName] = error.message || "Could not load runtime details.";
+    render();
+  }
+}
+
+async function runV2RuntimeAction(packageName, action) {
+  if (!packageName || state.v2.busyPkg || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.v2.busyPkg = packageName;
+  state.pendingAction = `v2:${action}:${packageName}`;
+  state.v2.errorByPkg[packageName] = null;
+  state.v2.messageByPkg[packageName] = null;
+  render();
+  try {
+    const data = await v2Post({ packageName, action }, 25000);
+    if (action === "logs") {
+      delete state.console.clearedKeys[`v2:${packageName}`];
+      state.v2.logsByPkg[packageName] = data.output || "No output yet.";
+      state.v2.messageByPkg[packageName] = "Logs refreshed.";
+    } else {
+      state.v2.messageByPkg[packageName] = data.message || `${action} completed (${data.status || "ok"}).`;
+      showNotice(state.v2.messageByPkg[packageName]);
+      if (action === "start" || action === "restart" || action === "runLast" || action === "runUploaded") {
+        await sleep(800);
+      }
+      await refresh(false);
+      if (state.view === "project" && state.projectKind === `v2:${packageName}`) {
+        await loadV2ProjectDetails(packageName, true);
+      }
+    }
+  } catch (error) {
+    state.v2.errorByPkg[packageName] = error.message || `Action ${action} failed.`;
+    showNotice(state.v2.errorByPkg[packageName], true);
+  } finally {
+    state.v2.busyPkg = null;
+    state.pendingAction = null;
+    render();
+  }
+}
+
+async function runV2StoredArtifact(packageName, artifactId) {
+  if (!packageName || !artifactId || state.v2.busyPkg || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.v2.busyPkg = packageName;
+  state.pendingAction = `v2:run:${packageName}`;
+  state.v2.errorByPkg[packageName] = null;
+  state.v2.messageByPkg[packageName] = null;
+  render();
+  try {
+    const rawArgs = (state.v2.argsByPkg[packageName] || "").trim();
+    const data = await v2Post({
+      packageName,
+      action: "run",
+      artifactId,
+      arguments: rawArgs,
+    }, 25000);
+    state.v2.messageByPkg[packageName] = data.message || "Started on this phone.";
+    await sleep(900);
+    await refresh(false);
+    await loadV2ProjectDetails(packageName, true);
+  } catch (error) {
+    state.v2.errorByPkg[packageName] = error.message || "Could not run selected file.";
+  } finally {
+    state.v2.busyPkg = null;
+    state.pendingAction = null;
+    render();
+  }
+}
+
+async function uploadV2Artifact(packageName, file, { autoStart = false, onProgress = null } = {}) {
+  const runtime = findV2Runtime(packageName);
+  if (!runtime) throw new Error("This runtime is not installed on the phone.");
+  const ext = v2RuntimeExt(runtime);
+  const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "");
+  if (ext && !safeName.toLowerCase().endsWith(ext)) {
+    throw new Error(`${runtime.displayName} expects a ${ext} file.`);
+  }
+  const maxBytes = v2RuntimeMaxBytes(runtime);
+  if (!file.size) {
+    throw new Error(`${file.name} is empty.`);
+  }
+  if (maxBytes != null && file.size > maxBytes) {
+    throw new Error(`${file.name} exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit for ${runtime.displayName}.`);
+  }
+  const begin = await v2Post({
+    packageName,
+    action: "uploadBegin",
+    fileName: safeName,
+    totalBytes: file.size,
+  }, 15000);
+  const chunkSize = 96 * 1024;
+  let sent = 0;
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
+    const slice = file.slice(offset, Math.min(file.size, offset + chunkSize));
+    const content = await fileBase64(slice);
+    await v2Post({
+      packageName,
+      action: "uploadChunk",
+      uploadId: begin.uploadId,
+      content,
+    }, 20000);
+    sent = Math.min(file.size, offset + chunkSize);
+    if (onProgress) onProgress(sent, file.size);
+  }
+  const finished = await v2Post({
+    packageName,
+    action: "uploadFinish",
+    uploadId: begin.uploadId,
+    autoStart,
+  }, 25000);
+  state.v2.uploadedByPkg[packageName] = { fileName: finished.fileName || safeName, bytes: finished.bytes || file.size };
+  return finished;
+}
+
+async function uploadV2FromProjectPage(packageName, input) {
+  const file = input.files?.[0];
+  if (!file || state.v2.busyPkg) { input.value = ""; return; }
+  state.v2.busyPkg = packageName;
+  state.v2.errorByPkg[packageName] = null;
+  state.v2.messageByPkg[packageName] = `Uploading ${file.name}...`;
+  render();
+  try {
+    const res = await uploadV2Artifact(packageName, file, {
+      autoStart: true,
+      onProgress: (sent, total) => {
+        const pct = Math.min(100, Math.round((sent / total) * 100));
+        state.v2.messageByPkg[packageName] = `Uploading ${file.name}: ${pct}%`;
+      },
+    });
+    state.v2.messageByPkg[packageName] = res.message || `Uploaded and started ${file.name}.`;
+    showNotice(state.v2.messageByPkg[packageName]);
+    await sleep(900);
+    await refresh(false);
+    await loadV2ProjectDetails(packageName, true);
+  } catch (error) {
+    state.v2.errorByPkg[packageName] = error.message || "Upload failed.";
+    showNotice(state.v2.errorByPkg[packageName], true);
+  } finally {
+    state.v2.busyPkg = null;
+    input.value = "";
+    render();
+  }
+}
+
+async function runPostgresServerAction(action) {
+  const pg = installedPostgresRuntime();
+  if (!pg || state.postgres.loading || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.postgres.loading = true;
+  state.pendingAction = `pg:${action}`;
+  state.postgres.error = null;
+  state.postgres.message = null;
+  render();
+  try {
+    const data = await v2Post({ packageName: pg.packageName, action });
+    state.postgres.message = data.message || `PostgreSQL ${action}: ${data.status || "ok"}.`;
+    await refresh(false);
+    if (action === "start" || action === "restart") {
+      await loadPostgresTables(true);
+    } else if (action === "stop") {
+      state.postgres.tables = null;
+      state.postgres.selectedTable = null;
+      state.postgres.tablePreview = null;
+    }
+  } catch (error) {
+    state.postgres.error = error.message || `PostgreSQL ${action} failed.`;
+  } finally {
+    state.postgres.loading = false;
+    state.pendingAction = null;
+    render();
+  }
+}
+
+async function loadPostgresTables(force = false) {
+  const pg = installedPostgresRuntime();
+  if (!pg || !pg.running) return;
+  if (state.postgres.loading && !force) return;
+  state.postgres.loading = true;
+  state.postgres.error = null;
+  if (state.view === "database" && state.databaseEngine === "postgresql") render();
+  try {
+    const data = await v2Post({ packageName: pg.packageName, action: "tables" });
+    state.postgres.tables = data.tables || [];
+  } catch (error) {
+    state.postgres.error = error.message || "Could not list PostgreSQL tables.";
+  } finally {
+    state.postgres.loading = false;
+    if (state.view === "database" && state.databaseEngine === "postgresql") render();
+  }
+}
+
+async function openPostgresTable(schema, tableName) {
+  const pg = installedPostgresRuntime();
+  if (!pg || !pg.running || !tableName) return;
+  state.postgres.selectedTable = `${schema}.${tableName}`;
+  state.postgres.loading = true;
+  state.postgres.error = null;
+  render();
+  try {
+    state.postgres.tablePreview = await v2Post({
+      packageName: pg.packageName,
+      action: "table",
+      schema,
+      table: tableName,
+    });
+  } catch (error) {
+    state.postgres.error = error.message || `Could not preview ${schema}.${tableName}.`;
+  } finally {
+    state.postgres.loading = false;
+    render();
+  }
+}
+
+async function runPostgresSql(queryOverride = null) {
+  const pg = installedPostgresRuntime();
+  if (!pg || !pg.running) return;
+  const query = (queryOverride != null ? queryOverride : state.postgres.sql || "").trim();
+  if (!query) {
+    state.postgres.error = "Enter a SQL query first.";
+    render();
+    return;
+  }
+  state.postgres.sql = query;
+  state.postgres.loading = true;
+  state.postgres.error = null;
+  state.postgres.message = null;
+  render();
+  try {
+    const data = await v2Post({ packageName: pg.packageName, action: "sql", query });
+    state.postgres.queryOutput = data.output || "(ok, no rows returned)";
+    state.postgres.message = "Query completed.";
+  } catch (error) {
+    state.postgres.error = error.message || "SQL query failed.";
+  } finally {
+    state.postgres.loading = false;
+    render();
+  }
+}
+
+async function loadPostgresLogs() {
+  const pg = installedPostgresRuntime();
+  if (!pg) return;
+  state.postgres.loading = true;
+  state.postgres.error = null;
+  render();
+  try {
+    const data = await v2Post({ packageName: pg.packageName, action: "logs" });
+    state.postgres.logs = data.output || "No PostgreSQL server logs yet.";
+  } catch (error) {
+    state.postgres.error = error.message || "Could not load PostgreSQL logs.";
+  } finally {
+    state.postgres.loading = false;
+    render();
+  }
+}
+
+async function loadSqliteDatabases(force = false, kindOverride = null) {
+  const kind = kindOverride || selectedSqliteKind();
+  const changedProject = state.sqlite.kind !== kind;
+  if (changedProject) {
+    state.sqlite.kind = kind;
+    state.sqlite.selectedDatabase = null;
+    state.sqlite.tables = null;
+    state.sqlite.selectedTable = null;
+    state.sqlite.tablePreview = null;
+    state.sqlite.queryResult = null;
+    state.sqlite.allowWrite = false;
+    state.sqlite.writeConfirmed = false;
+  }
+  if (state.sqlite.loading && !force) return;
+  state.sqlite.loading = true;
+  state.sqlite.error = null;
+  if (state.view === "database" && state.databaseEngine === "sqlite") render();
+  try {
+    const result = await sqlitePost("/api/sqlite/databases", { kind });
+    state.sqlite.kind = result.kind || kind;
+    state.sqlite.pack = result.pack || null;
+    state.sqlite.databases = result.databases || [];
+    const current = state.sqlite.selectedDatabase;
+    const stillExists = current && state.sqlite.databases.some(db => db.path === current);
+    state.sqlite.selectedDatabase = stillExists ? current : (state.sqlite.databases[0]?.path || null);
+    if (state.sqlite.pack?.ready && state.sqlite.selectedDatabase) {
+      const tablesResult = await sqlitePost("/api/sqlite/tables", {
+        kind: state.sqlite.kind,
+        database: state.sqlite.selectedDatabase,
+      });
+      state.sqlite.tables = tablesResult;
+      if (state.sqlite.selectedTable && !(tablesResult.tables || []).some(t => t.name === state.sqlite.selectedTable)) {
+        state.sqlite.selectedTable = null;
+        state.sqlite.tablePreview = null;
+      }
+    } else {
+      state.sqlite.tables = null;
+      state.sqlite.selectedTable = null;
+      state.sqlite.tablePreview = null;
+    }
+    if (state.sqlite.pack?.ready) {
+      const backupsResult = await sqlitePost("/api/sqlite/backups", {
+        kind: state.sqlite.kind,
+        action: "list",
+      }).catch(() => ({ backups: [] }));
+      state.sqlite.backups = backupsResult.backups || [];
+    } else {
+      state.sqlite.backups = [];
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      state.sqlite.error = error.message || "The phone could not list SQLite databases.";
+      showNotice(state.sqlite.error, true);
+    }
+  } finally {
+    state.sqlite.loading = false;
+    if (state.view === "database" && state.databaseEngine === "sqlite") render();
+  }
+}
+
+async function selectSqliteDatabase(dbPath) {
+  const kind = selectedSqliteKind();
+  state.sqlite.selectedDatabase = dbPath;
+  state.sqlite.selectedTable = null;
+  state.sqlite.tablePreview = null;
+  state.sqlite.queryResult = null;
+  state.sqlite.allowWrite = false;
+  state.sqlite.writeConfirmed = false;
+  state.sqlite.loading = true;
+  state.sqlite.error = null;
+  state.sqlite.message = null;
+  render();
+  try {
+    state.sqlite.tables = await sqlitePost("/api/sqlite/tables", { kind, database: dbPath });
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      state.sqlite.tables = null;
+      state.sqlite.error = error.message || "The phone could not read SQLite tables.";
+      showNotice(state.sqlite.error, true);
+    }
+  } finally {
+    state.sqlite.loading = false;
+    render();
+  }
+}
+
+async function createSqliteDatabase() {
+  const kind = selectedSqliteKind();
+  const name = (state.sqlite.newDbName || "").trim();
+  if (!name) {
+    state.sqlite.error = "Enter a database file name (for example app.db).";
+    render();
+    return;
+  }
+  const confirmed = window.confirm(`Create SQLite database "${name}" inside the ${kind} project on this phone?`);
+  if (!confirmed) return;
+  state.sqlite.loading = true;
+  state.sqlite.error = null;
+  state.sqlite.message = null;
+  render();
+  try {
+    const created = await sqlitePost("/api/sqlite/create", { kind, name, confirmCreate: true });
+    state.sqlite.newDbName = "";
+    state.sqlite.selectedDatabase = created.path;
+    state.sqlite.allowWrite = false;
+    state.sqlite.writeConfirmed = false;
+    state.sqlite.message = created.message || `Created ${created.path}.`;
+    showNotice(state.sqlite.message);
+    await loadSqliteDatabases(true, kind);
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      state.sqlite.error = error.message || "The phone could not create this SQLite database.";
+      showNotice(state.sqlite.error, true);
+    }
+    state.sqlite.loading = false;
+    render();
+  }
+}
+
+async function openSqliteTable(tableName) {
+  const kind = selectedSqliteKind();
+  const database = state.sqlite.selectedDatabase;
+  if (!database) return;
+  state.sqlite.selectedTable = tableName;
+  state.sqlite.tablePreview = null;
+  state.sqlite.loading = true;
+  state.sqlite.error = null;
+  render();
+  try {
+    state.sqlite.tablePreview = await sqlitePost("/api/sqlite/table", {
+      kind,
+      database,
+      table: tableName,
+    });
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      state.sqlite.error = error.message || "The phone could not preview this SQLite table.";
+      showNotice(state.sqlite.error, true);
+    }
+  } finally {
+    state.sqlite.loading = false;
+    render();
+  }
+}
+
+function toggleSqliteWriteMode() {
+  if (state.sqlite.allowWrite) {
+    state.sqlite.allowWrite = false;
+    state.sqlite.writeConfirmed = false;
+    state.sqlite.message = "Read-only mode active.";
+    state.sqlite.error = null;
+    render();
+    return;
+  }
+  const db = state.sqlite.selectedDatabase || "the selected SQLite database";
+  const confirmed = window.confirm(
+    `Enable SQLite write mode for "${db}"?\n\nThis allows CREATE, INSERT, UPDATE, DELETE, and transactions against this project database file.`,
+  );
+  if (!confirmed) return;
+  state.sqlite.allowWrite = true;
+  state.sqlite.writeConfirmed = true;
+  state.sqlite.error = null;
+  state.sqlite.message = "Write mode enabled for this database.";
+  render();
+}
+
+async function runSqliteQuery() {
+  const kind = selectedSqliteKind();
+  const database = state.sqlite.selectedDatabase;
+  if (!database) {
+    state.sqlite.error = "Select or create a SQLite database first.";
+    render();
+    return;
+  }
+  state.sqlite.loading = true;
+  state.sqlite.error = null;
+  state.sqlite.message = null;
+  render();
+  try {
+    const result = await sqlitePost("/api/sqlite/query", {
+      kind,
+      database,
+      sql: state.sqlite.sql,
+      allowWrite: state.sqlite.allowWrite,
+      writeConfirmed: state.sqlite.allowWrite && state.sqlite.writeConfirmed,
+    }, 5500);
+    state.sqlite.queryResult = result;
+    state.sqlite.message = result.message || "Query completed.";
+    if (state.sqlite.allowWrite) {
+      state.sqlite.tables = await sqlitePost("/api/sqlite/tables", { kind, database }).catch(() => state.sqlite.tables);
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      state.sqlite.error = error.message || "SQLite could not run that query.";
+      showNotice(state.sqlite.error, true);
+    }
+  } finally {
+    state.sqlite.loading = false;
+    render();
+  }
+}
+
+function openProjectSqlite(kind) {
+  state.databaseEngine = "sqlite";
+  state.sqlite.kind = kind;
+  location.hash = "database";
+  if (state.view === "database") {
+    render();
+    loadSqliteDatabases(true, kind);
+  }
+}
+
+async function importSqlite(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const kind = selectedSqliteKind();
+  const area = input.closest("[data-sqlite-import-area]");
+  const status = area?.querySelector("[data-sqlite-import-status]");
+  const lowerName = file.name.toLowerCase();
+  const isSql = lowerName.endsWith(".sql");
+  const isBinary = lowerName.endsWith(".db") || lowerName.endsWith(".sqlite") || lowerName.endsWith(".sqlite3");
+  if (!isSql && !isBinary) {
+    showNotice("Choose a SQLite .sql, .db, .sqlite, or .sqlite3 file.", true);
+    input.value = "";
+    return;
+  }
+
+  let database = state.sqlite.selectedDatabase;
+  let replace = false;
+  let overwriteConfirmed = false;
+  const format = isBinary ? "sqlite_file" : "sql";
+
+  if (isSql) {
+    if (!database) {
+      showNotice("Select or create a SQLite database before importing a .sql dump.", true);
+      input.value = "";
+      return;
+    }
+    const maximumBytes = 16 * 1024 * 1024;
+    if (!file.size || file.size > maximumBytes) {
+      showNotice("The SQL file must be smaller than 16 MB.", true);
+      input.value = "";
+      return;
+    }
+    replace = !!area?.querySelector("[data-sqlite-import-replace]")?.checked;
+    const replaceNote = replace
+      ? "\n\nLinkora will first save a verified SQLite backup, then replace existing tables inside one transaction."
+      : "";
+    const confirmed = window.confirm(
+      `Import "${file.name}" into "${database}" (${kind} project)?${replaceNote}`,
+    );
+    if (!confirmed) {
+      input.value = "";
+      return;
+    }
+  } else {
+    const maximumBytes = 32 * 1024 * 1024;
+    if (!file.size || file.size > maximumBytes) {
+      showNotice("The SQLite database file must be smaller than 32 MB.", true);
+      input.value = "";
+      return;
+    }
+    const defaultTarget = database || file.name;
+    const chosenTarget = window.prompt(
+      `Target project database path inside ${kind} project (e.g. app.db):`,
+      defaultTarget,
+    );
+    if (!chosenTarget || !chosenTarget.trim()) {
+      input.value = "";
+      return;
+    }
+    database = chosenTarget.trim();
+    const existingList = state.sqlite.databases || [];
+    const normalizedMatch = database.includes(".") ? database : `${database}.db`;
+    const willOverwrite = existingList.some(item => item.path === database || item.path === normalizedMatch);
+    if (willOverwrite) {
+      const overwriteOk = window.confirm(
+        `Database "${database}" already exists in the ${kind} project.\n\nLinkora will first create and verify a recoverable SQLite backup, validate "${file.name}" with PRAGMA integrity_check, and overwrite "${database}" using SQLite's online backup engine. Continue?`,
+      );
+      if (!overwriteOk) {
+        input.value = "";
+        return;
+      }
+      overwriteConfirmed = true;
+    } else {
+      const importOk = window.confirm(
+        `Validate and import "${file.name}" as "${database}" in the ${kind} project?`,
+      );
+      if (!importOk) {
+        input.value = "";
+        return;
+      }
+    }
+  }
+
+  state.sqlite.importing = true;
+  state.sqlite.error = null;
+  state.sqlite.message = null;
+  input.disabled = true;
+  if (status) status.textContent = `Preparing ${file.name}...`;
+  try {
+    const upload = await request("/api/sqlite/import", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "begin",
+        kind,
+        database,
+        fileName: file.name,
+        totalBytes: file.size,
+        format,
+        replace,
+        overwriteConfirmed,
+        confirmImport: true,
+      }),
+      timeoutMs: 12000,
+    });
+    const chunkBytes = 64 * 1024;
+    for (let offset = 0; offset < file.size; offset += chunkBytes) {
+      const chunk = file.slice(offset, Math.min(file.size, offset + chunkBytes));
+      const result = await request("/api/sqlite/import", {
+        method: "POST",
+        headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "chunk",
+          uploadId: upload.uploadId,
+          offset,
+          encoding: "base64",
+          content: await fileBase64(chunk),
+        }),
+        timeoutMs: 15000,
+      });
+      const progress = Math.min(100, Math.round(result.receivedBytes / result.totalBytes * 100));
+      if (status) status.textContent = `Uploading ${file.name}: ${progress}%`;
+    }
+    if (status) status.textContent = `Validating and importing into ${database} on the Android phone...`;
+    const result = await request("/api/sqlite/import", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "finish", uploadId: upload.uploadId }),
+      timeoutMs: 60000,
+    });
+    if (result.database) state.sqlite.selectedDatabase = result.database;
+    state.sqlite.selectedTable = null;
+    state.sqlite.tablePreview = null;
+    state.sqlite.message = result.message || `Imported ${file.name} into ${database}.`;
+    showNotice(state.sqlite.message);
+    if (status) status.textContent = state.sqlite.message;
+    await loadSqliteDatabases(true, kind);
+  } catch (error) {
+    state.sqlite.error = error.message || "The phone could not import this SQLite file.";
+    if (status) status.textContent = state.sqlite.error;
+    showNotice(state.sqlite.error, true);
+  } finally {
+    state.sqlite.importing = false;
+    input.disabled = false;
+    input.value = "";
+    if (state.view === "database" && state.databaseEngine === "sqlite") render();
+  }
+}
+
+async function restoreSqliteBackup(backupName) {
+  const kind = selectedSqliteKind();
+  const database = state.sqlite.selectedDatabase;
+  if (!database) {
+    showNotice("Select a SQLite database to restore into.", true);
+    return;
+  }
+  const confirmed = window.confirm(
+    `Restore verified backup "${backupName}" into "${database}" (${kind} project)?\n\nSQLite will verify backup integrity first and restore safely through its online backup engine.`,
+  );
+  if (!confirmed) return;
+  state.sqlite.loading = true;
+  state.sqlite.error = null;
+  state.sqlite.message = null;
+  render();
+  try {
+    const result = await sqlitePost("/api/sqlite/backups", {
+      kind,
+      action: "restore",
+      database,
+      backupName,
+      confirmRestore: true,
+    }, 45000);
+    state.sqlite.selectedTable = null;
+    state.sqlite.tablePreview = null;
+    state.sqlite.queryResult = null;
+    state.sqlite.message = result.message || `Restored ${backupName} into ${database}.`;
+    showNotice(state.sqlite.message);
+    await loadSqliteDatabases(true, kind);
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      state.sqlite.error = error.message || "The phone could not restore this SQLite backup.";
+      showNotice(state.sqlite.error, true);
+    }
+    state.sqlite.loading = false;
+    render();
+  }
+}
+
 async function importDatabase(input) {
   const file = input.files?.[0];
   if (!file) return;
