@@ -180,6 +180,177 @@
       }
     },
     {
+      "id": "top.linkora.runtime.openjdk",
+      "name": "OpenJDK 17",
+      "type": "runtime",
+      "packageName": "top.linkora.runtime.openjdk",
+      "openAction": "top.linkora.runtime.openjdk.OPEN",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "17.0.21.1-17002101",
+      "versionCode": 17002101,
+      "contractVersion": 2,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["java.jar.execution", "runtime.status", "runtime.control"],
+      "dependencies": [],
+      "summary": "Java 17 JVM and JAR runtime",
+      "description": "Official Linkora OpenJDK 17 runtime installed as an independent v2 Binder module for executing Java JAR applications locally or from Server Management.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.8.0/linkora-runtime-openjdk-arm64-v8a.apk",
+        "sha256": "de95f3da86c98f2bbac0726b1b36c7e4a93d77d96ed5293cf46584f874b5ee2c",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 48743955
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-runtime-packs",
+        "license": "GPL-2.0-with-classpath-exception"
+      }
+    },
+    {
+      "id": "top.linkora.runtime.postgresql",
+      "name": "PostgreSQL 18",
+      "type": "runtime",
+      "packageName": "top.linkora.runtime.postgresql",
+      "openAction": "top.linkora.runtime.postgresql.OPEN",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "18.7-1807001",
+      "versionCode": 1807001,
+      "contractVersion": 2,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["database.postgresql", "runtime.status", "runtime.control"],
+      "dependencies": [],
+      "summary": "PostgreSQL 18 relational SQL server",
+      "description": "Official Linkora PostgreSQL 18 server installed as an independent v2 Binder module with loopback TCP, private persistent storage, interactive SQL console, and Server Management browsing.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.8.0/linkora-runtime-postgresql-arm64-v8a.apk",
+        "sha256": "aca9c3b14276aae537804e204b2721213dd668388b5c65ab4cdd52ac4739b932",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 10325304
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-runtime-packs",
+        "license": "PostgreSQL"
+      }
+    },
+    {
+      "id": "top.linkora.runtime.connector",
+      "name": "Public Connector",
+      "type": "runtime",
+      "packageName": "top.linkora.runtime.connector",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "2026.10.4",
+      "versionCode": 1,
+      "contractVersion": 1,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["tunnel.connect", "public.publish"],
+      "dependencies": [],
+      "summary": "Public domain tunnel connector",
+      "description": "Official Linkora tunnel runtime for exposing local phone projects securely over a public hostname.",
+      "featured": false,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0/linkora-runtime-connector-arm64-v8a.apk",
+        "sha256": "80359dc282fefb43d0af7939663a15e5dfe06f42a6a455c3b818d5df09d3ee4a",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 9715236
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-runtime-packs",
+        "license": "Apache-2.0"
+      }
+    },
+    {
+      "id": "top.linkora.extension.pc-control",
+      "name": "Linkora Server Management",
+      "type": "extension",
+      "packageName": "top.linkora.extension.pccontrol",
+      "openAction": "linkora.internal.pc_control",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "0.8.0",
+      "versionCode": 2,
+      "contractVersion": 1,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a", "armeabi-v7a", "x86_64"],
+      "capabilities": ["pc.control.lan.v1", "server.management"],
+      "dependencies": [],
+      "summary": "LAN web dashboard for managing Linkora from a PC browser",
+      "description": "Official Linkora Server Management extension. Enables the local-network browser control panel with HTTPS/pairing security for managing projects, runtimes, logs, processes, storage, network, and databases (SQLite, MariaDB, PostgreSQL, Valkey).",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-android/releases/download/v0.8.0/linkora-server-management-v0.8.0.apk",
+        "sha256": "968a20e807b4761a1c3bf3249a3f35933890eda2adbb7f2c000f9a33e617eb78",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 138544
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-android",
+        "license": "MIT"
+      }
+    },
+    {
+      "id": "top.linkora.runtime.snapshot",
+      "name": "Linkora Backup Runtime",
+      "type": "runtime",
+      "packageName": "top.linkora.runtime.snapshot",
+      "openAction": "top.linkora.runtime.snapshot.OPEN",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "0.1.0",
+      "versionCode": 1,
+      "contractVersion": 2,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["backup.snapshot.execute.v1"],
+      "dependencies": [],
+      "summary": "Local project archive and snapshot runtime",
+      "description": "Official Linkora v2 runtime providing atomic project archive, checksum verification, and restore primitives.",
+      "featured": false,
+      "published": false,
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-android",
+        "license": "MIT"
+      }
+    },
+    {
+      "id": "top.linkora.extension.snapshot",
+      "name": "Linkora Backup & Snapshots",
+      "type": "extension",
+      "packageName": "top.linkora.extension.snapshot",
+      "openAction": "top.linkora.extension.snapshot.OPEN",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "0.1.0",
+      "versionCode": 1,
+      "contractVersion": 2,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["backup.snapshot.manage.v1"],
+      "dependencies": ["backup.snapshot.execute.v1"],
+      "summary": "Create, verify, and restore Linkora project snapshots",
+      "description": "Official Linkora Backup & Snapshots extension for managing point-in-time archives of project workspaces and databases.",
+      "featured": true,
+      "published": false,
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-android",
+        "license": "MIT"
+      }
+    },
+    {
       "id": "community.hot0ri.tailscale",
       "name": "Linkora Tailscale Extension",
       "type": "extension",
