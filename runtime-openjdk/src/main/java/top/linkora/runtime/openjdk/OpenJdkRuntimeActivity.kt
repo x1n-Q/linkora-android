@@ -694,50 +694,56 @@ class OpenJdkRuntimeActivity : Activity() {
             leftMargin = left
             rightMargin = right
         }
-        when {
-            primary -> {
-                button.background = pillDrawable(COLOR_OXBLOOD, COLOR_OXBLOOD, radiusDp = 8)
-                button.setTextColor(COLOR_PAPER_RAISED)
-            }
-            destructive -> {
-                button.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE, radiusDp = 8)
-                button.setTextColor(COLOR_OXBLOOD)
-            }
-            else -> {
-                button.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
-                button.setTextColor(COLOR_CHARCOAL)
-            }
-        }
+
+    private fun dividerView(): View = View(this).apply {
+        setBackgroundColor(palette.border)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
     }
 
-    private fun pillDrawable(fillColor: Int, strokeColor: Int, radiusDp: Int = 999): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp).toFloat()
-            setColor(fillColor)
-            setStroke(dp(1), strokeColor)
+    private fun fullWidth(topMargin: Int = 0, bottomMargin: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            this.topMargin = topMargin
+            this.bottomMargin = bottomMargin
         }
 
-    private fun fullWidth(bottomMargin: Int = 0) = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { this.bottomMargin = bottomMargin }
-
-    private fun wrapContent() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-    )
-
-    private fun weighted(weight: Float, rightMargin: Int = 0) = LinearLayout.LayoutParams(
-        0,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        weight,
-    ).apply { this.rightMargin = rightMargin }
+    private fun roundedDrawable(fill: Int, stroke: Int, radiusPx: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = radiusPx.toFloat()
+            setStroke(dp(1), stroke)
+        }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private data class RuntimePalette(
+        val canvas: Int,
+        val surface: Int,
+        val actionSurface: Int,
+        val textPrimary: Int,
+        val textSecondary: Int,
+        val border: Int,
+        val brand: Int,
+        val brandButton: Int,
+        val onBrandButton: Int,
+        val brandSoft: Int,
+        val brandBorder: Int,
+        val success: Int,
+        val successSoft: Int,
+        val successBorder: Int,
+        val danger: Int,
+        val dangerSoft: Int,
+        val dangerBorder: Int,
+        val consoleBg: Int,
+        val consoleText: Int,
+    )
+
     companion object {
-        private const val PICK_JAR_REQUEST = 4107
+        private const val PICK_JAR_REQUEST = 4109
+        private const val PREFS_NAME = "linkora_openjdk_ui"
+        private const val KEY_THEME = "theme_mode"
+        private const val THEME_SYSTEM = "system"
+        private const val THEME_LIGHT = "light"
+        private const val THEME_DARK = "dark"
         private const val STATE_MUTED = 0
         private const val STATE_RUNNING = 1
         private const val STATE_ACCENT = 2
