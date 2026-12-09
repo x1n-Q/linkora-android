@@ -3665,26 +3665,64 @@ view.addEventListener("change", event => {
     importDatabase(event.target);
     return;
   }
+  if (event.target.matches("[data-sqlite-import]")) {
+    importSqlite(event.target);
+    return;
+  }
+  if (event.target.matches("[data-sqlite-project]")) {
+    loadSqliteDatabases(true, event.target.value);
+    return;
+  }
+  if (event.target.matches("[data-v2-upload-pkg]")) {
+    uploadV2FromProjectPage(event.target.dataset.v2UploadPkg, event.target);
+    return;
+  }
   return;
 });
 uploadInput.addEventListener("change", event => {
   state.uploadDraft = true;
+  if (uploadSingleInput) uploadSingleInput.value = "";
   const files = Array.from(event.target.files || []);
   const output = uploadState;
   if (!files.length) {
-    output.textContent = "No folder selected. Choose a project folder to continue.";
+    output.textContent = "No folder or file selected.";
     uploadProjectButton.disabled = true;
     return;
   }
   const root = (files[0].webkitRelativePath || "Selected folder").split("/")[0];
   const detected = detectProjectKind(files);
-  const labels = { static: "Static website", node: "Node.js", php: "PHP" };
   output.textContent = detected
-    ? `${root}: ${files.length} file${files.length === 1 ? "" : "s"}. Detected ${labels[detected]} project.`
+    ? `${root}: ${files.length} file${files.length === 1 ? "" : "s"}. Detected ${projectKindLabel(detected)} project.`
     : `${root}: ${files.length} file${files.length === 1 ? "" : "s"}. Choose the project type.`;
   uploadProjectButton.disabled = false;
 });
-uploadKind.addEventListener("change", () => { state.uploadDraft = true; });
+if (uploadSingleInput) {
+  uploadSingleInput.addEventListener("change", event => {
+    state.uploadDraft = true;
+    uploadInput.value = "";
+    const files = Array.from(event.target.files || []);
+    const output = uploadState;
+    if (!files.length) {
+      output.textContent = "No folder or file selected.";
+      uploadProjectButton.disabled = true;
+      return;
+    }
+    const file = files[0];
+    const detected = detectProjectKind(files);
+    if (detected && uploadKind.value === "auto") {
+      output.textContent = `${file.name} (${bytes(file.size)}). Detected ${projectKindLabel(detected)}.`;
+    } else if (uploadKind.value !== "auto") {
+      output.textContent = `${file.name} (${bytes(file.size)}) for ${projectKindLabel(uploadKind.value)}.`;
+    } else {
+      output.textContent = `${file.name} (${bytes(file.size)}). Choose the project type.`;
+    }
+    uploadProjectButton.disabled = false;
+  });
+}
+uploadKind.addEventListener("change", () => {
+  state.uploadDraft = true;
+  updateUploadPickerForKind();
+});
 uploadProjectButton.addEventListener("click", () => uploadProject(uploadProjectButton));
 projectDialog.querySelectorAll("[data-project-dialog-close]").forEach(button => button.addEventListener("click", () => closeProjectDialog()));
 view.addEventListener("input", event => {
