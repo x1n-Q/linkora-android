@@ -594,3 +594,127 @@ open class SqliteCliExecutor(
             var truncated = allColumns.size > limits.maxColumns
             val columns = allColumns.take(limits.maxColumns)
 
+            val rows = mutableListOf<List<String?>>()
+            for (rowObject in selected) {
+                if (rows.size >= limits.maxRows) {
+                    truncated = true
+                    break
+                }
+                val row = columns.map { column ->
+                    formatCell(rowObject[column], limits.maxCellChars)
+                }
+                rows += row
+            }
+
+            return SqliteRawResult(
+                columns = columns,
+                rows = rows,
+                truncated = truncated,
+                durationMs = durationMs,
+            )
+        }
+
+        private fun formatCell(value: Any?, maxChars: Int): String? {
+            if (value == null) return null
+            val text = value.toString()
+            return if (text.length > maxChars) {
+                text.take(maxChars) + "..."
+            } else {
+                text
+            }
+        }
+    }
+}
+
+/**
+ * Minimal RFC 8259 JSON parser preserving exact object key order via
+ * [LinkedHashMap] and supporting multiple consecutive top-level JSON arrays
+ * emitted by `sqlite3 -json` for multi-statement batches.
+ */
+private class OrderedJsonParser(private val text: String) {
+    private var pos = 0
+
+    fun parseTopLevelArrays(): List<List<Map<String, Any?>>> {
+        val arrays = mutableListOf<List<Map<String, Any?>>>()
+        skipWhitespace()
+        while (pos < text.length) {
+            arrays += parseRowArray()
+            skipWhitespace()
+        }
+        return arrays
+    }
+
+    private fun parseRowArray(): List<Map<String, Any?>> {
+        expect('[')
+        skipWhitespace()
+        val rows = mutableListOf<Map<String, Any?>>()
+        if (peek() == ']') {
+            pos += 1
+            return rows
+        }
+        while (true) {
+            skipWhitespace()
+            rows += parseObject()
+            skipWhitespace()
+            when (peek()) {
+                ',' -> pos += 1
+                ']' -> {
+                    pos += 1
+                    return rows
+                }
+                else -> throw SqliteQueryException("SQLite returned malformed JSON output.")
+            }
+        }
+    }
+
+    private fun parseObject(): Map<String, Any?> {
+        expect('{')
+        skipWhitespace()
+        val map = LinkedHashMap<String, Any?>()
+        if (peek() == '}') {
+            pos += 1
+            return map
+        }
+        while (true) {
+            skipWhitespace()
+            val key = parseString()
+            skipWhitespace()
+            expect(':')
+            skipWhitespace()
+            val value = parseValue()
+            map[key] = value
+            skipWhitespace()
+            when (peek()) {
+                ',' -> pos += 1
+                '}' -> {
+                    pos += 1
+                    return map
+                }
+                else -> throw SqliteQueryException("SQLite returned malformed JSON output.")
+            }
+        }
+    }
+
+    private fun parseValue(): Any? {
+        skipWhitespace()
+        return when (peek()) {
+            '"' -> parseString()
+            '{' -> parseObject()
+            '[' -> parseGenericArray()
+            't' -> {
+                expectLiteral("true")
+                true
+            }
+            'f' -> {
+                expectLiteral("false")
+                false
+            }
+            'n' -> {
+                expectLiteral("null")
+                null
+            }
+            '-', in '0'..'9' -> parseNumber()
+            else -> throw SqliteQueryException("SQLite returned malformed JSON output.")
+        }
+    }
+
