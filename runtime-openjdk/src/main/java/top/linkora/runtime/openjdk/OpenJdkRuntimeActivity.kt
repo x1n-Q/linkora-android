@@ -1,10 +1,13 @@
 package top.linkora.runtime.openjdk
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -18,15 +21,20 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsetsController
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import top.linkora.module.contract.ILinkoraRuntime
 import top.linkora.module.contract.LinkoraModuleWire
 import top.linkora.module.contract.LinkoraPlatformContract
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class OpenJdkRuntimeActivity : Activity() {
+    private data class StoredJar(val id: String, val name: String, val sizeBytes: Long)
+
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "openjdk-ui-worker").apply { isDaemon = true }
     }
@@ -37,15 +45,31 @@ class OpenJdkRuntimeActivity : Activity() {
     private var bound = false
     private var processRunning = false
     private var hasStoredJar = false
+    private var storedJars: List<StoredJar> = emptyList()
+    private var lastJarsSignature = ""
+    private var lastRunStartedAtMs: Long? = null
+    private var lastRunDurationMs: Long? = null
+    private var argsExpanded = false
+    private var lastLogText = ""
+    private var darkMode = false
+    private var themePref = THEME_SYSTEM
+    private lateinit var palette: RuntimePalette
 
     private lateinit var statusBadgeView: TextView
+    private lateinit var themeButton: TextView
     private lateinit var jarSummaryView: TextView
     private lateinit var messageView: TextView
+    private lateinit var argsToggleView: TextView
+    private lateinit var argsInputView: EditText
+    private lateinit var recentHeaderView: TextView
+    private lateinit var recentCardView: LinearLayout
     private lateinit var chooseJarButton: Button
     private lateinit var runLastButton: Button
     private lateinit var stopButton: Button
     private lateinit var refreshButton: Button
+    private lateinit var logScrollView: ScrollView
     private lateinit var logView: TextView
+    private lateinit var copyLogButton: TextView
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -58,7 +82,7 @@ class OpenJdkRuntimeActivity : Activity() {
             runOnUiThread {
                 processRunning = false
                 setBadge("Disconnected", STATE_MUTED)
-                messageView.text = "OpenJDK runtime service disconnected."
+                messageView.text = "Service disconnected."
                 updateControlStates()
             }
         }
@@ -66,7 +90,10 @@ class OpenJdkRuntimeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "OpenJDK Runtime"
+        themePref = readThemePreference()
+        darkMode = resolveDarkMode(themePref)
+        palette = if (darkMode) DARK_PALETTE else LIGHT_PALETTE
+        title = "OpenJDK"
         setContentView(buildContent())
         configureSystemBars()
     }
@@ -76,8 +103,8 @@ class OpenJdkRuntimeActivity : Activity() {
         val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION).setPackage(packageName)
         bound = bindService(intent, connection, Context.BIND_AUTO_CREATE)
         if (!bound) {
-            setBadge("Unavailable", STATE_ERROR)
-            messageView.text = "Could not connect to the OpenJDK runtime service."
+            setBadge("Failed", STATE_ERROR)
+            messageView.text = "Service unavailable."
             updateControlStates()
         }
     }
@@ -103,23 +130,58 @@ class OpenJdkRuntimeActivity : Activity() {
         runCatching {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        lastRunStartedAtMs = System.currentTimeMillis()
+        lastRunDurationMs = null
         val intent = Intent(this, OpenJdkRuntimeService::class.java)
             .setAction(OpenJdkRuntimeService.ACTION_RUN_JAR)
             .setData(uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startRuntimeService(intent)
         setBadge("Starting", STATE_ACCENT)
-        messageView.text = "Importing JAR and starting Java ${BuildConfig.OPENJDK_VERSION}..."
+        messageView.text = "Starting JAR..."
         scheduleAutoRefresh()
     }
 
+    private fun readThemePreference(): String =
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+
+    private fun cycleThemePreference() {
+        val next = when (themePref) {
+            THEME_SYSTEM -> THEME_DARK
+            THEME_DARK -> THEME_LIGHT
+            else -> THEME_SYSTEM
+        }
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME, next)
+            .apply()
+        recreate()
+    }
+
+    private fun resolveDarkMode(pref: String): Boolean = when (pref) {
+        THEME_DARK -> true
+        THEME_LIGHT -> false
+        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun themeButtonLabel(): String = when (themePref) {
+        THEME_DARK -> "Dark"
+        THEME_LIGHT -> "Light"
+        else -> "Auto"
+    }
+
     private fun configureSystemBars() {
-        window.statusBarColor = COLOR_PAPER_RAISED
-        window.navigationBarColor = COLOR_WARM_PAPER
+        window.statusBarColor = palette.surface
+        window.navigationBarColor = palette.canvas
+        window.decorView.setBackgroundColor(palette.canvas)
         val decor = window.decorView
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             decor.post {
                 runCatching {
+                    val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                     window.insetsController?.setSystemBarsAppearance(
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
