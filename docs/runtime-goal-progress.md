@@ -682,3 +682,123 @@ pins, and Marketplace publication remain open blockers.
   Stopped after SQLite3 pending user approval before Python.
 - 2026-12-08 Optional Database Management Experience — Increment 1 (SQLite + existing MariaDB):
   - **Mobile Database Hub & Navigation:** Added passive top-level `Databases` entry via
+    `CleanAppBar` (`Icons.Rounded.Storage`) and compact `CleanDatabaseEntryCard` on
+    `CleanProjectsScreen` -> `CleanRoute.DatabaseHub` (`DatabaseHubScreen.kt`,
+    `DatabaseProviderHub.kt`), keeping `CleanBottomNavigation` at 4 uncluttered tabs on
+    small screens. Opening the Database Hub never auto-starts a database server, worker,
+    listener, or remote endpoint, and never auto-installs a module. Shows provider controls
+    only for installed, verified, ready providers (`SQLite`, `MariaDB`), shows `Invalid` /
+    `Incompatible` packs only as diagnostics, explains all distinct database models
+    (`SQLite` project file, `MariaDB`/`PostgreSQL` relational servers, `Valkey` key-value
+    server, and why PHP/Node client libraries are separate), and recommends only `Official` /
+    `Reviewed` published compatible Marketplace database modules (filtering out unstable
+    `Community` QA candidates such as `PostgreSQL Runtime (QA)`).
+  - **SQLite Consistent Online Backup/Restore & Binary `.db` Import:** Added SQLite native
+    `.backup` / `.restore` + `-safe -readonly PRAGMA integrity_check` in `SqliteCliExecutor.kt`
+    and `SqliteRepository.kt` (no raw active `.db` file copying, no manual `-wal`/`-shm`
+    deletion). Supported verified `.db`/`.sqlite`/`.sqlite3` binary imports (up to 32 MB) and
+    `.sql` dump imports (up to 16 MB) on both mobile (`SqliteExplorerViewModel.kt`,
+    `SqliteExplorerScreen.kt`) and remote panel (`PcControlSqliteImporter.kt`,
+    `PcControlSqliteHandler.kt`, `PANEL_SQLITE_BACKUPS` / `/api/sqlite/backups`, `app.js`).
+    Overwriting an existing SQLite database requires explicit confirmation, saves and
+    verifies a recoverable backup inside `<projectRoot>/.linkora/sqlite-backups` first, and
+    restores cleanly via `.restore`.
+  - **MariaDB Additive-Only Import:** Added mobile SAF `.sql` import to
+    `DatabaseExplorerViewModel.kt` + `DatabaseExplorerScreen.kt` (with edge-to-edge system
+    bar insets) and disabled MariaDB `replace = true` across `PcControlDatabaseImporter.kt`,
+    `PcControlTransportController.kt` (fail-fast `400 panel_database_import_replace_disabled`),
+    and remote panel `app.js` until a complete verified MariaDB backup/restore workflow exists.
+  - **Remote Panel Security & Auth Audit:** Verified all new/updated endpoints
+    (`/api/sqlite/backups`, `/api/sqlite/import`, `/api/database/import`) enforce `POST`-only
+    + `X-Linkora-Panel: 1` (CSRF/origin check in `PcControlLanListener`), Binder caller
+    signature + package + `PC_CONTROL_PERMISSION` enforcement (`PcControlBrokerService` /
+    `PcControlCallerInspector`), and server-side `sessionEnabled()` (`403 panel_disabled`),
+    plus read-only query defaults and explicit write/overwrite/restore confirmation flags.
+    Documented platform limitation: `X-Linkora-Panel: 1` alone is not client authentication;
+    while Server Management is enabled on the phone, any browser on the same private LAN
+    reaching the phone's dashboard port can invoke panel routes without a separate browser
+    login/HMAC session.
+  - **Host & Compile Verification (PASS):**
+    - `node --check pc-control/src/main/assets/panel/app.js`: PASS
+    - `python3 scripts/runtime_build_config.py validate` & `unittest discover -s scripts/tests`:
+      PASS (`110` tests, 1 skipped)
+    - `./gradlew --no-daemon :pc-control-contract:testDebugUnitTest :pc-control:testQaUnitTest :app:testQaUnitTest :app:assembleQa :app:assembleQaAndroidTest :pc-control:assembleQa :app:compileReleaseKotlin :pc-control:compileReleaseKotlin`:
+      PASS (`90` contract + `44` pc-control + `98` app = `232` JVM tests, 0 failures, 0 skipped;
+      release Kotlin compilation PASS).
+  - **Final QA APK Hashes:**
+    - `app/build/outputs/apk/qa/app-qa.apk`:
+      `2a3d8add79d4bb8ba109980d8eda954552295f48819c20464683cc61384e2d57`
+    - `pc-control/build/outputs/apk/qa/pc-control-qa.apk`:
+      `739f0bc8c82d8d88f4fd664e016f23aa0a40ce51a0502984033a4b2c6a95e660`
+    - `app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk`:
+      `b9ecdc98a593c9b6a72436c578d0eeab19960dc9887e7a415ed6c3638ef2025a`
+    - `runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk`:
+      `ade2f57750b7000e14ab1076b1c5eb6aa7200dfec90d96a733a27e8f4179ab41`
+  - **Physical-Device QA — TECNO LG7n (Android 12 / API 31, ARM64, serial `adb-0899237324000471-YlFOjM._adb-tls-connect._tcp`) (PASS):**
+    - `SqliteCoreWorkflowDeviceTest`: PASS (`OK (2 tests)`, `5.089s`), covering verified Core
+      pack launch, WAL `.backup` -> binary `.db` overwrite -> `integrity_check` -> `.restore`
+      via `PANEL_SQLITE_BACKUPS` restoring original WAL rows, MariaDB `replace=true` `400`
+      rejection, session disable `403`, and path traversal `400`.
+    - Live mobile UI (`uiautomator` + `logcat`): PASS — verified 4-tab bottom navigation,
+      `Databases` card & app-bar icon, `DatabaseHubScreen` (SQLite + MariaDB ready cards,
+      no unstable Community QA PostgreSQL suggestion, `Database types in Linkora`), and
+      `SqliteExplorerScreen` with zero crashes.
+    - Live LAN HTTP E2E (`http://192.168.100.70:47824`): PASS — verified updated `/app.js`,
+      `/api/sqlite/backups` `GET -> 405` & missing header `-> 403`, `/api/database/import`
+      `replace=true -> 400`, full live binary `.db` overwrite + verified WAL backup +
+      restore returning original WAL rows, and full cleanup of disposable files/backups.
+    - Production `top.linkora.mobile` and all stable runtime packages remained untouched.
+  - **Emulator QA:** UNTESTED for this increment (no emulator was booted or tested).
+  - **Git / Release State:** No `git commit`, `push`, `merge`, Marketplace registration, or
+    production release performed. Next action: user review & approval before committing or
+    starting any browser-session LAN auth hardening / next database provider increment.
+- 2026-12-08 Pre-commit security & recovery hardening fixes:
+  - **Finding 1 — Per-client LAN Panel Pairing & Session Auth:**
+    - Added pure-JVM pairing & bearer session engine (`PcControlPanelAuth.kt`), contract routes
+      (`PANEL_AUTH_STATUS`, `PANEL_AUTH_PAIR`, `PANEL_AUTH_LOGOUT`), relay bearer forwarding
+      (`PcControlLanListener.kt`), hashed-token durable session storage & revocation
+      (`PcControlTransportStore.kt`), mandatory session enforcement on every non-auth panel API
+      route in `PcControlTransportController.handlePanel(...)`, phone-side pairing code generator
+      & per-session revocation UI (`PcControlSettingsScreen`, `PcControlSettingsViewModel.kt`),
+      and browser pairing gate + `Authorization: Bearer` header + Sign Out (`panel/app.js`).
+    - Listener remains strictly private RFC1918 LAN IPv4 only (`192.168.100.70:47824`), preserving
+      phone-side enable/disable (`403 panel_disabled`), signed Binder IPC checks, and `POST` +
+      `X-Linkora-Panel: 1` guards.
+  - **Finding 2 — `SqliteRepository.importDatabaseFile()` Verified Recovery & Dual-Error Preservation:**
+    - Added `SqliteImportRecoveryException` (preserving `importError`, `recoveryError`, `backupName`,
+      `recoveredAndVerified`, and `addSuppressed(recoveryError)`).
+    - Rollback now runs BOTH SQLite `.restore` from the verified backup AND `-safe -readonly PRAGMA integrity_check`;
+      if either fails, both the import error and recovery error are preserved and reported without
+      claiming the original database is intact.
+  - **Host & Compile Verification (PASS):**
+    - `node --check pc-control/src/main/assets/panel/app.js`: PASS
+    - `./gradlew --no-daemon :pc-control-contract:testDebugUnitTest :pc-control:testQaUnitTest :app:testQaUnitTest :app:assembleQa :app:assembleQaAndroidTest :pc-control:assembleQa :app:compileReleaseKotlin :pc-control:compileReleaseKotlin`:
+      PASS (`93` contract + `45` pc-control + `100` app = `238` JVM tests, 0 failures, 0 skipped;
+      release Kotlin compilation PASS).
+  - **Final QA APK Hashes:**
+    - `app/build/outputs/apk/qa/app-qa.apk`:
+      `4dd0378fb4bc85c3e6faeb0324354594cdd173a4fd6251a16adc8d2617529b4c`
+    - `pc-control/build/outputs/apk/qa/pc-control-qa.apk`:
+      `ca45925e46ca71a030ccfd1ea133ee0531ddc456f5fcd019cc57a6c9d6509610`
+    - `app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk`:
+      `e568a2ff617c1d79b5e84fa3be4b88c28a64b6b96149698516de9ffe90ee90de`
+  - **Physical-Device QA — TECNO LG7n (Android 12 / API 31, ARM64, serial `adb-0899237324000471-YlFOjM._adb-tls-connect._tcp`) (PASS):**
+    - `SqliteCoreWorkflowDeviceTest`: PASS (`OK (2 tests)`, `6.089s`), covering disabled session `403`,
+      missing/invalid/expired/revoked sessions `401`, single-use pairing code exchange, authenticated
+      SQLite WAL backup/overwrite/restore, and MariaDB `replace=true` `400`.
+    - Direct `curl` + Phone UI E2E against `http://192.168.100.70:47824` (bound private LAN IP only):
+      PASS — missing token (`X-Linkora-Panel: 1` only) → `401 panel_auth_required` on all 6 database
+      routes; invalid token → `401 panel_session_invalid`; phone UI generated one-time code `DHDP-H6UF`;
+      wrong code → `403 panel_pairing_invalid`; real code → `200` + `sessionToken`; replay → `403 panel_pairing_closed`;
+      authenticated `curl` succeeded on SQLite create/write/read/backups; `/api/auth/logout` revoked
+      session and immediate subsequent `curl` returned `401 panel_session_revoked` on all database routes;
+      disposable DB cleaned up; zero crashes in `logcat`; production `top.linkora.mobile` untouched.
+  - **Emulator QA:** UNTESTED (no emulator was booted or tested).
+  - **Git / Release State:** No `git commit`, `push`, `merge`, or publish performed.
+- 2026-12-08 Remaining LAN Panel Security Findings (TLS in transit + Atomic Pairing Redemption):
+  - **Finding 1 — Encrypted HTTPS/TLS 1.2/1.3 Transport + User-Verifiable Identity + Revocation on Identity Change:**
+    - Added platform JCA/JSSE ECDSA P-256 (`secp256r1`) + `SHA256withECDSA` RFC 5280 X.509 v3
+      certificate generator with IPv4 SAN matching the bound LAN IP, PKCS#12 persistence helpers,
+      SHA-256 fingerprint formatting (`AA:BB:CC:...`), and pinned client verifier (`PcControlTls.kt`).
+    - Persisted the extension's TLS identity in app-private storage (`panel-tls.p12`) protected by
+      an AndroidKeyStore AES-GCM sealed passphrase (`PcControlTlsIdentityStore.kt`).
