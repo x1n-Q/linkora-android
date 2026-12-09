@@ -122,3 +122,118 @@ class PcControlTransportStoreTest {
             prefs.commitCount,
         )
 
+        // Simulate process restart with a fresh store instance
+        val restartedHttp = PcControlTransportStore(prefs, sealer)
+        assertFalse(restartedHttp.panelSecurityConfig().useHttps)
+        assertTrue(restartedHttp.panelSecurityConfig().requirePairing)
+        assertEquals("", restartedHttp.listenerState().tlsFingerprint)
+        assertNull(restartedHttp.activePairingCode(nowMs = 4_000L))
+        assertTrue(restartedHttp.activePanelSessions(nowMs = 4_000L).isEmpty())
+        assertNotEquals(originalTransportId, restartedHttp.transportId(createIfMissing = false))
+
+        // Toggle HTTPS back ON with the same persisted TLS certificate: old session & pairing code remain dead
+        prefs.commitCount = 0
+        assertTrue(restartedHttp.setUseHttps(true))
+        assertEquals(1, prefs.commitCount)
+
+        val restartedHttps = PcControlTransportStore(prefs, sealer)
+        assertTrue(restartedHttps.panelSecurityConfig().useHttps)
+        restartedHttps.setListenerState(
+            state = "listening",
+            address = "192.168.100.69",
+            reason = "",
+            nowMs = 5_000L,
+            tlsFingerprint = tlsFp1,
+            transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        )
+
+        val authResult = PcControlPanelSessionAuthenticator.authenticate(
+            rawToken = paired.sessionToken,
+            currentTransportId = restartedHttps.transportId(createIfMissing = false),
+            currentTlsFingerprint = tlsFp1,
+            lookupByHash = restartedHttps::findPanelSessionByTokenHash,
+            nowMs = 6_000L,
+            currentTransportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        )
+        assertTrue("Old HTTPS session must remain revoked even if same TLS cert is reused", authResult is PanelSessionValidation.Revoked)
+
+        val replayPair = restartedHttps.redeemPanelPairingCode(
+            rawCode = openWindow.code,
+            rawClientName = "Replay",
+            tlsFingerprint = tlsFp1,
+            nowMs = 6_000L,
+        )
+        assertTrue(replayPair is PanelPairOutcome.Rejected)
+        assertEquals("panel_pairing_closed", (replayPair as PanelPairOutcome.Rejected).errorCode)
+    }
+
+    @Test
+    fun failedDurableCommitReportsFalseAndLeavesPersistedStateIntact() {
+        val prefs = InMemorySharedPreferences()
+        val sealer = TestSealer()
+        val store = PcControlTransportStore(prefs, sealer)
+
+        val win = store.openPairingWindow(nowMs = 1_000L)
+        val paired = store.redeemPanelPairingCode(
+            rawCode = win.code,
+            rawClientName = "Browser",
+            tlsFingerprint = tlsFp1,
+            nowMs = 2_000L,
+        ) as PanelPairOutcome.Paired
+        val originalTransportId = store.transportId(createIfMissing = false)
+        val activeWindow = store.openPairingWindow(nowMs = 3_000L)
+
+        // Commit failure on setRequireBrowserPairing(false) must return false and mutate nothing
+        prefs.commitCount = 0
+        prefs.failNextCommit = true
+        assertFalse(store.setRequireBrowserPairing(false))
+        assertEquals("Failed transition is followed by an in-memory rollback", 2, prefs.commitCount)
+        assertTrue("Failed commit must restore the live in-memory mode", store.panelSecurityConfig().requirePairing)
+        val afterPairingFail = PcControlTransportStore(prefs.reopen(), sealer)
+        assertTrue(afterPairingFail.panelSecurityConfig().requirePairing)
+        assertEquals(originalTransportId, afterPairingFail.transportId(createIfMissing = false))
+        assertEquals(activeWindow.code, afterPairingFail.activePairingCode(nowMs = 3_500L))
+        assertEquals(1, afterPairingFail.activePanelSessions(nowMs = 3_500L).size)
+
+        // Commit failure on setUseHttps(false) must return false and mutate nothing
+        prefs.commitCount = 0
+        prefs.failNextCommit = true
+        assertFalse(store.setUseHttps(false))
+        assertEquals("Failed transition is followed by an in-memory rollback", 2, prefs.commitCount)
+        assertTrue("Failed commit must restore the live in-memory mode", store.panelSecurityConfig().useHttps)
+        val afterHttpsFail = PcControlTransportStore(prefs.reopen(), sealer)
+        assertTrue(afterHttpsFail.panelSecurityConfig().useHttps)
+        assertEquals(originalTransportId, afterHttpsFail.transportId(createIfMissing = false))
+        assertEquals(activeWindow.code, afterHttpsFail.activePairingCode(nowMs = 3_500L))
+        assertNotNull(afterHttpsFail.findPanelSessionByTokenHash(paired.session.tokenHash))
+        assertFalse(afterHttpsFail.findPanelSessionByTokenHash(paired.session.tokenHash)!!.revoked)
+    }
+
+    @Test
+    fun sealerFailureFailsClosedWithoutMutatingModeOrCommitting() {
+        val prefs = InMemorySharedPreferences()
+        val workingSealer = TestSealer()
+        val store = PcControlTransportStore(prefs, workingSealer)
+        store.openPairingWindow(nowMs = 1_000L)
+
+        val failingStore = PcControlTransportStore(
+            prefs,
+            object : SecretSealer {
+                override fun encrypt(plaintext: ByteArray): SealedSecret? = null
+                override fun decrypt(value: String, iv: String): ByteArray? = workingSealer.decrypt(value, iv)
+            },
+        )
+        prefs.commitCount = 0
+        assertFalse(failingStore.setRequireBrowserPairing(false))
+        assertFalse(failingStore.setUseHttps(false))
+        assertEquals("Sealer failure must abort before committing any preference", 0, prefs.commitCount)
+        assertTrue(failingStore.panelSecurityConfig().requirePairing)
+        assertTrue(failingStore.panelSecurityConfig().useHttps)
+    }
+
+    @Test
+    fun updateListenerStateAndDetectTlsChangeCommitsStateAndInvalidationAtomically() {
+        val prefs = InMemorySharedPreferences()
+        val sealer = TestSealer()
+        val store = PcControlTransportStore(prefs, sealer)
+
