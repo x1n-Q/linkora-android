@@ -119,3 +119,117 @@ class PcControlPanelAuthTest {
         assertEquals(PcControlPanelSecurityConfig.SCHEME_HTTP, paired.session.transportScheme)
         assertEquals("", paired.session.tlsFingerprint)
 
+        // Valid over HTTP
+        assertTrue(
+            PcControlPanelSessionAuthenticator.authenticate(
+                rawToken = paired.sessionToken,
+                currentTransportId = "gen-http",
+                currentTlsFingerprint = "",
+                lookupByHash = { store.sessions[it] },
+                nowMs = 20_000L,
+                currentTransportScheme = PcControlPanelSecurityConfig.SCHEME_HTTP,
+            ) is PanelSessionValidation.Valid,
+        )
+        // Rejected as Revoked when HTTPS is enabled
+        assertTrue(
+            PcControlPanelSessionAuthenticator.authenticate(
+                rawToken = paired.sessionToken,
+                currentTransportId = "gen-http",
+                currentTlsFingerprint = tlsFp1,
+                lookupByHash = { store.sessions[it] },
+                nowMs = 20_000L,
+                currentTransportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+            ) is PanelSessionValidation.Revoked,
+        )
+    }
+
+    @Test
+    fun atomicRedemptionEnforcesTlsActiveWindowRateLimitSingleUseAndConstantTimeMatch() {
+        val store = InMemoryPairingStore()
+
+        // 0. Missing/invalid TLS identity -> 403 panel_tls_required
+        store.open("ABCD2345", expiresAtEpochMs = 10_000L)
+        val noTls = store.redeem("ABCD-2345", "Laptop", tlsFingerprint = "", nowMs = 1_000L)
+        assertTrue(noTls is PanelPairOutcome.Rejected)
+        assertEquals(403, (noTls as PanelPairOutcome.Rejected).status)
+        assertEquals("panel_tls_required", noTls.errorCode)
+
+        // 1. Pairing closed -> 403 panel_pairing_closed
+        store.close()
+        val closedOutcome = store.redeem("ABCD-2345", "Laptop", tlsFp1, nowMs = 1_000L)
+        assertTrue(closedOutcome is PanelPairOutcome.Rejected)
+        assertEquals(403, (closedOutcome as PanelPairOutcome.Rejected).status)
+        assertEquals("panel_pairing_closed", closedOutcome.errorCode)
+
+        // 2. Expired window -> 403 panel_pairing_closed
+        store.open("ABCD2345", expiresAtEpochMs = 2_000L)
+        val expiredOutcome = store.redeem("ABCD-2345", "Laptop", tlsFp1, nowMs = 2_000L)
+        assertTrue(expiredOutcome is PanelPairOutcome.Rejected)
+        assertEquals(403, (expiredOutcome as PanelPairOutcome.Rejected).status)
+        assertEquals("panel_pairing_closed", expiredOutcome.errorCode)
+
+        // 3. Wrong code -> 403 panel_pairing_invalid, increments attempts atomically
+        store.open("ABCD2345", expiresAtEpochMs = 10_000L)
+        val badOutcome = store.redeem("ZZZZ-9999", "Laptop", tlsFp1, nowMs = 1_000L, maxAttempts = 2)
+        assertTrue(badOutcome is PanelPairOutcome.Rejected)
+        assertEquals(403, (badOutcome as PanelPairOutcome.Rejected).status)
+        assertEquals("panel_pairing_invalid", badOutcome.errorCode)
+
+        // 4. Valid normalized code (lowercase + hyphen) -> Paired + consumes window in same transaction
+        val okOutcome = store.redeem("abcd-2345", "Firefox on Linux", tlsFp1, nowMs = 2_000L, maxAttempts = 2)
+        assertTrue(okOutcome is PanelPairOutcome.Paired)
+        val paired = okOutcome as PanelPairOutcome.Paired
+        assertNull(store.window)
+        assertTrue(paired.sessionToken.startsWith(PcControlPanelSessionAuthenticator.TOKEN_PREFIX))
+        assertEquals("Firefox on Linux", paired.session.clientName)
+        assertEquals(tlsFp1, paired.session.tlsFingerprint)
+        assertEquals(PcControlCrypto.sha256Hex(paired.sessionToken), paired.session.tokenHash)
+        assertEquals(2_000L + PcControlTransport.PANEL_SESSION_TTL_MS, paired.session.expiresAtEpochMs)
+
+        // 5. Replay immediately after success -> 403 panel_pairing_closed
+        val replayOutcome = store.redeem("abcd-2345", "Replay", tlsFp1, nowMs = 2_001L, maxAttempts = 2)
+        assertTrue(replayOutcome is PanelPairOutcome.Rejected)
+        assertEquals(403, (replayOutcome as PanelPairOutcome.Rejected).status)
+        assertEquals("panel_pairing_closed", replayOutcome.errorCode)
+
+        // 6. Exhausted attempt budget -> 429 panel_pairing_locked (even if valid code arrives next)
+        store.open("EFGH6789", expiresAtEpochMs = 10_000L)
+        val wrong1 = store.redeem("XXXX-1111", "Brute", tlsFp1, nowMs = 3_000L, maxAttempts = 2)
+        assertEquals(403, (wrong1 as PanelPairOutcome.Rejected).status)
+        val wrong2 = store.redeem("XXXX-2222", "Brute", tlsFp1, nowMs = 3_001L, maxAttempts = 2)
+        assertEquals(429, (wrong2 as PanelPairOutcome.Rejected).status)
+        assertEquals("panel_pairing_locked", wrong2.errorCode)
+        val afterLock = store.redeem("EFGH-6789", "Legit", tlsFp1, nowMs = 3_002L, maxAttempts = 2)
+        assertEquals(429, (afterLock as PanelPairOutcome.Rejected).status)
+        assertEquals("panel_pairing_locked", afterLock.errorCode)
+    }
+
+    @Test
+    fun concurrentPairingRedemptionAllowsExactlyOneWinner() {
+        val store = InMemoryPairingStore()
+        store.open("WXYZ2345", expiresAtEpochMs = 60_000L)
+
+        val threadCount = 24
+        val executor = Executors.newFixedThreadPool(threadCount)
+        val ready = CountDownLatch(threadCount)
+        val go = CountDownLatch(1)
+        try {
+            val futures = (0 until threadCount).map { index ->
+                executor.submit<PanelPairOutcome> {
+                    ready.countDown()
+                    go.await(5, TimeUnit.SECONDS)
+                    store.redeem(
+                        rawCode = "WXYZ-2345",
+                        rawClientName = "Browser-$index",
+                        tlsFingerprint = tlsFp1,
+                        nowMs = 5_000L,
+                    )
+                }
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS))
+            go.countDown()
+
+            val outcomes = futures.map { it.get(10, TimeUnit.SECONDS) }
+            val winners = outcomes.filterIsInstance<PanelPairOutcome.Paired>()
+            val rejected = outcomes.filterIsInstance<PanelPairOutcome.Rejected>()
+
