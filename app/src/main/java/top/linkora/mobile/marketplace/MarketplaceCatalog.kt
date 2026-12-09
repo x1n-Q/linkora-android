@@ -93,13 +93,22 @@ object MarketplaceCatalogParser {
     private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)+")
     private val actionPattern = Regex("[a-zA-Z][a-zA-Z0-9_.-]+")
 
-    fun parse(raw: String): MarketplaceCatalog {
+    fun parse(raw: String): MarketplaceCatalog = parseInternal(raw, skipInvalidEntries = false)
+
+    fun parseLenient(raw: String): MarketplaceCatalog = parseInternal(raw, skipInvalidEntries = true)
+
+    private fun parseInternal(raw: String, skipInvalidEntries: Boolean): MarketplaceCatalog {
         val root = JSONObject(raw)
         val schemaVersion = root.requiredInt("schemaVersion")
         if (schemaVersion != 1) throw MarketplaceFormatException(
             "Unsupported marketplace schema: $schemaVersion",
         )
-        val modules = root.requiredArray("modules").objects().map(::parseListing)
+        val objects = root.requiredArray("modules").objects()
+        val modules = if (skipInvalidEntries) {
+            objects.mapNotNull { entry -> runCatching { parseListing(entry) }.getOrNull() }
+        } else {
+            objects.map(::parseListing)
+        }
         val duplicate = modules.groupBy { it.id }.entries.firstOrNull { it.value.size > 1 }
         if (duplicate != null) throw MarketplaceFormatException(
             "Duplicate marketplace module ID: ${duplicate.key}",
@@ -180,7 +189,7 @@ object MarketplaceCatalogParser {
             featured = json.optBoolean("featured", false),
             published = published,
             distribution = distribution,
-            source = parseSource(json.requiredObject("source")),
+            source = parseSource(json.requiredObject("source"), published),
             contributors = contributors,
         )
     }
@@ -216,9 +225,13 @@ object MarketplaceCatalogParser {
         )
     }
 
-    private fun parseSource(json: JSONObject): MarketplaceSource = MarketplaceSource(
+    private fun parseSource(json: JSONObject, published: Boolean): MarketplaceSource = MarketplaceSource(
         repository = json.requiredHttpsUrl("repository"),
-        license = json.requiredString("license"),
+        license = if (published) {
+            json.requiredString("license")
+        } else {
+            json.optString("license").ifBlank { "Not specified" }
+        },
     )
 
     private fun JSONObject.requiredString(key: String): String = optString(key)
