@@ -234,6 +234,13 @@ class PcControlLanListener(
             "/api/database/tables" to PcControlPaths.PANEL_DATABASE_TABLES,
             "/api/database/table" to PcControlPaths.PANEL_DATABASE_TABLE,
             "/api/database/import" to PcControlPaths.PANEL_DATABASE_IMPORT,
+            "/api/sqlite/databases" to PcControlPaths.PANEL_SQLITE_DATABASES,
+            "/api/sqlite/create" to PcControlPaths.PANEL_SQLITE_CREATE,
+            "/api/sqlite/tables" to PcControlPaths.PANEL_SQLITE_TABLES,
+            "/api/sqlite/table" to PcControlPaths.PANEL_SQLITE_TABLE,
+            "/api/sqlite/query" to PcControlPaths.PANEL_SQLITE_QUERY,
+            "/api/sqlite/import" to PcControlPaths.PANEL_SQLITE_IMPORT,
+            "/api/sqlite/backups" to PcControlPaths.PANEL_SQLITE_BACKUPS,
             "/api/snapshot" to PcControlPaths.PANEL_SNAPSHOT,
             "/api/device" to PcControlPaths.DEVICES,
             "/api/settings" to PcControlPaths.SETTINGS,
@@ -252,6 +259,8 @@ class PcControlLanListener(
             "/api/server/restart" to PcControlPaths.SERVER_RESTART,
             "/api/database/start" to PcControlPaths.DATABASE_START,
             "/api/database/stop" to PcControlPaths.DATABASE_STOP,
+            "/api/v2/runtime/action" to PcControlPaths.PANEL_V2_RUNTIME_ACTION,
+            "/api/valkey/action" to PcControlPaths.PANEL_VALKEY_ACTION,
         )
 
         internal fun panelRoute(path: String): String? = PANEL_ROUTES[path]
