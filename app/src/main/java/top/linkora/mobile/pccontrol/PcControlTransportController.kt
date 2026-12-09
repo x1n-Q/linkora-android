@@ -300,6 +300,30 @@ class PcControlTransportController(context: Context) {
                 }
             relay.path == PcControlPaths.PANEL_DATABASE_IMPORT && relay.method == "POST" ->
                 handlePanelDatabaseImport(relay.body, now)
+            relay.path in PANEL_SQLITE_ROUTES && relay.method == "POST" ->
+                handlePanelSqlite(relay.path, relay.body)
+            relay.path == PcControlPaths.PANEL_V2_RUNTIME_ACTION && relay.method == "POST" -> {
+                val result = v2RuntimeBridge.handleAction(relay.body)
+                store.audit(
+                    event(
+                        PcControlAuditTypes.COMMAND,
+                        if (result.ok) PcControlAuditOutcomes.OK else PcControlAuditOutcomes.ERROR,
+                        result.auditSubject,
+                    ),
+                )
+                panelResponse(result.statusCode, result.jsonBody)
+            }
+            relay.path == PcControlPaths.PANEL_VALKEY_ACTION && relay.method == "POST" -> {
+                val result = PcControlValkeyHandler(appContext).handleAction(relay.body)
+                store.audit(
+                    event(
+                        PcControlAuditTypes.COMMAND,
+                        if (result.ok) PcControlAuditOutcomes.OK else PcControlAuditOutcomes.ERROR,
+                        result.auditSubject,
+                    ),
+                )
+                panelResponse(result.statusCode, result.jsonBody)
+            }
             relay.path == PcControlPaths.PANEL_SNAPSHOT && relay.method == "GET" -> {
                 val body = runCatching {
                     PcControlEndpoints.renderPanelSnapshot(source.snapshot(now))
