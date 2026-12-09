@@ -472,3 +472,130 @@ class SqliteRepository(
                     databaseFile = prepared.file,
                     sql = "PRAGMA journal_mode = WAL; PRAGMA user_version = 0;",
                     mode = SqliteAccessMode.ReadWrite,
+                    tempDirectory = tempDir,
+                    limits = SqliteExecutionLimits.LOCAL,
+                )
+                val elapsed = executor.restoreDatabase(
+                    executable = executable,
+                    targetDatabase = prepared.file,
+                    sourceBackupOrStaged = stagedFile,
+                    tempDirectory = tempDir,
+                    timeoutMs = timeoutMs,
+                )
+                executor.checkIntegrity(
+                    executable = executable,
+                    databaseFile = prepared.file,
+                    tempDirectory = tempDir,
+                )
+                elapsed
+            } catch (error: Throwable) {
+                prepared.file.delete()
+                throw error
+            }
+            val verified = SqlitePathGuard.resolveExistingDatabase(projectRoot, prepared.relativePath)
+            val tableCount = countTables(executable, verified.file, tempDir)
+            return SqliteFileImportResult(
+                databasePath = verified.relativePath,
+                fileName = cleanFileName,
+                overwritten = false,
+                backupName = null,
+                tableCount = tableCount,
+                sizeBytes = verified.file.length(),
+                durationMs = durationMs,
+            )
+        }
+    }
+
+    fun importSqlFile(
+        kind: ProjectKind,
+        relativePath: String,
+        sourceFile: File,
+        fileName: String,
+        replace: Boolean = false,
+        timeoutMs: Long = SqliteCliExecutor.DEFAULT_IMPORT_TIMEOUT_MS,
+    ): SqliteImportResult {
+        val executable = requireExecutable()
+        val cleanFileName = SqliteSqlImporter.validateFileName(fileName)
+        if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+            throw SqliteQueryException("The selected .sql file is empty.")
+        }
+        if (sourceFile.length() > SqliteSqlImporter.MAX_IMPORT_BYTES) {
+            throw SqliteQueryException(
+                "The SQL file must be smaller than ${SqliteSqlImporter.MAX_IMPORT_BYTES / 1_048_576L} MB.",
+            )
+        }
+
+        val resolved = SqlitePathGuard.resolveExistingDatabase(projectRootProvider(kind), relativePath)
+        val tempDir = tempDirProvider()
+
+        val backupName = if (replace) {
+            createVerifiedBackup(kind, resolved.relativePath, timeoutMs).name
+        } else {
+            null
+        }
+        val dropStatements = if (replace) {
+            collectDropStatements(executable, resolved.file, tempDir)
+        } else {
+            emptyList()
+        }
+
+        val (preparedFile, stats) = SqliteSqlImporter.writeScriptToTempFile(
+            sourceFile = sourceFile,
+            tempDir = tempDir,
+            dropStatements = dropStatements,
+        )
+        val durationMs = try {
+            executor.executeScriptFile(
+                executable = executable,
+                databaseFile = resolved.file,
+                scriptFile = preparedFile,
+                tempDirectory = tempDir,
+                timeoutMs = timeoutMs,
+            )
+        } finally {
+            preparedFile.delete()
+        }
+
+        val tableCount = countTables(executable, resolved.file, tempDir)
+        return SqliteImportResult(
+            databasePath = resolved.relativePath,
+            fileName = cleanFileName,
+            statements = stats.statements,
+            skippedStatements = stats.skippedStatements,
+            tableCount = tableCount,
+            durationMs = durationMs,
+            backupName = backupName,
+        )
+    }
+
+    private fun collectDropStatements(
+        executable: File,
+        databaseFile: File,
+        tempDir: File,
+    ): List<String> {
+        val raw = executor.execute(
+            executable = executable,
+            databaseFile = databaseFile,
+            sql = """
+                SELECT type, name
+                FROM sqlite_master
+                WHERE type IN ('view', 'trigger', 'table') AND name NOT LIKE 'sqlite_%'
+                ORDER BY CASE type WHEN 'view' THEN 0 WHEN 'trigger' THEN 1 ELSE 2 END, name ASC;
+            """.trimIndent(),
+            mode = SqliteAccessMode.ReadOnly,
+            tempDirectory = tempDir,
+            limits = SqliteExecutionLimits.LOCAL.copy(maxRows = 1_000),
+        )
+        return raw.rows.mapNotNull { row ->
+            val type = row.getOrNull(0)?.lowercase() ?: return@mapNotNull null
+            val name = row.getOrNull(1)?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val keyword = when (type) {
+                "view" -> "VIEW"
+                "trigger" -> "TRIGGER"
+                "table" -> "TABLE"
+                else -> return@mapNotNull null
+            }
+            "DROP $keyword IF EXISTS ${quoteSqlIdentifier(name)};"
+        }
+    }
+
