@@ -1042,3 +1042,123 @@ pins, and Marketplace publication remain open blockers.
     `runtime-python/src/main/AndroidManifest.xml`, `PythonProcessManager.kt`,
     `PythonRuntimeService.kt`, and `PythonRuntimeActivity.kt`.
   - Added host contract test `test_runtime_python_implements_v2_binder_contract_and_preserves_identity`
+    in `scripts/tests/test_runtime_device_tests.py`. Permitted host checks passed
+    (`python3 scripts/runtime_build_config.py validate` PASS; `105` permitted host unit tests
+    PASS, `1` skipped, `0` failures).
+  - Blocked/deferred in this session due to prior tool-permission denials: Gradle compilation /
+    APK rebuild (`:runtime-python:assembleQa`, `:app:testQaUnitTest`), updating
+    `scripts/verify-python-runtime.sh` / `scripts/test-python-runtime.sh`, and TECNO LG7n
+    physical-device QA. Neither SQLite nor Python is listed in `catalog-v1.json` or marked stable.
+- 2026-12-08 Marketplace QA APK rebuild and Python release-gate completion:
+  - Freshly executed `./gradlew --no-daemon --rerun-tasks :app:testRuntimeQaUnitTest`: **109 tests,
+    0 failures, 0 errors, 0 skipped**.
+  - Freshly built `:app:assembleRuntimeQa`, `:app:assembleRuntimeQaAndroidTest`, and
+    `:runtime-python:assembleRuntimeQa`: **BUILD SUCCESSFUL**. Inspected the packaged catalog in
+    `app-runtimeQa.apk`; both SQLite 3.54.1 (Core code-free pack, contract 1) and Python 3.14.10-1
+    (independent Binder module, contract 2) are published QA entries with the expected prerelease
+    URLs and pinned APK hashes. This is a local QA app artifact, not a shipped Linkora app update.
+  - Added `scripts/verify-python-release-artifact.sh` and wired it into
+    `scripts/verify-release-artifacts.sh`. It checks the Python APK's exact Marketplace hash and
+    size, production signer, version/package/ABI and Binder contract, then validates the embedded
+    launcher, stdlib, native libraries and notices through the existing Python verifier.
+    `scripts/verify-python-release-artifact.sh` **PASS** against the `runtime-packs-v0.7.1` APK:
+    12,995,079 bytes, SHA-256 `7f476094...d52e56`, signer
+    `30938a07...40c222d`, 60 native libraries, API 26+.
+  - Updated `scripts/build-signed-release.sh` to source-verify/build CPython into an isolated
+    temporary payload and separately assemble `:runtime-python:assembleRelease`; other runtime
+    payload-root behavior is unchanged. The production signing build was **not run** and no
+    artifact was published by this change.
+  - `python3 scripts/runtime_build_config.py validate` **PASS**; full `scripts/tests/` suite
+    **124 tests, 1 skipped, 0 failures**; the new release-artifact pin/wiring guard has 3 tests;
+    `bash -n` on the touched release scripts **PASS**.
+  - Open GitHub candidate run `48063765450` remains in progress: selector, Bun, Go and Nginx pass;
+    Node is building; Python and SQLite CI candidate jobs have not run yet. Android API 35+ and
+    emulator remain untested. PR #1 is open and the release-monitor schedule is inactive until
+    its workflow is merged into the default branch.
+  - Latest `/home/xinq/Android/Sdk/platform-tools/adb devices -l` found no attached device. The
+    rebuilt app APK therefore has host build/catalog evidence only; its Marketplace screen has
+    not been installed or visually checked on the TECNO in this continuation. Earlier TECNO
+    Python/SQLite runtime suites are separate evidence and remain recorded as such.
+- 2026-12-08 latest Marketplace QA build and TECNO Python revalidation:
+  - Re-ran `./gradlew --no-daemon --rerun-tasks :app:testRuntimeQaUnitTest`: **110 tests passed,
+    0 failures, 0 errors, 0 skipped**. Rebuilt `:app:assembleRuntimeQa` and
+    `:app:assembleRuntimeQaAndroidTest`: **BUILD SUCCESSFUL**. App QA APK SHA-256
+    `4e896e006a673b90c7cb65ef5dcd65e7c76683f7844156dae6cb94219e437190`; instrumentation APK
+    SHA-256 `fa7dc784c68daf40810c4d3a55c3e701b5b168565c1389138466201db270c2c5`. The embedded APK
+    catalog contains both pinned QA prereleases and keeps SQLite as a Core pack and Python as a
+    separate Binder module. This is not a shipped Linkora app update.
+  - Initial `--no-build` Python device attempt exposed a stale/incomplete local `runtimeQa` APK:
+    Binder tests passed but three Python functional tests failed because the launcher and payload
+    were absent. Report: `reports/runtime-testing/python-tecno-api31-marketplace-qa-2026-12-08.json`.
+    The APK was not accepted as validation.
+  - Re-ran with the full candidate builder, verified CPython cache on `/mnt/Storage`, fresh QA
+    APK packaging and regression checks. Native candidate build, debug/QA/device-QA APK packaging,
+    verifier and host regressions all passed. TECNO LG7n / Android 12 / API 31 then passed **7/7**
+    Python Binder tests (discovery, handshake, execution, filesystem isolation, process lifecycle,
+    standard library/user scripts, loopback HTTP, persistence and resource sampling). Report:
+    `reports/runtime-testing/python-tecno-api31-full-build-qa-2026-12-08.json`. The temporary
+    `.runtimeqa` host/module/test packages were removed by the runner; production app and the
+    existing SQLite package were untouched.
+  - The existing `top.linkora.runtime.sqlite` install is the debug QA artifact
+    (`ade2f57750b7000e14ab1076b1c5eb6aa7200dfec90d96a733a27e8f4179ab41`), not the published
+    production-signed APK. It was preserved because replacing across signers risks its private
+    data. The latest app APK was exercised for Python integration but its SQLite Marketplace/Core
+    install flow was not revalidated on device. Emulator and API 35+ remain untested.
+  - Runtime-update automation remains in open PR #1 and is not active on `main`. Candidate run
+    `48063765450` has passed selector, Bun, Go and Nginx; Node is still running, and SQLite/Python
+    jobs have not yet run. No automatic merge or production publication occurred.
+  - Added `requiredApkEntries` preflight to `scripts/run_runtime_device_tests.py` and configured
+    Python to require a non-empty Android launcher and stdlib ZIP. This prevents `--no-build` from
+    installing a stale/incomplete APK and only discovering the missing payload during tests.
+    Focused device-runner tests: **51 passed**; full `scripts/tests/` suite after the change:
+    **126 tests, 1 skipped, 0 failures**. Runtime build config validation and whitespace checks
+    passed.
+- 2026-12-08 latest SQLite Marketplace/Core device validation:
+  - Updated the SQLite instrumentation profile to select only the ten applicable pack/Core
+    methods, avoiding unrelated Bun/Python/network assumptions that previously inflated the
+    skipped-test count. Corrected an obsolete assertion that required SQLite to be non-installable
+    even though the pinned hosted artifact is now present in the QA Marketplace catalog.
+  - Rebuilt `:app:assembleRuntimeQaAndroidTest` successfully. TECNO LG7n / Android 12 / API 31
+    completed **10/10 applicable tests, 0 skipped, 0 failed**. This includes the `starter-php`
+    sample project workflow, catalog parsing, Marketplace bridge installability, Core pack
+    integrity/launch, SQL operations, filesystem access, persistence and lifecycle. Machine
+    report: `reports/runtime-testing/sqlite-tecno-api31-marketplace-runtimeqa-filtered-2026-12-08.json`.
+  - Host `:app:testRuntimeQaUnitTest`: **110 tests passed**. Full `scripts/tests/`: **126 tests,
+    1 skipped, 0 failures**. The production-signed SQLite release APK was not installed on the
+    phone; the QA run used the pre-existing debug-signed APK, whose SHA-256 stayed
+    `ade2f57750b7000e14ab1076b1c5eb6aa7200dfec90d96a733a27e8f4179ab41`. The verified release
+    APK retains its distinct pinned production hash/signer evidence; do not conflate that offline
+    artifact verification with device installation.
+  - Both fresh device-runner sessions removed their temporary `.runtimeqa` host and instrumentation
+    packages. Production `top.linkora.mobile` and the existing SQLite APK/data were left intact.
+    Emulator and Android API 35+ remain untested.
+  - Marketplace catalog/runtime integration is still only in the local worktree and has not been
+    pushed or shipped in a Linkora app update. Runtime update automation remains in open PR #1;
+    run `48063765450` is still waiting on Node, with Python/SQLite CI jobs not yet reached. No
+    production merge or publish action was taken.
+- 2026-12-08 SQLite and Python official stable runtime release:
+  - Promoted the existing signed APK assets in GitHub release `runtime-packs-v0.7.1` from QA
+    prerelease to the official stable release and marked it Latest. The artifact bytes and module
+    package identities were preserved. Release: `https://github.com/x1n-Q/linkora-runtime-packs/releases/tag/runtime-packs-v0.7.1`.
+  - SQLite 3.54.1-1 (`top.linkora.runtime.sqlite`, code-free Core pack): 932,409 bytes,
+    SHA-256 `57bdbf512fb3554d69fab6afe9f570e854c7d4441553cee234ce7be3f9a98c85`.
+    Release artifact verifier passed; TECNO focused suite 14/14; sample-project/catalog profile
+    10 passed, 5 unrelated tests skipped, 0 failed.
+  - Python 3.14.10-1 (`top.linkora.runtime.python`, independent v2 Binder module): 12,995,079
+    bytes, SHA-256 `7f4760945b6b90565aaaed047ab410ea0a3345c50c5534c0ca9f0b73c6d52e56`.
+    Release artifact verifier passed, including APK identity, signer, 60 native libraries,
+    launcher and stdlib; TECNO full device suite 7/7.
+  - Both physical-device results are TECNO LG7n / Android 12 / API 31 only. Emulator and Android
+    API 35+ remain untested. The release notes explicitly request user bug reports and do not
+    claim broader device coverage.
+  - Implemented and pushed the Linkora app-side listing/install integration as stacked PR #2:
+    `https://github.com/x1n-Q/linkora-android/pull/2`, based on runtime/CI PR #1. It includes
+    official Marketplace catalog entries, SQLite Core-pack registration, Python Binder listing,
+    package visibility, and focused catalog/runtime tests. It is not merged or shipped; existing
+    Linkora app users will see the entries only after the PR stack is merged and a signed app
+    update is distributed. `:app:testQaUnitTest --rerun-tasks`, `:app:assembleQa`,
+    `:app:assembleRelease`, and `git diff --check` passed. The generated app release artifact is
+    unsigned and was not published.
+  - PR #1 CI run `48063765450`: selector, Bun, Go and Nginx passed; Node remains in progress at
+    this snapshot, and Python/SQLite CI candidate jobs have not yet run. Runtime-update automation
+    is not active on `main` until PR #1 is merged. PR #2 has no GitHub checks reported yet.
