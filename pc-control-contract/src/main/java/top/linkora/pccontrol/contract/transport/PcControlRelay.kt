@@ -30,6 +30,12 @@ object PcControlRelay {
         val state: String,
         val address: String,
         val reason: String,
+        val tlsFingerprint: String = "",
+        val transportScheme: String = "https",
+    )
+
+    data class TransportPolicy(
+        val useHttps: Boolean = true,
     )
 
     fun encodeRequest(request: Request): String = codec.encode(
@@ -76,22 +82,46 @@ object PcControlRelay {
     }
 
     fun encodeListenerState(state: ListenerState): String = codec.encode(
-        mapOf(
-            "kind" to "state",
-            "state" to state.state,
-            "address" to state.address,
-            "reason" to state.reason,
-        ),
+        buildMap {
+            put("kind", "state")
+            put("state", state.state)
+            put("address", state.address)
+            put("reason", state.reason)
+            put("scheme", if (state.transportScheme == "http") "http" else "https")
+            if (state.transportScheme != "http" && state.tlsFingerprint.isNotBlank()) {
+                put("tlsFingerprint", state.tlsFingerprint)
+            }
+        },
     )
 
     fun decodeListenerState(payload: String): ListenerState {
         val fields = codec.decode(payload)
         if (fields["kind"] != "state") throw PcControlFormatException("Not a listener state.")
+        val scheme = if (fields["scheme"] == "http") "http" else "https"
         return ListenerState(
             state = fields.requireString("state"),
             address = fields.requireString("address"),
             reason = fields.requireString("reason"),
+            tlsFingerprint = if (scheme == "http") "" else fields["tlsFingerprint"].orEmpty(),
+            transportScheme = scheme,
         )
+    }
+
+    fun encodeTransportPolicy(policy: TransportPolicy): String = codec.encode(
+        mapOf(
+            "kind" to "policy",
+            "useHttps" to if (policy.useHttps) "1" else "0",
+        ),
+    )
+
+    fun decodeTransportPolicy(payload: String): TransportPolicy? {
+        if (payload.isBlank()) return null
+        return runCatching {
+            val fields = codec.decode(payload)
+            if (fields["kind"] != "policy") return null
+            val flag = fields["useHttps"] ?: return null
+            TransportPolicy(useHttps = flag != "0")
+        }.getOrNull()
     }
 
     private fun encodeBlob(value: String): String =
