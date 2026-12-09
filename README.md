@@ -11,16 +11,15 @@
 
 # Linkora Mobile
 
-**A local-first Android workspace for running and publishing web projects.**
+**A local-first Android workspace for running, inspecting, and publishing web & backend projects.**
 
-Open a real project folder, run it on your phone, inspect logs and resource
-use, then decide whether it stays local or goes online.
+Open a real project folder, run it on your phone with verified modular runtimes and databases, manage it locally or from a PC browser on your LAN, and decide whether it stays private or goes online.
 
 <p>
-  <a href="https://linkora.top/downloads/linkora-mobile-v0.7.0.apk">
+  <a href="https://github.com/x1n-Q/linkora-android/releases/download/v0.8.0/linkora-mobile-v0.8.0.apk">
     <img
       src="https://img.shields.io/badge/Download-APK-813C42?style=for-the-badge&amp;logo=android&amp;logoColor=white"
-      alt="Download Linkora Mobile APK"
+      alt="Download Linkora Mobile v0.8.0 APK"
     />
   </a>
   <a href="https://linkora.top/mobile">
@@ -29,10 +28,10 @@ use, then decide whether it stays local or goes online.
       alt="Visit the Linkora Mobile website"
     />
   </a>
-  <a href="https://github.com/x1n-Q/linkora-android/releases/tag/v0.7.0">
+  <a href="https://github.com/x1n-Q/linkora-android/releases/tag/v0.8.0">
     <img
       src="https://img.shields.io/badge/View-Release-4F5350?style=for-the-badge&amp;logo=github&amp;logoColor=white"
-      alt="View the Linkora Mobile 0.7.0 release"
+      alt="View the Linkora Mobile 0.8.0 release"
     />
   </a>
 </p>
@@ -47,8 +46,8 @@ use, then decide whether it stays local or goes online.
     alt="Built with Kotlin and Jetpack Compose"
   />
   <img
-    src="https://img.shields.io/badge/version-0.7.0-813C42?style=flat-square"
-    alt="Version 0.7.0"
+    src="https://img.shields.io/badge/version-0.8.0-813C42?style=flat-square"
+    alt="Version 0.8.0"
   />
   <a href="LICENSE">
     <img
@@ -62,37 +61,42 @@ use, then decide whether it stays local or goes online.
 
 ## Overview
 
-Linkora Mobile turns an Android phone into a lightweight project runtime. It
-can create or open real project folders, run supported web stacks, show logs
-and resource use, and keep a project active through an Android foreground
-service.
+Linkora Mobile turns an Android phone into a modular, local-first project runtime. It opens real project folders, runs verified web, scripting, and database runtimes, monitors logs and process memory, and keeps active services running cleanly through Android foreground services.
 
-A Linkora account is optional. **Standalone mode works without `linkora.top` or
-any Linkora service.**
+A Linkora account is optional. **Standalone mode works completely offline without `linkora.top` or any cloud dependency.**
 
 ## Interface
 
 <table>
   <tr>
-    <td width="33%" align="center">
+    <td width="25%" align="center">
       <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png">
         <img
           src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png"
           width="100%"
-          alt="Linkora Mobile project list"
+          alt="Linkora Mobile Server Home and Services"
         />
       </a>
     </td>
-    <td width="33%" align="center">
+    <td width="25%" align="center">
       <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png">
         <img
           src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png"
           width="100%"
-          alt="Running Node.js project in Linkora Mobile"
+          alt="Linkora Mobile Databases Hub"
         />
       </a>
     </td>
-    <td width="33%" align="center">
+    <td width="25%" align="center">
+      <a href="docs/images/valkey-explorer.png">
+        <img
+          src="docs/images/valkey-explorer.png"
+          width="100%"
+          alt="Linkora Mobile Valkey Key Explorer"
+        />
+      </a>
+    </td>
+    <td width="25%" align="center">
       <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png">
         <img
           src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png"
@@ -103,122 +107,117 @@ any Linkora service.**
     </td>
   </tr>
   <tr>
-    <td align="center"><strong>Projects</strong></td>
-    <td align="center"><strong>Runtime controls</strong></td>
+    <td align="center"><strong>Server Home</strong></td>
+    <td align="center"><strong>Databases Hub</strong></td>
+    <td align="center"><strong>Valkey Explorer</strong></td>
     <td align="center"><strong>Runtime Manager</strong></td>
   </tr>
 </table>
 
-## What it does
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/server-management-runtimes.png">
+        <img
+          src="docs/images/server-management-runtimes.png"
+          width="100%"
+          alt="Linkora Server Management PC LAN Runtimes"
+        />
+      </a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/server-management-network.png">
+        <img
+          src="docs/images/server-management-network.png"
+          width="100%"
+          alt="Linkora Server Management PC LAN Network Bindings"
+        />
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>PC Server Management · Runtimes</strong></td>
+    <td align="center"><strong>PC Server Management · Network &amp; Ports</strong></td>
+  </tr>
+</table>
 
-- Create a project or open an existing folder through Android Files
-- Host static sites directly from the phone
-- Run Node.js and PHP projects through separately installed Runtime Packs
-- Add an optional local MariaDB server and inspect its databases in the app
-- Start, stop, restart, preview, and inspect project logs from one workspace
-- Keep projects running in the background with a persistent notification
-- Limit access to the phone, share on the local network, or publish a project
-- Use a Linkora address only when the user chooses to connect an account
-- Keep account tokens encrypted with Android Keystore
+## Features
+
+- **Real Project Workspaces:** Create starter apps or open existing folders through Android Files for **Static HTML**, **Node.js 24**, **PHP 8.4**, and **Laravel**.
+- **Databases Hub & Explorers:**
+  - **SQLite 3.54:** Project-scoped `.db`/`.sqlite` files, table browser, read/write SQL console, `.sql`/`.db` import, and verified backups.
+  - **MariaDB 13.0:** Local loopback relational SQL server (`127.0.0.1:3307`) with table browser, additive `.sql` import, and safe stale-daemon recovery after app updates.
+  - **PostgreSQL 18.7:** Standalone v2 Binder relational SQL server (`127.0.0.1:5432`) with private persistent storage and interactive SQL console.
+  - **Valkey 9.2.1:** Redis-compatible in-memory key-value server (`127.0.0.1:6379`) with private `0600` `valkey.conf` password auth, key/TTL explorer, safe allowlisted RESP2 console, orphan recovery, and automatic `VALKEY_*` / `REDIS_*` environment injection into Node.js & PHP apps.
+- **Modular Language Runtimes (v2 Binder Modules):**
+  - **Python 3.14.10:** Local & remote script runner with CLI argument support and live stdout/stderr console.
+  - **OpenJDK 17.0.21.1:** Local & remote Java JAR runner with CLI arguments and live process controls.
+- **Linkora Server Management (PC LAN Web Dashboard):** Optional official extension exposing a responsive browser dashboard over LAN with optional HTTPS + one-time browser pairing, chunked project uploads, live process/memory/storage/network/log telemetry, remote runtime execution, database explorers, and offline action guards.
+- **Built-in Module Marketplace:** Discover and install verified official runtimes, Server Management, and community extensions (such as Tailscale and HookLab HTTP Inspector) with SHA-256 and signing-certificate verification.
+- **Light, Dark, and System Themes:** Consistent Linkora design system across the Android app, runtime modules, and PC Server Management panel.
+- **Flexible Publishing:** Keep projects strictly on-device (`127.0.0.1`), share on your local Wi-Fi network, connect your own Cloudflare Tunnel domain, or publish to a managed Linkora address.
 
 ## Install
 
-Linkora Mobile `0.7.0` supports Android 8.0 and later.
+Linkora Mobile `0.8.0` supports Android 8.0 (API 26) and later.
 
-1. [Download the signed APK](https://linkora.top/downloads/linkora-mobile-v0.7.0.apk).
-2. Open the downloaded file.
-3. Allow installation from the browser or file manager when Android asks.
-4. Open Linkora Mobile and choose how the project should be published.
+1. [Download the signed Linkora Mobile v0.8.0 APK](https://github.com/x1n-Q/linkora-android/releases/download/v0.8.0/linkora-mobile-v0.8.0.apk).
+2. Open the downloaded APK and confirm installation when Android prompts.
+3. Open **Modules** (Marketplace) or **Runtime Manager** inside Linkora to install optional runtimes, databases, or **Linkora Server Management**.
 
-The base app can host static projects on any supported Android CPU
-architecture. Current Node.js, PHP, MariaDB, and connector Runtime Packs are
-available for 64-bit ARM devices (`arm64-v8a`).
+The base app runs on any supported Android CPU architecture. Official native Runtime Packs and v2 language/database modules target 64-bit ARM (`arm64-v8a`).
 
-### Verify the release
+### Verify the v0.8.0 release
 
-- **APK SHA-256**
-  `32b74ad04994cb0952c3f5865bf4ec230fecf2109ee98e5c92dc164979cb0894`
-- **Signing certificate SHA-256**
+- **Signing certificate SHA-256 (all official Linkora APKs)**
   `30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d`
-- **Malware analysis**
-  [VirusTotal report][virustotal]
 
-Verify the checksum and signing certificate before installing an APK obtained
-from a mirror or another third-party source.
+| Artifact | Version | Size (bytes) | SHA-256 |
+| --- | --- | ---: | --- |
+| `linkora-mobile-v0.8.0.apk` | `0.8.0` (`13`) | `2,551,657` | `2ccd02867fce4a7c5977110cd819de7338c260ff370686cd0836244bfda803da` |
+| `linkora-server-management-v0.8.0.apk` | `0.8.0` (`2`) | `138,544` | `968a20e807b4761a1c3bf3249a3f35933890eda2adbb7f2c000f9a33e617eb78` |
+| `linkora-runtime-valkey-arm64-v8a.apk` | `9.2.1` (`90201`) | `1,388,566` | `ae9ec8d3a0684ad5948cbcaf8e8499bf28b05ded224598dd6c992deeeab4c578` |
+| `linkora-runtime-python-arm64-v8a.apk` | `3.14.10-2` (`2`) | `12,908,193` | `288715e135115657eeb56f8921ed13a302eb65bf012b72d9a0272c2aa8fb3f57` |
+| `linkora-runtime-openjdk-arm64-v8a.apk` | `17.0.21.1` (`17002101`) | `48,743,955` | `de95f3da86c98f2bbac0726b1b36c7e4a93d77d96ed5293cf46584f874b5ee2c` |
+| `linkora-runtime-postgresql-arm64-v8a.apk` | `18.7` (`1807001`) | `10,325,304` | `aca9c3b14276aae537804e204b2721213dd668388b5c65ab4cdd52ac4739b932` |
+| `linkora-runtime-sqlite-arm64-v8a.apk` | `3.54.1` (`1`) | `932,409` | `57bdbf512fb3554d69fab6afe9f570e854c7d4441553cee234ce7be3f9a98c85` |
 
-## Supported projects
+> **Hardware verification note:** Core, Server Management, SQLite, MariaDB, PostgreSQL, Valkey, Python, and OpenJDK workflows were live-tested on physical **TECNO LG7n (Android 12 / API 31, `arm64-v8a`)**. Android API 35+ physical devices and Android emulators have not been tested yet.
 
-- **Static site:** requires `index.html`; supported by the main app.
-- **Node.js:** requires `package.json` and a supported JavaScript entry file;
-  uses the Node.js Runtime Pack.
-- **PHP:** requires `index.php`; uses the PHP Runtime Pack.
-- **Laravel:** requires `artisan` and `public/index.php`; uses the PHP Runtime
-  Pack.
-- **MariaDB database:** available to Node.js and PHP projects through the
-  optional MariaDB Runtime Pack.
+## Supported runtimes & databases
 
-The selected folder remains the source of truth. Static files are served from
-that folder. Node.js and PHP projects are synchronized into an isolated runtime
-workspace before they start. Generated databases, uploads, logs, and installed
-packages persist between restarts without rewriting the source folder.
+- **Static site:** requires `index.html`; built directly into Linkora Mobile.
+- **Node.js 24:** requires `package.json` and a JavaScript entry file; uses the Node.js Runtime Pack.
+- **PHP 8.4 & Laravel:** requires `index.php` (or `artisan` + `public/index.php`); uses the PHP Runtime Pack.
+- **SQLite 3.54:** project-scoped `.db`/`.sqlite` files managed directly in the Databases Hub.
+- **MariaDB 13.0:** optional loopback SQL server (`MYSQL_*` & `DB_*` env vars injected automatically).
+- **Valkey 9.2.1:** optional loopback Redis-compatible server (`VALKEY_*` & `REDIS_*` env vars injected automatically).
+- **PostgreSQL 18.7:** independent v2 Binder SQL server with interactive console and LAN database browser.
+- **Python 3.14 & OpenJDK 17:** independent v2 Binder runtimes for scripts and Java JAR execution.
 
-## Getting started
-
-1. Choose **Standalone** to use the app independently, or **Linkora managed**
-   to connect a Linkora address.
-2. Select **Static site**, **Node.js**, or **PHP**.
-3. Create a starter project or choose an existing project folder.
-4. Install the requested Runtime Pack when the project needs one.
-5. Review the detected command, then start the project.
-6. Open the local preview or choose a publishing option.
+The selected folder remains the source of truth. Static files are served from that folder. Node.js and PHP projects synchronize into an isolated runtime workspace before launch so generated databases, uploads, logs, and packages persist between restarts without overwriting source files.
 
 ## Publishing options
 
-- **Device only:** no account required; serves the project only on the phone
-  through `127.0.0.1`.
-- **Local network:** no account required; makes the project available to devices
-  on the same trusted network.
-- **Own domain:** no Linkora account required; uses a Cloudflare Tunnel token
-  supplied by the user.
-- **Linkora address:** requires a Linkora account and assigns an available
-  hostname through the Linkora API.
+- **Device only:** no account required; serves the project strictly on `127.0.0.1`.
+- **Local network:** no account required; exposes the project to devices on the same trusted Wi-Fi/LAN.
+- **Own domain:** no Linkora account required; connects through a user-supplied Cloudflare Tunnel token.
+- **Linkora address:** optional Linkora account using browser-based device authorization (Linkora never asks for your password; tokens are stored with Android Keystore).
 
-Standalone mode does not call the Linkora API. Linkora-managed mode uses a
-browser-based device authorization flow, so the app never asks for or receives
-the account password.
+## Runtime Packs & Modular Architecture
 
-## Runtime Packs
+Linkora splits heavy native toolchains out of the core app into two verified module tiers:
 
-Large native runtimes are distributed as separate, headless Android packages.
-They have no launcher icon and do not run their own services. Linkora Mobile
-owns the project lifecycle and executes the verified runtime installed by
-Android Package Manager.
+1. **Code-free Protocol 1 Runtime Packs** (`Node.js`, `PHP`, `MariaDB`, `SQLite`, `Valkey`, `Public Connector`): headless APKs verified by signer certificate, ABI, protocol version, native ELF SHA-256, and DEX SHA-256 before execution.
+2. **Protocol 2 Binder Modules** (`Python`, `OpenJDK`, `PostgreSQL`, `Server Management`, and community extensions): independent Android APKs communicating over signature-permission-protected Binder contracts with explicit user approval.
 
-The Runtime Manager:
-
-- downloads a pack only after the user approves it;
-- shows download progress inside the app;
-- checks the package identity, ABI, contract version, and payload hashes;
-- opens Android's package installer for final confirmation; and
-- uses no memory when an installed pack is not running.
-
-See [Runtime Packs](docs/runtime-packs.md) for the package contract and native
-runtime architecture.
+See [Runtime Packs](docs/runtime-packs.md) for the package contract and native runtime architecture.
 
 ## Node.js compatibility
 
-Pure JavaScript dependencies are the supported baseline. Packages that require
-native addons or install scripts, including `sharp` and native `bcrypt`, may not
-install or run on Android.
+Pure JavaScript dependencies are the supported baseline. Packages that require native C/C++ addons or install scripts (`sharp`, native `bcrypt`) may not install on Android. Linkora provides built-in compatibility adapters for common `better-sqlite3` and `sqlite3` APIs — see [SQLite compatibility](docs/sqlite-compatibility.md).
 
-Linkora provides compatibility adapters for common `better-sqlite3` and
-`sqlite3` APIs using Node's built-in SQLite module. See
-[SQLite compatibility](docs/sqlite-compatibility.md) for the supported API
-surface and current limitations.
-
-Node.js servers should listen on `process.env.HOST` and `process.env.PORT`.
-Custom commands can use the `{HOST}` and `{PORT}` placeholders provided by the
-app.
+Node.js servers should bind to `process.env.HOST` and `process.env.PORT`. Custom commands can use `{HOST}` and `{PORT}` placeholders.
 
 ## Build from source
 
@@ -228,24 +227,24 @@ Requirements:
 - Android SDK 37
 - Android Build Tools 36.0.0
 
-Build and test the main application:
-
-```bash
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-```
-
-Build the optional Runtime Pack applications:
+Run unit tests and build debug/QA variants:
 
 ```bash
 ./gradlew \
-  :runtime-node:assembleDebug \
-  :runtime-php:assembleDebug \
-  :runtime-mariadb:assembleDebug \
-  :runtime-connector:assembleDebug
+  :pc-control-contract:testDebugUnitTest \
+  :pc-control:testQaUnitTest \
+  :app:testQaUnitTest \
+  :app:assembleQa \
+  :pc-control:assembleQa
 ```
 
-The native runtime binaries are not produced by Gradle. Their source versions,
-build procedures, checksums, and licenses are documented separately:
+Build production-signed releases (requires `~/.config/linkora-android/signing.env` or `LINKORA_KEYSTORE_*` environment variables):
+
+```bash
+./scripts/build-signed-release.sh
+```
+
+Native runtime build recipes and notices:
 
 - [Node.js runtime build](docs/node-runtime-build.md)
 - [PHP runtime build](docs/php-runtime-build.md)
@@ -253,22 +252,10 @@ build procedures, checksums, and licenses are documented separately:
 - [Connector build](docs/connector-build.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-## Distribution
-
-The production-signed APK is distributed from the official Linkora website.
-Additional app stores and package repositories may be added after their review
-requirements are complete.
-
 ## Contributing
 
-Bug reports and focused pull requests are welcome. Read
-[CONTRIBUTING.md](CONTRIBUTING.md) before submitting a change. Report security
-issues through the process in [SECURITY.md](SECURITY.md), not a public issue.
+Bug reports and focused pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a change. Report security issues through [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
-Linkora Mobile source code is available under the [MIT License](LICENSE).
-Bundled and optional third-party components retain their own licenses; see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-[virustotal]: https://www.virustotal.com/gui/file/32b74ad04994cb0952c3f5865bf4ec230fecf2109ee98e5c92dc164979cb0894?nocache=1
+Linkora Mobile source code is licensed under the [MIT License](LICENSE). Bundled and optional third-party runtimes retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
