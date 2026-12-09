@@ -120,3 +120,123 @@ class PcControlV2RuntimeBridge(context: Context) {
         }.distinctBy { it.packageName to it.id }.sortedBy { it.name.lowercase() }
     }
 
+    fun discoverRuntimeStatuses(): List<PcControlRuntime> = discoverInstalled().map { provider ->
+        val live = withBoundRuntime(provider, timeoutMs = 2_500L) { runtime ->
+            runCatching { LinkoraModuleWire.decode(runtime.status("")) }.getOrNull()
+        }
+        val statusRaw = live?.get("status")?.lowercase().orEmpty()
+        val running = statusRaw == "running"
+        val phase = when (statusRaw) {
+            "running" -> "Running"
+            "starting" -> "Starting"
+            "stopped", "idle", "" -> "Stopped"
+            "error", "failed" -> "Error"
+            else -> statusRaw.replaceFirstChar { it.uppercase() }
+        }
+        val port = live?.get("port")?.toIntOrNull()?.takeIf { running }
+        val uploaded = readUploadedArtifact(provider.packageName)
+        val detailMessage = buildString {
+            val runtimeMsg = live?.get("message")?.takeIf(String::isNotBlank)
+            val artifact = live?.get("jarName")?.takeIf(String::isNotBlank)
+                ?: live?.get("scriptName")?.takeIf(String::isNotBlank)
+                ?: uploaded?.fileName
+            val exitCode = live?.get("exitCode")?.takeIf(String::isNotBlank)
+            when {
+                running && port != null -> append("Running locally on 127.0.0.1:$port.")
+                running && artifact != null -> append("Running $artifact")
+                runtimeMsg != null -> append(runtimeMsg)
+                artifact != null && exitCode != null -> append("$phase · $artifact (exit $exitCode)")
+                artifact != null -> append("$phase · $artifact")
+                provider.summary.isNotBlank() -> append(provider.summary)
+                else -> append("Installed v2 runtime.")
+            }
+        }
+        PcControlRuntime(
+            id = provider.id,
+            displayName = provider.name.removeSuffix(" Runtime"),
+            installState = "installed",
+            version = provider.version.ifBlank {
+                live?.get("version")?.takeIf(String::isNotBlank)
+                    ?: live?.get("runtimeVersion")?.takeIf(String::isNotBlank)
+            },
+            packageName = provider.packageName,
+            phase = phase,
+            message = detailMessage,
+            running = running,
+            uptimeSeconds = null,
+            memoryMb = null,
+            port = port,
+            capabilities = provider.capabilities,
+            protocol = 2,
+        )
+    }
+
+    fun handleAction(rawBody: String): ActionResult {
+        val body = runCatching { JSONObject(rawBody) }.getOrElse {
+            return errorResult(400, "panel_malformed", "v2 runtime request must be JSON.", "v2:malformed")
+        }
+        val packageName = body.optString("packageName").trim()
+        val action = body.optString("action").trim()
+        if (packageName.isEmpty() || action !in ALLOWED_ACTIONS) {
+            return errorResult(400, "v2_invalid_request", "Unsupported v2 runtime action.", "v2:$action")
+        }
+        val provider = discoverInstalled().firstOrNull { it.packageName == packageName }
+            ?: return errorResult(
+                404,
+                "v2_not_installed",
+                "This runtime module is not installed on the phone.",
+                "v2:missing:$packageName",
+            )
+        val subject = "v2:${provider.id}:$action"
+
+        if (action == "tables" || action == "table" || action == "sql") {
+            if (!provider.isPostgres) {
+                return errorResult(400, "v2_unsupported_action", "SQL actions require a PostgreSQL runtime.", subject)
+            }
+        }
+        if (action in UPLOAD_ACTIONS || action == "runUploaded" || action == "run") {
+            if (!provider.isRunnableProject) {
+                return errorResult(
+                    400,
+                    "v2_unsupported_action",
+                    "Uploading and running project files is supported for Python and OpenJDK runtimes.",
+                    subject,
+                )
+            }
+        }
+
+        return try {
+            val responseJson = when (action) {
+                "tables" -> handlePostgresTables(provider)
+                "table" -> handlePostgresTablePreview(
+                    provider = provider,
+                    schema = body.optString("schema", "public").trim().ifEmpty { "public" },
+                    table = body.optString("table").trim(),
+                )
+                "sql" -> {
+                    val query = body.optString("query").trim()
+                    if (query.isEmpty() || query.length > MAX_SQL_CHARS) {
+                        return errorResult(400, "v2_invalid_sql", "SQL query must be 1 to $MAX_SQL_CHARS characters.", subject)
+                    }
+                    val fields = invokeRuntimeAction(provider, mapOf("action" to "sql", "query" to query))
+                        ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                    buildActionPayload(provider, action, fields)
+                }
+                "uploadBegin" -> handleUploadBegin(provider, body)
+                "uploadChunk" -> handleUploadChunk(provider, body)
+                "uploadFinish" -> handleUploadFinish(provider, body)
+                "runUploaded" -> handleRunUploaded(provider)
+                "run" -> handleRunStoredArtifact(provider, body)
+                "list" -> handleListArtifacts(provider)
+                "start" -> {
+                    if (provider.isPostgres) {
+                        pinRuntimeConnection(provider)
+                        ensurePostgresForegroundReady(provider)
+                        val fields = invokeRuntimeAction(provider, mapOf("action" to "start"))
+                            ?: run {
+                                unpinRuntimeConnection(provider.packageName)
+                                return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                            }
+                        if (fields["status"] == "error" || fields["status"] == "failed") {
+                            unpinRuntimeConnection(provider.packageName)
+                        }
