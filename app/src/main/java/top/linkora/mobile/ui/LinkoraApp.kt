@@ -5944,17 +5944,17 @@ private fun WorkspaceScreen(
                         } else {
                             "Use local access or connect a domain you manage."
                         },
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
                     Text(
                         text = "Start this project to make publishing available.",
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                HorizontalDivider(color = PaleStone)
+                HorizontalDivider(color = LinkoraTheme.colors.border)
                 SectionLabel(if (appMode == AppMode.LinkoraManaged) "Account" else "Service mode")
                 Text(
                     text = if (appMode == AppMode.LinkoraManaged) {
@@ -5963,7 +5963,7 @@ private fun WorkspaceScreen(
                         "Standalone. Linkora sign-in is not required."
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 ActionButton(
@@ -6003,17 +6003,17 @@ private fun RuntimeStatusBadge(
 ) {
     Surface(
         color = when {
-            error -> OxbloodSoft
-            active -> Color(0xFFF0F2EC)
-            else -> ActionSurface
+            error -> LinkoraTheme.colors.brandSoft
+            active -> LinkoraTheme.colors.actionSurface
+            else -> LinkoraTheme.colors.actionSurface
         },
         shape = MaterialTheme.shapes.small,
         border = BorderStroke(
             1.dp,
             when {
-                error -> Oxblood
-                active -> DustyOlive
-                else -> PaleStone
+                error -> LinkoraTheme.colors.brand
+                active -> LinkoraTheme.colors.success
+                else -> LinkoraTheme.colors.border
             },
         ),
     ) {
@@ -6021,9 +6021,9 @@ private fun RuntimeStatusBadge(
             text = label.lowercase().replaceFirstChar { it.uppercase() },
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             color = when {
-                error -> Oxblood
-                active -> DustyOlive
-                else -> MutedText
+                error -> LinkoraTheme.colors.brand
+                active -> LinkoraTheme.colors.success
+                else -> LinkoraTheme.colors.textSecondary
             },
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
@@ -6046,9 +6046,9 @@ private fun StartCommandEditor(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 12.dp),
-        color = WarmPaper,
+        color = LinkoraTheme.colors.canvas,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -6059,7 +6059,7 @@ private fun StartCommandEditor(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "START COMMAND",
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -6111,7 +6111,7 @@ private fun StartCommandEditor(
                 Text(
                     text = "Use {HOST} and {PORT} for the server address. Run only projects you trust.",
                     modifier = Modifier.padding(top = 8.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodySmall,
                 )
                 ActionButton(
@@ -6139,9 +6139,9 @@ private fun StaticServerPanel(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             SectionLabel("Local server")
@@ -6158,7 +6158,7 @@ private fun StaticServerPanel(
             Text(
                 text = "Your selected folder is being served from this phone.",
                 modifier = Modifier.padding(top = 8.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
             SummaryRow(label = "Address", value = workspace.localUrl)
@@ -6181,7 +6181,7 @@ private fun StaticServerPanel(
             Text(
                 text = "Select a folder that contains index.html.",
                 modifier = Modifier.padding(top = 8.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -6204,9 +6204,9 @@ private fun NodeRuntimePanel(
     var showLogs by rememberSaveable { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (isError) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (isError) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             SectionLabel("Node.js runtime")
@@ -6234,7 +6234,7 @@ private fun NodeRuntimePanel(
             Text(
                 text = state.message,
                 modifier = Modifier.padding(top = 8.dp),
-                color = if (isError) Oxblood else MutedText,
+                color = if (isError) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
             StartCommandEditor(
@@ -6338,7 +6338,7 @@ private fun NodeRuntimePanel(
                 Text(
                     text = "RUNTIME LOG",
                     modifier = Modifier.padding(top = 16.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
@@ -6347,7 +6347,7 @@ private fun NodeRuntimePanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    color = Charcoal,
+                    color = LinkoraTheme.colors.textPrimary,
                     shape = MaterialTheme.shapes.small,
                 ) {
                     Text(
@@ -6355,7 +6355,7 @@ private fun NodeRuntimePanel(
                             line.take(320)
                         },
                         modifier = Modifier.padding(14.dp),
-                        color = WarmPaper,
+                        color = LinkoraTheme.colors.canvas,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
@@ -6381,9 +6381,9 @@ private fun PhpRuntimePanel(
     var showLogs by rememberSaveable { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (isError) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (isError) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             SectionLabel("PHP runtime")
@@ -6410,7 +6410,7 @@ private fun PhpRuntimePanel(
             Text(
                 text = state.message,
                 modifier = Modifier.padding(top = 8.dp),
-                color = if (isError) Oxblood else MutedText,
+                color = if (isError) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
             StartCommandEditor(
@@ -6499,7 +6499,7 @@ private fun PhpRuntimePanel(
                 Text(
                     text = "RUNTIME LOG",
                     modifier = Modifier.padding(top = 16.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
@@ -6508,13 +6508,13 @@ private fun PhpRuntimePanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    color = Charcoal,
+                    color = LinkoraTheme.colors.textPrimary,
                     shape = MaterialTheme.shapes.small,
                 ) {
                     Text(
                         text = state.logs.takeLast(12).joinToString("\n") { it.take(320) },
                         modifier = Modifier.padding(14.dp),
-                        color = WarmPaper,
+                        color = LinkoraTheme.colors.canvas,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
@@ -6544,9 +6544,9 @@ private fun MariaDbPanel(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (isError) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (isError) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             SectionLabel("Optional database")
@@ -6581,7 +6581,7 @@ private fun MariaDbPanel(
                     state.message
                 },
                 modifier = Modifier.padding(top = 8.dp),
-                color = if (isError) Oxblood else MutedText,
+                color = if (isError) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
 
@@ -6676,13 +6676,13 @@ private fun MariaDbPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp),
-                    color = Charcoal,
+                    color = LinkoraTheme.colors.textPrimary,
                     shape = MaterialTheme.shapes.small,
                 ) {
                     Text(
                         text = state.logs.takeLast(10).joinToString("\n") { it.take(320) },
                         modifier = Modifier.padding(14.dp),
-                        color = WarmPaper,
+                        color = LinkoraTheme.colors.canvas,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
@@ -6738,7 +6738,7 @@ private fun ProjectPreviewScreen(
                 compact = true,
             )
         }
-        HorizontalDivider(color = PaleStone)
+        HorizontalDivider(color = LinkoraTheme.colors.border)
         AndroidView(
             modifier = Modifier
                 .fillMaxWidth()
