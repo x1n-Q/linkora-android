@@ -1,0 +1,124 @@
+package top.linkora.mobile.pccontrol
+
+import android.content.SharedPreferences
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import top.linkora.pccontrol.contract.transport.PanelPairOutcome
+import top.linkora.pccontrol.contract.transport.PanelSessionValidation
+import top.linkora.pccontrol.contract.transport.PcControlPanelSecurityConfig
+import top.linkora.pccontrol.contract.transport.PcControlPanelSessionAuthenticator
+import java.util.Base64
+
+class PcControlTransportStoreTest {
+    private val tlsFp1 = "a".repeat(64)
+    private val tlsFp2 = "b".repeat(64)
+
+    @Test
+    fun setRequireBrowserPairingCommitsSettingRevocationTransportRotationAndPairingRemovalAtomically() {
+        val prefs = InMemorySharedPreferences()
+        val sealer = TestSealer()
+        val store = PcControlTransportStore(prefs, sealer)
+
+        assertTrue(store.panelSecurityConfig().requirePairing)
+        assertTrue(store.panelSecurityConfig().useHttps)
+
+        // Pair a session and open a fresh pairing code
+        val firstWindow = store.openPairingWindow(nowMs = 1_000L)
+        val paired = store.redeemPanelPairingCode(
+            rawCode = firstWindow.code,
+            rawClientName = "Laptop",
+            tlsFingerprint = tlsFp1,
+            nowMs = 2_000L,
+            transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        ) as PanelPairOutcome.Paired
+        val originalTransportId = store.transportId(createIfMissing = false)
+        val openWindow = store.openPairingWindow(nowMs = 3_000L)
+        assertNotNull(store.activePairingCode(nowMs = 3_500L))
+        assertEquals(1, store.activePanelSessions(nowMs = 3_500L).size)
+
+        // Disable pairing: MUST execute in ONE single durable commit
+        prefs.commitCount = 0
+        assertTrue(store.setRequireBrowserPairing(false))
+        assertEquals(
+            "Security-mode transition must persist setting + invalidations in one atomic commit",
+            1,
+            prefs.commitCount,
+        )
+
+        // Simulate process restart with a brand-new store over the same durable storage
+        val restartedAfterDisable = PcControlTransportStore(prefs, sealer)
+        assertFalse(restartedAfterDisable.panelSecurityConfig().requirePairing)
+        assertTrue(restartedAfterDisable.panelSecurityConfig().useHttps)
+        assertNull(restartedAfterDisable.activePairingCode(nowMs = 4_000L))
+        assertTrue(restartedAfterDisable.activePanelSessions(nowMs = 4_000L).isEmpty())
+        assertNotEquals(originalTransportId, restartedAfterDisable.transportId(createIfMissing = false))
+
+        // Toggle pairing back ON after restart: old session & old pairing code MUST remain dead
+        prefs.commitCount = 0
+        assertTrue(restartedAfterDisable.setRequireBrowserPairing(true))
+        assertEquals(1, prefs.commitCount)
+
+        val restartedAfterReenable = PcControlTransportStore(prefs, sealer)
+        assertTrue(restartedAfterReenable.panelSecurityConfig().requirePairing)
+        assertNull(restartedAfterReenable.activePairingCode(nowMs = 5_000L))
+
+        val authResult = PcControlPanelSessionAuthenticator.authenticate(
+            rawToken = paired.sessionToken,
+            currentTransportId = restartedAfterReenable.transportId(createIfMissing = false),
+            currentTlsFingerprint = tlsFp1,
+            lookupByHash = restartedAfterReenable::findPanelSessionByTokenHash,
+            nowMs = 5_000L,
+            currentTransportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        )
+        assertTrue("Old session must remain revoked after toggle off/on + restart", authResult is PanelSessionValidation.Revoked)
+
+        val replayPair = restartedAfterReenable.redeemPanelPairingCode(
+            rawCode = openWindow.code,
+            rawClientName = "Replay",
+            tlsFingerprint = tlsFp1,
+            nowMs = 5_000L,
+        )
+        assertTrue(replayPair is PanelPairOutcome.Rejected)
+        assertEquals("panel_pairing_closed", (replayPair as PanelPairOutcome.Rejected).errorCode)
+    }
+
+    @Test
+    fun setUseHttpsCommitsSettingTlsClearRevocationTransportRotationAndPairingRemovalAtomically() {
+        val prefs = InMemorySharedPreferences()
+        val sealer = TestSealer()
+        val store = PcControlTransportStore(prefs, sealer)
+
+        store.setListenerState(
+            state = "listening",
+            address = "192.168.100.69",
+            reason = "",
+            nowMs = 1_000L,
+            tlsFingerprint = tlsFp1,
+            transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        )
+        val win1 = store.openPairingWindow(nowMs = 1_000L)
+        val paired = store.redeemPanelPairingCode(
+            rawCode = win1.code,
+            rawClientName = "HTTPS Browser",
+            tlsFingerprint = tlsFp1,
+            nowMs = 2_000L,
+            transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        ) as PanelPairOutcome.Paired
+        val originalTransportId = store.transportId(createIfMissing = false)
+        val openWindow = store.openPairingWindow(nowMs = 3_000L)
+        assertEquals(tlsFp1, store.listenerState().tlsFingerprint)
+
+        // Disable HTTPS: MUST execute in ONE single durable commit including clearing stale TLS fingerprint
+        prefs.commitCount = 0
+        assertTrue(store.setUseHttps(false))
+        assertEquals(
+            "HTTPS mode transition must persist setting + TLS clear + invalidations in one atomic commit",
+            1,
+            prefs.commitCount,
+        )
+
