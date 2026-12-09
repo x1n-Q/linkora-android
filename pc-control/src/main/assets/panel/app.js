@@ -380,8 +380,19 @@ async function refresh(showLoading = false) {
   }
   state.loading = true;
   const refreshRevision = state.revision;
-  if (showLoading && !Object.keys(state.data).length) view.innerHTML = '<div class="loading">Reading the phone...</div>';
+  if (showLoading && !state.panelAuth.checked) {
+    view.innerHTML = '<div class="loading">Checking phone pairing status...</div>';
+  }
   try {
+    if (!state.panelAuth.authenticated) {
+      const ok = await checkPanelAuth();
+      if (!ok) {
+        setConnection(false);
+        render();
+        return;
+      }
+    }
+    if (showLoading && !Object.keys(state.data).length) view.innerHTML = '<div class="loading">Reading the phone...</div>';
     const fresh = {};
     const failures = [];
     try {
@@ -393,13 +404,23 @@ async function refresh(showLoading = false) {
           failures.push({ name, error: new Error(`${name} is missing from the phone snapshot.`) });
         }
       }
-    } catch (_) {
+    } catch (snapshotError) {
+      if (snapshotError.status === 401) {
+        setConnection(false);
+        render();
+        return;
+      }
       // Compatibility fallback for an older main app paired with a newer panel.
       // Serial reads keep the small Android listener within its connection cap.
       for (const name of endpoints) {
         try {
           fresh[name] = await request(`/api/${name}${name === "logs" ? "?limit=80" : ""}`);
         } catch (error) {
+          if (error.status === 401) {
+            setConnection(false);
+            render();
+            return;
+          }
           failures.push({ name, error });
         }
       }
@@ -413,19 +434,29 @@ async function refresh(showLoading = false) {
       } else {
         hideNotice();
       }
-      // File inputs cannot be restored by JavaScript. Keep the Projects DOM in
-      // place while a folder is being chosen or is waiting to be uploaded.
-      if (!stale && !state.databaseImporting && (state.view !== "projects" || !state.uploadDraft)) render();
+      // File inputs and live search/SQL fields cannot be restored mid-typing.
+      const editingField = document.activeElement?.matches?.(
+        "[data-sqlite-sql], [data-sqlite-new-name], [data-sqlite-search], [data-pg-sql], [data-valkey-search], [data-valkey-key], [data-valkey-value], [data-valkey-ttl], [data-valkey-cmd], [data-database-search], [data-projects-search], [data-runtimes-search], [data-logs-search], [data-v2-args-pkg]",
+      );
+      if (!stale && !state.databaseImporting && !state.sqlite.importing && !editingField && (state.view !== "projects" || !state.uploadDraft)) render();
     } else {
       const reason = failures[0]?.error?.message || "The phone did not answer.";
       setConnection(false);
       showNotice(reason, true);
-      if (!Object.keys(state.data).length) view.innerHTML = empty("The Linkora app is unavailable. Check the phone and refresh.");
+      if (!Object.keys(state.data).length) {
+        view.innerHTML = empty("The Linkora app is unavailable. Check the phone and refresh.");
+      } else {
+        render();
+      }
     }
   } finally {
     state.loading = false;
-    if (state.view === "database" && state.data.database?.running && !state.databaseTables && !state.databaseLoading) {
-      queueMicrotask(() => loadDatabaseTables());
+    if (state.panelAuth.authenticated && state.view === "database") {
+      if (state.databaseEngine === "mariadb" && state.data.database?.running && !state.databaseTables && !state.databaseLoading) {
+        queueMicrotask(() => loadDatabaseTables());
+      } else if (state.databaseEngine === "sqlite" && !state.sqlite.databases && !state.sqlite.loading) {
+        queueMicrotask(() => loadSqliteDatabases());
+      }
     }
     if (state.refreshQueued) {
       state.refreshQueued = false;
@@ -435,8 +466,24 @@ async function refresh(showLoading = false) {
 }
 
 function setConnection(online) {
+  state.online = !!online;
   document.querySelector("#connection-dot").className = `status-dot ${online ? "online" : "error"}`;
-  document.querySelector("#connection-label").textContent = online ? "Phone online" : "Phone unavailable";
+  document.querySelector("#connection-label").textContent = online ? "Connected" : "Disconnected";
+  if (online) {
+    state.lastSyncAt = new Date();
+  }
+  if (connectionMeta) {
+    if (online && state.lastSyncAt) {
+      const hh = String(state.lastSyncAt.getHours()).padStart(2, "0");
+      const mm = String(state.lastSyncAt.getMinutes()).padStart(2, "0");
+      const ss = String(state.lastSyncAt.getSeconds()).padStart(2, "0");
+      connectionMeta.textContent = `Updated ${hh}:${mm}:${ss}`;
+    } else if (state.lastSyncAt) {
+      connectionMeta.textContent = "Stale · Reconnecting";
+    } else {
+      connectionMeta.textContent = "Phone-hosted panel";
+    }
+  }
   const ov = state.data.overview || {};
   const androidVersion = String(ov.androidVersion || "").replace(/^Android\s+/i, "");
   document.querySelector("#host-name").textContent = ov.deviceModel || "Android phone";
@@ -446,12 +493,16 @@ function showNotice(message, error = false) { notice.hidden = false; notice.clas
 function hideNotice() { notice.hidden = true; }
 
 function showUploadComplete(kind, fileCount, result) {
+  const isV2 = kind.startsWith("v2:");
+  const v2Runtime = isV2 ? findV2Runtime(kind.slice(3)) : null;
   const labels = { static: "static website", node: "Node.js project", php: "PHP project" };
-  const label = labels[kind] || "project";
-  const command = result.launchCommand || (kind === "static" ? "Linkora static server" : "the detected runtime command");
+  const label = isV2 ? `${v2Runtime?.displayName || "v2 runtime"} project` : (labels[kind] || "project");
+  const command = isV2
+    ? `${v2Runtime?.displayName || "v2 runtime"} (${result.fileName || "uploaded file"})`
+    : (result.launchCommand || (kind === "static" ? "Linkora static server" : "the detected runtime command"));
   const entry = result.entryPoint ? ` Entry point: ${result.entryPoint}.` : "";
   uploadDialog.dataset.projectKind = kind;
-  uploadDialogSummary.textContent = `${fileCount} file${fileCount === 1 ? "" : "s"} from your ${label} are now stored on this Android phone.`;
+  uploadDialogSummary.textContent = `${fileCount} file${fileCount === 1 ? "" : "s"} from your ${label} ${fileCount === 1 ? "is" : "are"} now stored on this Android phone.`;
   uploadDialogStatus.className = "modal-status";
   uploadDialogStatus.textContent = `Ready to run with ${command}.${entry}`;
   uploadDialogStart.hidden = false;
