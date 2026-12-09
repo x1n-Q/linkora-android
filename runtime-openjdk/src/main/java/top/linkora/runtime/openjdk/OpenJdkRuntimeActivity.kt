@@ -67,8 +67,8 @@ class OpenJdkRuntimeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "OpenJDK Runtime"
-        configureSystemBars()
         setContentView(buildContent())
+        configureSystemBars()
     }
 
     override fun onStart() {
@@ -116,16 +116,21 @@ class OpenJdkRuntimeActivity : Activity() {
     private fun configureSystemBars() {
         window.statusBarColor = COLOR_PAPER_RAISED
         window.navigationBarColor = COLOR_WARM_PAPER
+        val decor = window.decorView
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.setSystemBarsAppearance(
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-            )
+            decor.post {
+                runCatching {
+                    window.insetsController?.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    )
+                }
+            }
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility =
+            decor.systemUiVisibility =
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
     }
