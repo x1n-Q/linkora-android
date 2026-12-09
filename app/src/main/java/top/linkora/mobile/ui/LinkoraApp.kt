@@ -7460,31 +7460,31 @@ private fun ActionButton(
             disabledContentColor = LinkoraTheme.colors.disabledText,
         )
         ActionStyle.Secondary -> ButtonDefaults.buttonColors(
-            containerColor = PaperRaised,
-            contentColor = Oxblood,
-            disabledContainerColor = DisabledSurface,
-            disabledContentColor = DisabledText,
+            containerColor = LinkoraTheme.colors.surface,
+            contentColor = LinkoraTheme.colors.brand,
+            disabledContainerColor = LinkoraTheme.colors.disabledSurface,
+            disabledContentColor = LinkoraTheme.colors.disabledText,
         )
         ActionStyle.Neutral -> ButtonDefaults.buttonColors(
-            containerColor = PaperRaised,
-            contentColor = Charcoal,
-            disabledContainerColor = DisabledSurface,
-            disabledContentColor = DisabledText,
+            containerColor = LinkoraTheme.colors.surface,
+            contentColor = LinkoraTheme.colors.textPrimary,
+            disabledContainerColor = LinkoraTheme.colors.disabledSurface,
+            disabledContentColor = LinkoraTheme.colors.disabledText,
         )
         ActionStyle.Destructive -> ButtonDefaults.buttonColors(
-            containerColor = OxbloodSoft,
-            contentColor = Oxblood,
-            disabledContainerColor = DisabledSurface,
-            disabledContentColor = DisabledText,
+            containerColor = LinkoraTheme.colors.brandSoft,
+            contentColor = LinkoraTheme.colors.brand,
+            disabledContainerColor = LinkoraTheme.colors.disabledSurface,
+            disabledContentColor = LinkoraTheme.colors.disabledText,
         )
     }
     val border = when (style) {
         ActionStyle.Primary -> null
         ActionStyle.Secondary, ActionStyle.Destructive -> BorderStroke(
             1.dp,
-            if (enabled) Oxblood else StrongBorder,
+            if (enabled) LinkoraTheme.colors.brand else LinkoraTheme.colors.borderStrong,
         )
-        ActionStyle.Neutral -> BorderStroke(1.dp, PaleStone)
+        ActionStyle.Neutral -> BorderStroke(1.dp, LinkoraTheme.colors.border)
     }
 
     Button(
@@ -7512,11 +7512,11 @@ private fun SummaryRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = MutedText, style = MaterialTheme.typography.bodyMedium)
+        Text(label, color = LinkoraTheme.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
         Text(
             text = value,
             modifier = Modifier.padding(start = 16.dp),
-            color = Charcoal,
+            color = LinkoraTheme.colors.textPrimary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -7535,7 +7535,7 @@ private fun formatRuntimeDuration(totalSeconds: Long): String {
 private fun SectionLabel(text: String) {
     Text(
         text = text,
-        color = Oxblood,
+        color = LinkoraTheme.colors.brand,
         fontFamily = FontFamily.SansSerif,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
