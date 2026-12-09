@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-07T16:26:10+00:00",
+  "framework": "Linkora Runtime Device Tests",
+  "build": {
+    "status": "not_run",
+    "reason": "--no-build selected; using existing artifacts."
+  },
+  "profile": "sqlite",
+  "runtimeModel": "code_free_runtime_pack",
+  "devices": [
+    {
+      "serial": "adb-0899237324000471-YlFOjM._adb-tls-connect._tcp",
+      "type": "physical",
+      "manufacturer": "TECNO",
+      "model": "TECNO LG7n",
+      "device": "TECNO-LG7n",
+      "androidRelease": "12",
+      "apiLevel": 31,
+      "status": "partial",
+      "readiness": {
+        "status": "passed",
+        "bootCompleted": true,
+        "packageManagerService": "ready"
+      },
+      "checks": {
+        "apkInstallation": {
+          "status": "passed",
+          "hostAction": "already_installed",
+          "runtimeAction": "updated_existing",
+          "runtimePackage": "top.linkora.runtime.sqlite",
+          "runtimeVersionCode": 2,
+          "runtimeVersionName": "3.54.1-2"
+        },
+        "upgrade": {
+          "status": "passed",
+          "reason": null,
+          "previousVersionCode": 1,
+          "candidateVersionCode": 2
+        },
+        "discoveryAndHandshake": {
+          "status": "not_applicable",
+          "reason": "Code-free packs do not export a Binder service or perform a Binder handshake."
+        },
+        "packDiscoveryAndIntegrity": {
+          "status": "passed",
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "officialPackTrust": {
+          "status": "not_applicable",
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": "org.junit.AssumptionViolatedException: No official release metadata exists for this runtime",
+          "stream": ""
+        },
+        "coreExecution": {
+          "status": "untested",
+          "reason": "Core execution was not run because the installed runtime is not an exact catalog-trusted release APK."
+        },
+        "execution": {
+          "status": "passed",
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "processLifecycle": {
+          "status": "passed",
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "filesystemIsolation": {
+          "status": "not_applicable",
+          "reason": "The native executable runs under the Linkora host UID and intentionally shares host storage access."
+        },
+        "filesystemAccess": {
+          "status": "passed",
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "networking": {
+          "status": "not_applicable",
+          "reason": "This runtime profile has no network scenario."
+        },
+        "persistence": {
+          "status": "passed",
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "resourceConsumption": {
+          "status": "passed",
+          "pssStatus": "passed",
+          "cpuStatus": "passed",
+          "cpuReason": null,
+          "sampleCount": 2,
+          "peakPssKb": 1898,
+          "minimumPssKb": 1896,
+          "cpuTimeTicksDelta": 0,
+          "cpuTimeTicksDeltaByPid": {
+            "22772": 0
+          },
+          "cpuTimeDeltaScope": "Observed intervals per PID across the complete instrumentation run, not operation-only CPU time.",
+          "processScope": "native runtime child process",
+          "samples": [
+            {
+              "pid": 22772,
+              "processRole": "runtime_child",
+              "pssKb": 1896,
+              "cpuTicks": 1,
+              "sampledAt": "2026-12-07T16:26:23+00:00"
+            },
+            {
+              "pid": 22772,
+              "processRole": "runtime_child",
+              "pssKb": 1898,
+              "cpuTicks": 1,
+              "sampledAt": "2026-12-07T16:26:29+00:00"
+            }
+          ]
+        },
+        "instrumentation": {
+          "status": "passed",
+          "completedTestCount": 13
+        }
+      },
+      "logs": {
+        "instrumentation": "INSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\ntop.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest:\nINSTRUMENTATION_STATUS: test=nativeRuntimeCanReadAndWriteCorePrivateFilesystem\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeCanReadAndWriteCorePrivateFilesystem\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=corePhpServiceStartsApprovedRuntimePack\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: This profile has no Core PHP service scenario\n\tat org.junit.Assume.assumeTrue(Assume.java:68)\n\tat top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest.corePhpServiceStartsApprovedRuntimePack(CodeFreeRuntimePackDeviceTest.kt:339)\n\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=corePhpServiceStartsApprovedRuntimePack\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=sqliteCliDatabasePersistsAcrossProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=sqliteCliDatabasePersistsAcrossProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeProcessCanBeStoppedAndRestarted\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeProcessCanBeStoppedAndRestarted\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeExecutesConfiguredVersionProbe\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeExecutesConfiguredVersionProbe\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=bunRuntimeExecutesJavaScriptAndTypeScript\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: Bun runtime adapter is not selected\n\tat org.junit.Assume.assumeTrue(Assume.java:68)\n\tat top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest.bunRuntimeExecutesJavaScriptAndTypeScript(CodeFreeRuntimePackDeviceTest.kt:276)\n\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=bunRuntimeExecutesJavaScriptAndTypeScript\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonRuntimeImportsStandardLibraryAndRunsSubprocess\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: Python runtime adapter is not selected\n\tat org.junit.Assume.assumeTrue(Assume.java:68)\n\tat top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest.pythonRuntimeImportsStandardLibraryAndRunsSubprocess(CodeFreeRuntimePackDeviceTest.kt:246)\n\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonRuntimeImportsStandardLibraryAndRunsSubprocess\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=8\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeCanServeConfiguredLoopbackEndpoint\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=8\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No native runtime network scenario was configured\n\tat org.junit.Assume.assumeTrue(Assume.java:68)\n\tat top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest.nativeRuntimeCanServeConfiguredLoopbackEndpoint(CodeFreeRuntimePackDeviceTest.kt:298)\n\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeCanServeConfiguredLoopbackEndpoint\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=9\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=sqliteCliBatchSupportsCrudTransactionsAndErrors\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=9\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=sqliteCliBatchSupportsCrudTransactionsAndErrors\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=10\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=codeFreeRuntimePackIsDiscoveredAndIntegrityVerified\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=10\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=codeFreeRuntimePackIsDiscoveredAndIntegrityVerified\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=11\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonRuntimeCreatesAndRunsVirtualEnvironment\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=11\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: Python runtime adapter is not selected\n\tat org.junit.Assume.assumeTrue(Assume.java:68)\n\tat top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest.pythonRuntimeCreatesAndRunsVirtualEnvironment(CodeFreeRuntimePackDeviceTest.kt:256)\n\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonRuntimeCreatesAndRunsVirtualEnvironment\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=12\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=12\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No official release metadata exists for this runtime\n\tat org.junit.Assume.assumeTrue(Assume.java:68)\n\tat top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest.officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled(CodeFreeRuntimePackDeviceTest.kt:87)\n\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=13\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeDataPersistsAcrossChildProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=13\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=13\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeDataPersistsAcrossChildProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_RESULT: stream=\n\nTime: 13.35\n\nOK (13 tests)\n\n\nINSTRUMENTATION_CODE: -1\n"
+      },
+      "runtimeArtifact": {
+        "packageName": "top.linkora.runtime.sqlite",
+        "versionCode": 2,
+        "versionName": "3.54.1-2",
+        "sha256": "85d8dfc0f262b90bdcc88dff96f0086fbbddad53114f89e5a7530bc8635d7870",
+        "path": "/tmp/linkora-sqlite-upgrade-test/runtime-sqlite-v2-debug.apk",
+        "bytes": 1013488
+      },
+      "hostArtifact": {
+        "packageName": "top.linkora.mobile.pccontrolqa",
+        "versionCode": 11,
+        "versionName": "0.7.0-pc-control-qa",
+        "sha256": "01171f0cd04ddb606b94942c8f4ea1e1b0b7a1dacfa98a3035e5a083c5ab9dae",
+        "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/qa/app-qa.apk",
+        "bytes": 20312011
+      },
+      "runtimeModel": "code_free_runtime_pack",
+      "executionBoundary": "The runtime is a code-free APK package; Core launches its native executable as a child under the host UID.",
+      "failureCount": 0,
+      "incompleteChecks": [
+        "coreExecution"
+      ],
+      "failures": [],
+      "cleanup": {
+        "top.linkora.mobile.pccontrolqa.test": "removed_fresh_test_install",
+        "top.linkora.runtime.sqlite": "restored_original_apk_user_data_preserved",
+        "top.linkora.mobile.pccontrolqa": "left_unchanged"
+      }
+    }
+  ],
+  "untestedMatrixTargets": [],
+  "summary": {
+    "passedDevices": 0,
+    "failedDevices": 0,
+    "partialDevices": 1,
+    "untestedDevices": 0
+  },
+  "policy": {
+    "productionPackagesAreNeverUninstalled": true,
+    "differentInstalledRuntimeIsNotReplacedWithoutOptIn": true,
+    "originalApksAreRestoredAfterOptInReplacement": true,
+    "devicePassRequiresActualInstrumentation": true
+  },
+  "architectureBoundary": "Independent APK and UID for the installed pack; Core launches the pack's native executable under the host UID.",
+  "instrumentationArtifact": {
+    "status": "passed",
+    "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk",
+    "sha256": "3c4f5fa957e20ccec0be223ab9b51f203c9697493da106424e572271522bad01",
+    "verifiedClasses": [
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest"
+    ]
+  },
+  "adb": {
+    "path": "/home/xinq/Android/Sdk/platform-tools/adb",
+    "onlineDeviceCount": 1
+  },
+  "overall": "partial",
+  "deviceValidation": "not performed"
+}
