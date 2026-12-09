@@ -534,39 +534,61 @@ private fun MarketplaceListingRow(
                 else -> "Install"
             }
             Text(
-                listing.summary,
-                modifier = Modifier.padding(top = 2.dp),
-                color = colors.muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                rightText,
+                color = when {
+                    installed && listing.openAction != null -> colors.accent
+                    installed -> colors.success
+                    !listing.published -> colors.warning
+                    else -> colors.accent
+                },
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
-        Text(
-            if (installed) "Installed" else "Details",
-            color = if (installed) colors.success else colors.muted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-        )
+        if (!last) HorizontalDivider(color = colors.border)
     }
 }
 
 @Composable
-private fun InstalledProviderRow(item: MarketplaceInstalledItem, colors: MarketplacePalette) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun InstalledProviderRow(
+    item: MarketplaceInstalledItem,
+    colors: MarketplacePalette,
+    onClick: (() -> Unit)? = null,
+    last: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
-        MarketplaceModuleIcon(
-            iconUrl = item.iconUrl,
-            fallback = if (item.type == MarketplaceModuleType.Runtime) Icons.Rounded.Memory else Icons.Rounded.Extension,
-            modifier = Modifier.size(42.dp),
-            containerColor = colors.elevated,
-            tint = colors.accent,
-            contentDescription = item.name,
-        )
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
-            Text(item.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MarketplaceModuleIcon(
+                iconUrl = item.iconUrl,
+                fallback = if (item.type == MarketplaceModuleType.Runtime) Icons.Rounded.Memory else Icons.Rounded.Extension,
+                modifier = Modifier.size(36.dp),
+                containerColor = colors.elevated,
+                tint = colors.accent,
+                contentDescription = item.name,
+            )
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                Text(
+                    item.name,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${item.packageName} · ${item.version.ifBlank { "local" }}",
+                    color = colors.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 "${item.packageName} · ${item.version.ifBlank { "Version unavailable" }}",
                 color = colors.muted,
