@@ -346,3 +346,127 @@ open class SqliteCliExecutor(
         busyTimeoutMs = busyTimeoutMs,
     )
 
+    /**
+     * Verifies [databaseFile] using `PRAGMA integrity_check;` in `-safe -readonly`
+     * mode and throws [SqliteQueryException] if SQLite reports any error.
+     */
+    open fun checkIntegrity(
+        executable: File,
+        databaseFile: File,
+        tempDirectory: File,
+        limits: SqliteExecutionLimits = SqliteExecutionLimits.LOCAL,
+    ) {
+        val result = execute(
+            executable = executable,
+            databaseFile = databaseFile,
+            sql = "PRAGMA integrity_check;",
+            mode = SqliteAccessMode.ReadOnly,
+            tempDirectory = tempDirectory,
+            limits = limits,
+        )
+        val status = result.rows.firstOrNull()?.firstOrNull()?.trim()
+        if (!status.equals("ok", ignoreCase = true) || result.rows.size != 1) {
+            throw SqliteQueryException(
+                "SQLite integrity check failed: ${status ?: "empty integrity result"}.",
+            )
+        }
+    }
+
+    private fun runOnlineBackupCommand(
+        executable: File,
+        targetDatabase: File,
+        dotCommand: String,
+        operandFile: File,
+        tempDirectory: File,
+        timeoutMs: Long,
+        busyTimeoutMs: Int,
+    ): Long {
+        val operandPath = operandFile.canonicalPath
+        if (operandPath.any { it == '\u0000' || it == '\n' || it == '\r' || it == '\'' || it == '"' || it.isISOControl() }) {
+            throw SqlitePathException("Backup or restore path contains unsupported characters.")
+        }
+
+        val acquired = try {
+            permits.tryAcquire(acquireWaitMs, TimeUnit.MILLISECONDS)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw interrupted
+        }
+        if (!acquired) {
+            throw SqliteBusyException("Too many SQLite operations are running. Try again shortly.")
+        }
+
+        val startedNs = System.nanoTime()
+        var process: Process? = null
+        try {
+            if (!tempDirectory.isDirectory) {
+                tempDirectory.mkdirs()
+            }
+            val command = listOf(
+                executable.absolutePath,
+                "-batch",
+                "-bail",
+                "-cmd",
+                ".timeout $busyTimeoutMs",
+                targetDatabase.absolutePath,
+                "$dotCommand '$operandPath'",
+            )
+            val builder = ProcessBuilder(command)
+            targetDatabase.parentFile?.takeIf(File::isDirectory)?.let { builder.directory(it) }
+            builder.environment().apply {
+                clear()
+                put("TMPDIR", tempDirectory.absolutePath)
+                put("SQLITE_TMPDIR", tempDirectory.absolutePath)
+                put("HOME", tempDirectory.absolutePath)
+            }
+
+            val startedProcess = builder.start()
+            process = startedProcess
+            val stderrCapture = BoundedStreamCapture(SqliteExecutionLimits.LOCAL.maxStderrBytes)
+            val stdoutDrain = thread(name = "sqlite-backup-stdout", isDaemon = true) {
+                runCatching {
+                    startedProcess.inputStream.use { input ->
+                        val sink = ByteArray(4_096)
+                        while (input.read(sink) > 0) {
+                            // Drain stdout
+                        }
+                    }
+                }
+            }
+            val stderrReader = thread(name = "sqlite-backup-stderr", isDaemon = true) {
+                stderrCapture.drain(startedProcess.errorStream) {}
+            }
+            runCatching { startedProcess.outputStream.close() }
+
+            val finished = try {
+                startedProcess.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (interrupted: InterruptedException) {
+                destroyProcess(startedProcess)
+                stdoutDrain.join(500)
+                stderrReader.join(500)
+                Thread.currentThread().interrupt()
+                throw interrupted
+            }
+
+            if (!finished) {
+                destroyProcess(startedProcess)
+                stdoutDrain.join(500)
+                stderrReader.join(500)
+                throw SqliteTimeoutException("SQLite $dotCommand timed out after ${timeoutMs / 1000} seconds.")
+            }
+
+            stdoutDrain.join(1_000)
+            stderrReader.join(1_000)
+
+            val durationMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(0L)
+            val exitCode = startedProcess.exitValue()
+            if (exitCode != 0) {
+                throw mapExecutionError(stderrCapture.text().trim(), exitCode, SqliteAccessMode.ReadWrite)
+            }
+            return durationMs
+        } finally {
+            process?.let(::destroyProcess)
+            permits.release()
+        }
+    }
+
