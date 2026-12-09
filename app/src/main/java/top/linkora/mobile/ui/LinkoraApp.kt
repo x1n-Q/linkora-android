@@ -1486,6 +1486,147 @@ private fun CleanProjectsScreen(
                 )
             }
         }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onNewProject),
+                    color = LinkoraTheme.colors.surface,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = LinkoraTheme.colors.brand)
+                        Text("New project", modifier = Modifier.padding(start = 6.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onOpenFolder),
+                    color = LinkoraTheme.colors.surface,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp), tint = LinkoraTheme.colors.textSecondary)
+                        Text("Open folder", modifier = Modifier.padding(start = 6.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        if (hasServices) {
+            item {
+                SystemSectionLabel(
+                    label = "Services",
+                    actionLabel = if (serverManagementAvailable) "Panel ›" else null,
+                    onAction = if (serverManagementAvailable) onOpenPcControl else null,
+                )
+            }
+            item {
+                CleanListGroup {
+                    if (serverManagementAvailable) {
+                        CleanServiceToggleRow(
+                            icon = Icons.Rounded.DevicesOther,
+                            title = "LAN Panel",
+                            subtitle = pcControlState.lanAddress?.let { "$it:${pcControlState.lanPort}" }
+                                ?: if (pcControlState.enabled) pcControlState.transportState else "Stopped",
+                            checked = pcControlState.enabled,
+                            onCheckedChange = onSetPcControlEnabled,
+                            onClick = onOpenPcControl,
+                            last = !mariaDbReady && !valkeyReady && dynamicDbProviders.isEmpty(),
+                        )
+                    }
+                    if (mariaDbReady) {
+                        CleanServiceToggleRow(
+                            icon = Icons.Rounded.Storage,
+                            title = "MariaDB 13.0",
+                            subtitle = if (mariaDbRuntimeState.isRunning) "$mariaDbHost:$mariaDbPort · Running" else "Stopped",
+                            checked = mariaDbRuntimeState.isRunning,
+                            onCheckedChange = onToggleMariaDb,
+                            onClick = onOpenDatabases,
+                            last = !valkeyReady && dynamicDbProviders.isEmpty(),
+                        )
+                    }
+                    if (valkeyReady) {
+                        CleanServiceToggleRow(
+                            icon = Icons.Rounded.Storage,
+                            title = "Valkey 9.2",
+                            subtitle = if (valkeyRuntimeState.isRunning) "${valkeyRuntimeState.endpoint} · Running" else "Stopped",
+                            checked = valkeyRuntimeState.isRunning,
+                            onCheckedChange = onToggleValkey,
+                            onClick = onOpenDatabases,
+                            last = dynamicDbProviders.isEmpty(),
+                        )
+                    }
+                    dynamicDbProviders.forEachIndexed { index, provider ->
+                        val isQa = provider.packageName.endsWith(".qa")
+                        val ver = provider.version.removePrefix("v")
+                        CleanActionRow(
+                            icon = Icons.Rounded.Storage,
+                            title = if (isQa) "${provider.displayName} (QA)" else provider.displayName,
+                            subtitle = buildString {
+                                append(provider.model.label)
+                                append(" · v")
+                                append(ver)
+                                if (isQa) append(" · QA")
+                            },
+                            value = if (provider.openAction != null) "Open" else "Ready",
+                            onClick = {
+                                if (provider.openAction != null) {
+                                    onOpenExternalDatabaseProvider(provider)
+                                } else {
+                                    onOpenDatabases()
+                                }
+                            },
+                            last = index == dynamicDbProviders.lastIndex,
+                        )
+                    }
+                }
+            }
+        }
+        if (standaloneV2Runtimes.isNotEmpty()) {
+            item {
+                SystemSectionLabel(
+                    label = "Runtimes (${standaloneV2Runtimes.size})",
+                    actionLabel = if (runtimesExpanded) "Collapse" else "Expand",
+                    onAction = {
+                        runtimesExpanded = !runtimesExpanded
+                        homePrefs.edit().putBoolean("home_runtimes_expanded", runtimesExpanded).apply()
+                    },
+                )
+            }
+            if (runtimesExpanded) {
+                item {
+                    CleanListGroup {
+                        standaloneV2Runtimes.forEachIndexed { index, provider ->
+                            val ver = provider.version.removePrefix("v").ifBlank { "2" }
+                            val isQa = provider.packageName.endsWith(".qa")
+                            CleanActionRow(
+                                icon = Icons.Rounded.Code,
+                                title = if (isQa) "${provider.name} (QA)" else provider.name,
+                                subtitle = if (isQa) "v$ver · QA · Ready" else "v$ver · Ready",
+                                value = if (provider.openAction != null) "Open" else "Ready",
+                                onClick = {
+                                    if (provider.openAction != null) {
+                                        onOpenV2Runtime(provider)
+                                    }
+                                },
+                                last = index == standaloneV2Runtimes.lastIndex,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (installedExtensionCount > 0) {
             item {
                 Row(
