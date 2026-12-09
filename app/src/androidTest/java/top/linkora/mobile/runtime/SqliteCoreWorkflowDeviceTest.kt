@@ -603,3 +603,132 @@ class SqliteCoreWorkflowDeviceTest {
             assertTrue(finishJson.getBoolean("accepted"))
             assertEquals(2, finishJson.getInt("tableCount"))
 
+            val (importedPreviewStatus, importedPreviewJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_TABLE,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("database", disposableName)
+                    .put("table", "imported_docs"),
+            )
+            assertEquals(200, importedPreviewStatus)
+            assertEquals("from-sql-dump", importedPreviewJson.getJSONArray("rows").getJSONArray(0).getString(1))
+
+            // 8. Verified WAL backup + binary .db overwrite + restore via PANEL_SQLITE_BACKUPS
+            val repository = SqliteRepository(context)
+            val secondName = "qa_panel_src_${System.currentTimeMillis()}.db"
+            val createdBackups = mutableListOf<String>()
+            try {
+                repository.createDatabase(ProjectKind.Static, secondName)
+                repository.runQuery(
+                    kind = ProjectKind.Static,
+                    relativePath = secondName,
+                    rawSql = "CREATE TABLE swapped(id INTEGER PRIMARY KEY, tag TEXT); INSERT INTO swapped VALUES (9, 'swapped-bin');",
+                    mode = SqliteAccessMode.ReadWrite,
+                )
+                val stagedBackup = repository.createVerifiedBackup(ProjectKind.Static, secondName)
+                createdBackups.add(stagedBackup.name)
+                val stagedBytes = top.linkora.mobile.sqlite.SqlitePathGuard
+                    .resolveExistingBackup(workspaceDir, stagedBackup.name)
+                    .readBytes()
+
+                // Overwrite without overwriteConfirmed must fail fast (403)
+                val (deniedOverwriteStatus, _) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_IMPORT,
+                    JSONObject()
+                        .put("action", "begin")
+                        .put("kind", "static")
+                        .put("database", disposableName)
+                        .put("fileName", secondName)
+                        .put("totalBytes", stagedBytes.size)
+                        .put("format", "sqlite_file")
+                        .put("confirmImport", true)
+                        .put("overwriteConfirmed", false),
+                )
+                assertEquals(403, deniedOverwriteStatus)
+
+                // Confirmed overwrite backs up live DB first and imports staged .db
+                val (binBeginStatus, binBeginJson) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_IMPORT,
+                    JSONObject()
+                        .put("action", "begin")
+                        .put("kind", "static")
+                        .put("database", disposableName)
+                        .put("fileName", secondName)
+                        .put("totalBytes", stagedBytes.size)
+                        .put("format", "sqlite_file")
+                        .put("confirmImport", true)
+                        .put("overwriteConfirmed", true),
+                )
+                assertEquals(200, binBeginStatus)
+                val binUploadId = binBeginJson.getString("uploadId")
+                val (binChunkStatus, _) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_IMPORT,
+                    JSONObject()
+                        .put("action", "chunk")
+                        .put("uploadId", binUploadId)
+                        .put("offset", 0)
+                        .put("encoding", "base64")
+                        .put("content", java.util.Base64.getEncoder().encodeToString(stagedBytes)),
+                )
+                assertEquals(200, binChunkStatus)
+                val (binFinishStatus, binFinishJson) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_IMPORT,
+                    JSONObject().put("action", "finish").put("uploadId", binUploadId),
+                )
+                assertEquals(200, binFinishStatus)
+                assertTrue(binFinishJson.getBoolean("overwritten"))
+                val verifiedBackupName = binFinishJson.getString("backupName")
+                createdBackups.add(verifiedBackupName)
+
+                // Verify swapped table is now active
+                val (swappedPreviewStatus, swappedPreviewJson) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_TABLE,
+                    JSONObject()
+                        .put("kind", "static")
+                        .put("database", disposableName)
+                        .put("table", "swapped"),
+                )
+                assertEquals(200, swappedPreviewStatus)
+                assertEquals("swapped-bin", swappedPreviewJson.getJSONArray("rows").getJSONArray(0).getString(1))
+
+                // Restore verified backup -> original WAL data returns intact
+                val (unconfirmedRestoreStatus, _) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_BACKUPS,
+                    JSONObject()
+                        .put("kind", "static")
+                        .put("action", "restore")
+                        .put("database", disposableName)
+                        .put("backupName", verifiedBackupName),
+                )
+                assertEquals(403, unconfirmedRestoreStatus)
+
+                val (restoreStatus, restoreJson) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_BACKUPS,
+                    JSONObject()
+                        .put("kind", "static")
+                        .put("action", "restore")
+                        .put("database", disposableName)
+                        .put("backupName", verifiedBackupName)
+                        .put("confirmRestore", true),
+                )
+                assertEquals(200, restoreStatus)
+                assertTrue(restoreJson.getBoolean("restored"))
+
+                val (restoredPreviewStatus, restoredPreviewJson) = callPanel(
+                    PcControlPaths.PANEL_SQLITE_TABLE,
+                    JSONObject()
+                        .put("kind", "static")
+                        .put("database", disposableName)
+                        .put("table", "imported_docs"),
+                )
+                assertEquals(200, restoredPreviewStatus)
+                assertEquals("from-sql-dump", restoredPreviewJson.getJSONArray("rows").getJSONArray(0).getString(1))
+            } finally {
+                listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
+                    File(workspaceDir, "$secondName$suffix").delete()
+                }
+                createdBackups.forEach { backup ->
+                    File(File(workspaceDir, ".linkora/sqlite-backups"), backup).delete()
+                }
+            }
+
