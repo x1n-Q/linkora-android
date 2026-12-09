@@ -1,5 +1,6 @@
 package top.linkora.extension.pccontrol
 
+import top.linkora.pccontrol.contract.transport.PanelAuthHeader
 import top.linkora.pccontrol.contract.transport.PcControlEnvelopeCodec
 import top.linkora.pccontrol.contract.transport.PcControlHttpHandler
 import top.linkora.pccontrol.contract.transport.PcControlHttpRequest
@@ -7,6 +8,8 @@ import top.linkora.pccontrol.contract.transport.PcControlHttpResponse
 import top.linkora.pccontrol.contract.transport.PcControlHttpServer
 import top.linkora.pccontrol.contract.transport.PcControlPaths
 import top.linkora.pccontrol.contract.transport.PcControlRelay
+import top.linkora.pccontrol.contract.transport.PcControlTls
+import top.linkora.pccontrol.contract.transport.PcControlTlsMaterial
 import top.linkora.pccontrol.contract.transport.PcControlTransport
 import top.linkora.pccontrol.contract.transport.PcControlTransportErrors
 import java.net.InetAddress
@@ -14,18 +17,26 @@ import java.net.InetAddress
 /**
  * The extension's phone-hosted management listener.
  *
- * It binds one private LAN address, serves the bundled dashboard, and forwards
- * only allow-listed data and management routes to the main app over the
- * signature-protected Binder link. No PC-side service is involved.
+ * It binds one private LAN address—using TLS 1.2/1.3 by default, or plain HTTP
+ * only when the user has explicitly disabled HTTPS on the phone—serves the
+ * bundled dashboard, and forwards allow-listed data and management routes to
+ * the main app over the signature-protected Binder link. When HTTPS is enabled,
+ * TLS initialization fails closed and never silently falls back to HTTP.
  */
 class PcControlLanListener(
     private val link: () -> PcControlBrokerLink?,
     private val assetLoader: (String) -> ByteArray? = { null },
     private val port: Int = PcControlTransport.DEFAULT_PORT,
+    private val useHttps: Boolean = true,
+    private val tlsProvider: (InetAddress) -> PcControlTlsMaterial? = { null },
     private val onFatalState: (reason: String) -> Unit = {},
+    initialTlsFingerprint: String? = null,
 ) {
     private var server: PcControlHttpServer? = null
     private var address: InetAddress? = null
+    @Volatile
+    private var activeTlsFingerprint: String? =
+        if (useHttps) initialTlsFingerprint?.takeIf(PcControlTls::isValidFingerprint) else null
 
     @Volatile
     var lastFailure: String? = null
@@ -33,12 +44,24 @@ class PcControlLanListener(
 
     val isListening: Boolean get() = server?.isRunning == true
 
+    val isHttpsActive: Boolean get() = useHttps
+
     val boundPort: Int get() = server?.boundPort ?: -1
 
     val boundAddress: String get() = address?.hostAddress.orEmpty()
 
+    val boundTlsFingerprint: String get() = if (useHttps) activeTlsFingerprint.orEmpty() else ""
+
+    val boundTransportScheme: String get() = if (useHttps) "https" else "http"
+
     sealed interface StartResult {
-        data class Started(val address: String, val port: Int) : StartResult
+        data class Started(
+            val address: String,
+            val port: Int,
+            val tlsFingerprint: String,
+            val transportScheme: String = if (tlsFingerprint.isNotEmpty()) "https" else "http",
+        ) : StartResult
+
         data class Failed(val reason: String) : StartResult
     }
 
@@ -50,20 +73,41 @@ class PcControlLanListener(
             return StartResult.Failed("No private LAN address is available.")
         }
         val target = selection.address
+        val tlsMaterial = if (useHttps) {
+            val created = runCatching { tlsProvider(target) }.getOrNull()
+            if (created == null || !PcControlTls.isValidFingerprint(created.sha256FingerprintHex)) {
+                val reason = "Encrypted HTTPS transport could not be initialized for this LAN address."
+                lastFailure = reason
+                fail(reason)
+                return StartResult.Failed(reason)
+            }
+            created
+        } else {
+            null
+        }
         val next = PcControlHttpServer(
             handler = PcControlHttpHandler { request -> handle(request) },
             port = port,
+            sslContext = tlsMaterial?.sslContext,
         )
         return try {
+            activeTlsFingerprint = tlsMaterial?.sha256FingerprintHex
             next.start(target)
             server = next
             address = target
             lastFailure = null
-            StartResult.Started(target.hostAddress ?: "", next.boundPort)
+            StartResult.Started(
+                address = target.hostAddress ?: "",
+                port = next.boundPort,
+                tlsFingerprint = tlsMaterial?.sha256FingerprintHex.orEmpty(),
+                transportScheme = if (useHttps) "https" else "http",
+            )
         } catch (error: Exception) {
+            activeTlsFingerprint = null
             lastFailure = error.message
-            fail("The LAN listener could not start: ${error.message}")
-            StartResult.Failed(error.message ?: "The LAN listener could not start.")
+            val label = if (useHttps) "HTTPS" else "HTTP"
+            fail("The $label LAN listener could not start: ${error.message}")
+            StartResult.Failed(error.message ?: "The $label LAN listener could not start.")
         }
     }
 
@@ -71,9 +115,19 @@ class PcControlLanListener(
         server?.stop()
         server = null
         address = null
+        activeTlsFingerprint = null
     }
 
     internal fun handle(request: PcControlHttpRequest): PcControlHttpResponse {
+        val activeFp = if (useHttps) {
+            activeTlsFingerprint?.takeIf(PcControlTls::isValidFingerprint)
+                ?: return json(
+                    503,
+                    "{\"error\":\"panel_tls_required\",\"message\":\"Encrypted HTTPS transport is not active.\"}",
+                )
+        } else {
+            null
+        }
         staticAsset(request)?.let { return it }
 
         val target = panelRoute(request.path)
@@ -96,12 +150,18 @@ class PcControlLanListener(
         if (link == null || !link.isAlive()) {
             return json(503, "{\"error\":\"panel_unavailable\",\"message\":\"The Linkora app is not reachable.\"}")
         }
+        val panelToken = PanelAuthHeader.extractBearerToken(request.headers)
+        val relayEnvelope = if (useHttps) {
+            PanelAuthHeader.encodeRelayEnvelope(requireNotNull(activeFp), panelToken)
+        } else {
+            PanelAuthHeader.encodeHttpRelayEnvelope(panelToken)
+        }
         val relayRequest = PcControlRelay.encodeRequest(
             PcControlRelay.Request(
                 method = request.method,
                 path = target,
                 limit = request.query["limit"],
-                envelope = "",
+                envelope = relayEnvelope,
                 body = request.body,
                 remoteLabel = label(request.remoteAddress),
                 source = request.query["source"],
@@ -158,6 +218,9 @@ class PcControlLanListener(
     companion object {
         private const val PANEL_HEADER = "x-linkora-panel"
         private val PANEL_ROUTES = mapOf(
+            "/api/auth/status" to PcControlPaths.PANEL_AUTH_STATUS,
+            "/api/auth/pair" to PcControlPaths.PANEL_AUTH_PAIR,
+            "/api/auth/logout" to PcControlPaths.PANEL_AUTH_LOGOUT,
             "/api/status" to PcControlPaths.STATUS,
             "/api/overview" to PcControlPaths.OVERVIEW,
             "/api/projects" to PcControlPaths.PROJECTS,
