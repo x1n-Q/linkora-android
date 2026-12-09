@@ -113,3 +113,125 @@ sealed interface PanelSessionValidation {
         }
 }
 
+sealed interface PanelPairOutcome {
+    data class Paired(
+        val session: PcControlPanelSession,
+        val sessionToken: String,
+    ) : PanelPairOutcome
+
+    data class Rejected(
+        val status: Int,
+        val errorCode: String,
+        val message: String,
+        val auditSubject: String,
+    ) : PanelPairOutcome
+}
+
+/** Snapshot of an open pairing window read inside a synchronized transaction. */
+data class PanelPairingWindowState(
+    val code: String,
+    val expiresAtEpochMs: Long,
+    val attempts: Int,
+)
+
+/**
+ * Transactional handle invoked inside a single synchronized critical section
+ * so pairing validation, attempt accounting, single-use code consumption, and
+ * session persistence execute atomically.
+ */
+interface PanelPairingTransaction {
+    fun readWindow(): PanelPairingWindowState?
+    fun writeAttempts(attempts: Int)
+    fun ensureTransportId(): String
+    fun commitPairedSessionAndConsumeWindow(session: PcControlPanelSession): Boolean
+}
+
+/** Decoded transport mode, TLS identity (when HTTPS), and optional client bearer token. */
+data class PanelRelayAuth(
+    val transportScheme: String?,
+    val tlsFingerprint: String?,
+    val sessionToken: String?,
+)
+
+/**
+ * Extracts and forwards the listener transport mode (`https` + verified TLS
+ * SHA-256 fingerprint, or explicit `http` when user disabled HTTPS) and
+ * optional per-client bearer token across [PcControlRelay.Request.envelope]
+ * without changing the Binder wire format.
+ */
+object PanelAuthHeader {
+    private const val TLS_PREFIX = "panel-tls:"
+    private const val HTTP_PREFIX = "panel-http"
+    private const val SESSION_SEPARATOR = ";session:"
+    private const val BEARER_PREFIX = "bearer "
+    private const val MAX_TOKEN_CHARS = 256
+
+    fun extractBearerToken(headers: Map<String, String>): String? {
+        val rawAuthorization = headers["authorization"]?.trim().orEmpty()
+        val fromAuth = if (rawAuthorization.length > BEARER_PREFIX.length &&
+            rawAuthorization.substring(0, BEARER_PREFIX.length).equals(BEARER_PREFIX, ignoreCase = true)
+        ) {
+            rawAuthorization.substring(BEARER_PREFIX.length).trim()
+        } else {
+            ""
+        }
+        val candidate = fromAuth.ifEmpty {
+            headers[PcControlTransport.HEADER_PANEL_SESSION]?.trim().orEmpty()
+        }
+        if (candidate.isEmpty() || candidate.length > MAX_TOKEN_CHARS) return null
+        if (candidate.any { it.isISOControl() || it.isWhitespace() }) return null
+        return candidate
+    }
+
+    fun encodeRelayEnvelope(tlsFingerprint: String, sessionToken: String?): String {
+        require(PcControlTls.isValidFingerprint(tlsFingerprint)) {
+            "A verified TLS certificate SHA-256 fingerprint is required for HTTPS panel relay envelopes."
+        }
+        return if (sessionToken.isNullOrBlank()) {
+            "$TLS_PREFIX$tlsFingerprint"
+        } else {
+            "$TLS_PREFIX$tlsFingerprint$SESSION_SEPARATOR$sessionToken"
+        }
+    }
+
+    fun encodeHttpRelayEnvelope(sessionToken: String?): String =
+        if (sessionToken.isNullOrBlank()) {
+            HTTP_PREFIX
+        } else {
+            "$HTTP_PREFIX$SESSION_SEPARATOR$sessionToken"
+        }
+
+    fun decodeRelayAuth(envelope: String): PanelRelayAuth {
+        if (envelope.startsWith(TLS_PREFIX)) {
+            val body = envelope.removePrefix(TLS_PREFIX)
+            val sepIndex = body.indexOf(SESSION_SEPARATOR)
+            val rawFp = if (sepIndex >= 0) body.substring(0, sepIndex) else body
+            if (!PcControlTls.isValidFingerprint(rawFp)) {
+                return PanelRelayAuth(transportScheme = null, tlsFingerprint = null, sessionToken = null)
+            }
+            val rawToken = if (sepIndex >= 0) {
+                body.substring(sepIndex + SESSION_SEPARATOR.length).trim()
+            } else {
+                ""
+            }
+            return PanelRelayAuth(
+                transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+                tlsFingerprint = rawFp,
+                sessionToken = validateToken(rawToken),
+            )
+        }
+        if (envelope == HTTP_PREFIX || envelope.startsWith("$HTTP_PREFIX$SESSION_SEPARATOR")) {
+            val rawToken = if (envelope.length > HTTP_PREFIX.length) {
+                envelope.removePrefix("$HTTP_PREFIX$SESSION_SEPARATOR").trim()
+            } else {
+                ""
+            }
+            return PanelRelayAuth(
+                transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTP,
+                tlsFingerprint = null,
+                sessionToken = validateToken(rawToken),
+            )
+        }
+        return PanelRelayAuth(transportScheme = null, tlsFingerprint = null, sessionToken = null)
+    }
+
