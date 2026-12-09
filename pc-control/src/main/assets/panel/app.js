@@ -2843,6 +2843,9 @@ async function loadValkeyLogs() {
 }
 
 async function runAction(action, button) {
+  if (state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = action;
   button.disabled = true;
   try {
     const result = await request(`/api/${action}`, { method: "POST", headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" }, body: "{}" });
@@ -2875,10 +2878,14 @@ async function runAction(action, button) {
       setTimeout(() => refresh(false), 700);
     }
   } catch (error) { showNotice(error.message || "The phone refused the action.", true); }
-  finally { button.disabled = false; }
+  finally {
+    state.pendingAction = null;
+    button.disabled = false;
+    render();
+  }
 }
 
-async function copyText(text, button) {
+async function copyText(text, button, successMessage = "Copied to clipboard.") {
   const original = button.textContent;
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -2895,15 +2902,18 @@ async function copyText(text, button) {
       textarea.remove();
     }
     button.textContent = "Copied";
-    showNotice("PHP database connection code copied.");
+    showNotice(successMessage);
   } catch (error) {
-    showNotice(error.message || "The browser could not copy the code.", true);
+    showNotice(error.message || "The browser could not copy to clipboard.", true);
   } finally {
     setTimeout(() => { if (button.isConnected) button.textContent = original; }, 1600);
   }
 }
 
 async function activateProject(kind, button) {
+  if (state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = `activate:${kind}`;
   button.disabled = true;
   button.textContent = "Activating...";
   try {
@@ -2918,10 +2928,16 @@ async function activateProject(kind, button) {
     showNotice(error.message || "The phone could not activate this project.", true);
     button.disabled = false;
     button.textContent = "Make active";
+  } finally {
+    state.pendingAction = null;
+    render();
   }
 }
 
 async function runProject(kind, button) {
+  if (state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = `run:${kind}`;
   const original = button.textContent;
   button.disabled = true;
   button.textContent = "Starting...";
@@ -2934,6 +2950,9 @@ async function runProject(kind, button) {
     showNotice(error.message || "The phone could not run this project.", true);
     button.disabled = false;
     button.textContent = original;
+  } finally {
+    state.pendingAction = null;
+    render();
   }
 }
 
