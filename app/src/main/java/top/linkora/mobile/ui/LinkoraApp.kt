@@ -1876,43 +1876,17 @@ private fun CleanInstalledExtensionTile(
     }
 }
 
-@Composable
-private fun CleanInstalledExtensionTile(
-    extension: MarketplaceInstalledItem,
-    tileWidth: androidx.compose.ui.unit.Dp,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .width(tileWidth)
-            .clickable(enabled = extension.openAction != null, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        MarketplaceModuleIcon(
-            iconUrl = extension.iconUrl,
-            fallback = if (extension.type == MarketplaceModuleType.Runtime) {
-                Icons.Rounded.Code
-            } else {
-                Icons.Rounded.Extension
-            },
-            modifier = Modifier.size(76.dp),
-            containerColor = ActionSurface,
-            tint = MutedText,
-            contentDescription = extension.name,
-            imagePadding = 20.dp,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, PaleStone),
-        )
-        Text(
-            extension.name,
-            modifier = Modifier.padding(top = 8.dp),
-            maxLines = 2,
-            minLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-        )
+private fun compactExtensionTileLabel(name: String): String {
+    val cleaned = name
+        .removePrefix("Linkora ")
+        .removeSuffix(" Extension")
+        .removeSuffix(" HTTP Inspector")
+        .removeSuffix(" Management")
+        .trim()
+    return when {
+        cleaned.equals("Backup & Snapshots", ignoreCase = true) -> "Snapshots"
+        cleaned.isBlank() -> name
+        else -> cleaned
     }
 }
 
@@ -1920,19 +1894,27 @@ private fun CleanInstalledExtensionTile(
 private fun CleanProjectCard(
     workspace: ProjectWorkspace,
     running: Boolean,
-    onClick: () -> Unit,
+    dbCapable: Boolean,
+    onOpen: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onPreview: () -> Unit,
+    onLogs: () -> Unit,
+    onDatabase: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val shortAddress = workspace.localUrl.removePrefix("http://")
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        color = PaperRaised,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, PaleStone),
+            .clickable(onClick = onOpen),
+        color = LinkoraTheme.colors.surface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
                 modifier = Modifier.size(44.dp),
