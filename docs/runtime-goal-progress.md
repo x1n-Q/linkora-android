@@ -1162,3 +1162,53 @@ pins, and Marketplace publication remain open blockers.
   - PR #1 CI run `48063765450`: selector, Bun, Go and Nginx passed; Node remains in progress at
     this snapshot, and Python/SQLite CI candidate jobs have not yet run. Runtime-update automation
     is not active on `main` until PR #1 is merged. PR #2 has no GitHub checks reported yet.
+  - Updated `reports/runtime-status.html`; the local dashboard is served at
+    `http://localhost:8766/reports/runtime-status.html`.
+- 2026-12-08 Python Marketplace install smoke test on TECNO:
+  - Enabled Android's per-source install setting for the Linkora QA app after explicit user
+    approval. Installed Python 3.14.10-1 from its Marketplace detail screen; package identity
+    `top.linkora.runtime.python`, version and official release signer SHA-256 all matched the
+    published APK. The detail screen changed from Install to Open extension.
+  - Open extension launched `top.linkora.runtime.python/.PythonRuntimeActivity`. The runtime UI
+    displayed a caller-authorization error. This is not recorded as a successful Binder
+    handshake: the QA app requests `BIND_MODULE_QA`, while the stable module enforces the
+    signature permission `BIND_MODULE`; additionally, the installed `top.linkora.mobile` app is
+    debug-signed, not signed with the stable runtime's Linkora Release certificate. Android's
+    denial is consistent with the signing boundary. A matching release-signed Linkora host must
+    be exercised before production host/module interoperability can be marked verified.
+  - The official Python runtime remains installed on the TECNO for QA. The production Linkora
+    package and existing SQLite runtime were not modified. The QA-only per-source install
+    permission is enabled. Emulator/API 35+ remain untested.
+  - Machine report: `reports/runtime-testing/python-tecno-api31-marketplace-install-2026-12-08.json`;
+    dashboard: `reports/runtime-status.html`.
+  - PR #2 remains open with no checks reported. PR #1 remains open/unstable: selector, Bun, Go,
+    and Nginx checks pass; Node build is still in progress. No app merge or signed app rollout
+    has occurred.
+  - The QA host/module error on the phone is explained by build signing: QA declares
+    `BIND_MODULE_QA`, the stable module enforces `BIND_MODULE`, and the installed app package is
+    debug-signed. This is not recorded as a successful production Binder handshake.
+- 2026-12-08 signed Linkora Marketplace app candidate:
+  - The phone has installed versionCode 11 / 0.7.0. The initial signed app candidate also used
+    code 11, so bumped the app release to versionCode 12 / 0.7.1 while preserving package
+    `top.linkora.mobile`.
+  - `:app:testQaUnitTest`, `:app:assembleQaAndroidTest`, and `:app:assembleQa` passed; JUnit XML
+    confirms **70 tests, zero failures/errors/skips**. The existing
+    `scripts/build-signed-release.sh` completed successfully for app, Node, PHP, MariaDB and
+    connector release variants.
+  - Signed app APK: `app/build/outputs/apk/release/app-release.apk`, 2,375,164 bytes,
+    SHA-256 `c2564e7ac6e58f3b082fa6c406b6400bd05df6529eaf2a24965890e567bbf59d`. Package is
+    `top.linkora.mobile`, version 0.7.1 / code 12. Its Linkora Release certificate
+    `30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d` matches the Python
+    runtime signer. APK inspection confirms it declares and requests
+    `top.linkora.permission.BIND_MODULE`, and its embedded catalog includes SQLite and Python
+    from `runtime-packs-v0.7.1`.
+  - The signed APK has **not** been installed or published. The installed app using the
+    production package name is debug-signed; Android will reject a release-signer in-place
+    update. Uninstalling could erase app data, so it was not attempted. Production host-to-Python
+    Binder handshake remains untested; emulator/API 35+ are also untested.
+  - Bumped and pushed only `app/build.gradle.kts` to PR #2 (`378ae40`). PR #2 is open with no
+    checks reported. PR #1 selector/Bun/Go/Nginx jobs pass; Node is still running in
+    `48063765450`. Nothing was merged or published.
+  - Machine report: `reports/runtime-testing/linkora-app-0.7.1-signed-candidate-2026-12-08.json`.
+
+
