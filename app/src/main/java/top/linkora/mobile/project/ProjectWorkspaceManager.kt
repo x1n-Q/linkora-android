@@ -22,7 +22,12 @@ import org.json.JSONObject
 class ProjectWorkspaceManager(private val context: Context) {
     private val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
-    fun restoreProject(): ProjectWorkspace = prepareProject(activeKind())
+    fun restoreProject(): ProjectWorkspace {
+        val kind = activeKind()
+        val workspace = resolveWorkspace(kind)
+        activateLocalOrigin(kind)
+        return workspace
+    }
 
     fun prepareProject(kind: ProjectKind): ProjectWorkspace {
         val definition = definitionFor(kind)
@@ -247,6 +252,56 @@ class ProjectWorkspaceManager(private val context: Context) {
             }
         }
     }
+
+    /**
+     * Returns the authorized app-private directory for SQLite databases scoped
+     * to [kind]. Non-destructive: does not create directories or modify project
+     * files.
+     */
+    fun sqliteWorkspaceDirectory(kind: ProjectKind): File {
+        if (panelSourceEnabled(kind)) {
+            return panelSourceDirectory(kind)
+        }
+        return when (kind) {
+            ProjectKind.Node -> File(
+                context.filesDir,
+                "$NODE_RUNTIME_PROJECT_ROOT/${runtimeProjectStorageId(ProjectKind.Node)}",
+            )
+            ProjectKind.Php -> File(
+                context.filesDir,
+                "$PHP_RUNTIME_PROJECT_ROOT/${runtimeProjectStorageId(ProjectKind.Php)}",
+            )
+            ProjectKind.Static -> File(
+                context.filesDir,
+                "$SQLITE_PROJECT_ROOT/${kind.id}/${projectStorageId(kind)}",
+            )
+        }
+    }
+
+    /** Returns the user-visible display name for [kind] without mutating project state. */
+    fun sqliteProjectName(kind: ProjectKind): String {
+        val definition = definitionFor(kind)
+        return when {
+            panelSourceEnabled(kind) -> customProjectName(
+                kind,
+                "Panel ${kind.id.replaceFirstChar(Char::uppercase)} Project",
+            )
+            else -> customProjectName(kind, definition.displayName)
+        }
+    }
+
+    private fun projectStorageId(kind: ProjectKind): String =
+        sha256Prefix(projectSourceKey(kind))
+
+    private fun runtimeProjectStorageId(kind: ProjectKind): String {
+        val sourceKey = selectedTreeUri(kind)?.toString() ?: "linkora-${kind.id}-starter"
+        return sha256Prefix(sourceKey)
+    }
+
+    private fun sha256Prefix(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray())
+        .joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        .take(24)
 
     private fun existingRuntimeProjectDirectory(kind: ProjectKind): File? = when (kind) {
         ProjectKind.Static -> null
@@ -1054,6 +1109,11 @@ class ProjectWorkspaceManager(private val context: Context) {
             val fileName = relativeFile.substringAfterLast('/')
             val relativePath = definition.downloadPath + if (parent.isBlank()) "" else "$parent/"
             if (findDownloadUri(fileName, relativePath) != null) return@forEach
+            val existingFile = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                relativePath.removePrefix(Environment.DIRECTORY_DOWNLOADS).trimStart('/') + fileName,
+            )
+            if (existingFile.exists() && existingFile.length() > 0L) return@forEach
 
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
@@ -1061,9 +1121,14 @@ class ProjectWorkspaceManager(private val context: Context) {
                 put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
-            val uri = checkNotNull(
-                context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values),
-            ) { "The starter project could not be created in Downloads." }
+            val uri = try {
+                context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            } catch (error: IllegalStateException) {
+                if (error.message?.contains("Failed to build unique file", ignoreCase = true) == true) {
+                    return@forEach
+                }
+                throw error
+            } ?: error("The starter project could not be created in Downloads.")
 
             try {
                 context.assets.open("${definition.assetRoot}/$relativeFile").use { source ->
@@ -1230,6 +1295,7 @@ class ProjectWorkspaceManager(private val context: Context) {
         private val SQLITE_COMPATIBILITY_DRIVERS = listOf("better-sqlite3", "sqlite3")
         private const val NODE_RUNTIME_PROJECT_ROOT = "node/projects"
         private const val PHP_RUNTIME_PROJECT_ROOT = "php/projects"
+        private const val SQLITE_PROJECT_ROOT = "sqlite/projects"
         private const val PANEL_PROJECT_ROOT = "panel-projects"
         const val MAX_PANEL_FILE_BYTES = 128 * 1024
         private const val MAX_PANEL_PROJECT_BYTES = 1024L * 1024L * 1024L
