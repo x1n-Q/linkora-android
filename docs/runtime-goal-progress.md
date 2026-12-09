@@ -922,3 +922,123 @@ pins, and Marketplace publication remain open blockers.
       mode switches, and preserved per-route authorization & confirmation checks.
     - Live UI + Network E2E across all 4 modes on `192.168.100.69:47824`: PASS
       - Verified **Disable browser pairing?** confirmation dialog, **Combo 2 (`HTTPS ON + Pairing OFF`)**
+        rejecting plain HTTP (`curl` exit `52`) while allowing pinned HTTPS unpaired reads (`200`)
+        with explicit confirmation still enforced (`403 panel_sqlite_policy`) and persistent LAN warning.
+      - Verified **Disable HTTPS encryption?** confirmation dialog, listener restart onto `http://`,
+        persistent dual warnings on phone UI with no TLS fingerprint shown, and **Combo 4 (`HTTPS OFF + Pairing OFF`)**
+        serving `/api/auth/status` (`httpsEnabled=false`, `pairingRequired=false`, `tlsFingerprint=""`,
+        2 explicit warnings) and `/api/sqlite/databases` (`200`) while path traversal returned `400`.
+      - Verified **Combo 3 (`HTTPS OFF + Pairing ON`)** returning explicit session-token HTTP warning
+        and `401 panel_auth_required` without token.
+      - Restored default **Combo 1 (`HTTPS ON + Pairing ON`)**, verified listener restarted on TLS 1.3
+        (`https://192.168.100.69:47824`), plain HTTP immediately failed again (`curl` exit `52`),
+        warnings cleared, disposable `qa_tls_live.db` removed, zero crashes in `logcat`, and
+        production `top.linkora.mobile` untouched.
+  - **Emulator QA:** **UNTESTED** (no Android Emulator AVDs configured on host).
+  - **Git / Release State:** No `git commit`, `push`, `merge`, or publish performed.
+- 2026-12-08 Crash-Safe Security-Mode Persistence Fix (`PcControlTransportStore`):
+  - **Root Cause Fixed:** Previously `PcControlTransportStore.setRequireBrowserPairing()` and
+    `setUseHttps()` persisted the boolean setting in one `SharedPreferences.Editor.commit()`, then
+    performed separate commits to revoke panel sessions, rotate `transportId`, and clear pairing
+    window keys (ignoring commit failures). A process crash between writes could allow toggling
+    back to re-validate an old session or pairing code.
+  - **Crash-Safe Single-Commit Implementation:**
+    - `PcControlTransportStore.setRequireBrowserPairing()` and `setUseHttps()` now seal a fresh
+      `transportId` before mutating preferences (failing closed with `false` and zero commits if
+      sealing fails) and apply the new setting, stale `KEY_LISTENER_TLS_FINGERPRINT = ""` clearing
+      (when `!useHttps`), revocation of all stored panel sessions, new sealed `transportId` + IV,
+      and removal of all 5 `KEY_PAIRING_*` keys in **one** durable `SharedPreferences.Editor.commit()`.
+    - `revokePanelSessionsAndRotateTransport()` and `updateListenerStateAndDetectTlsChange()`
+      likewise commit invalidation atomically and return `false` if sealing or durable persistence fails.
+    - `PcControlTransportController.rotateTlsIdentity()` and `PcControlSettingsViewModel.setUseHttps()`
+      now check durable commit success before emitting audit events or dispatching
+      `ACTION_APPLY_TRANSPORT_MODE`, and `PcControlSettingsViewModel.refresh()` keeps UI state accurate
+      on failure.
+  - **Host & Compile Verification (PASS):**
+    - Focused tests: `./gradlew :app:testQaUnitTest --tests "top.linkora.mobile.pccontrol.PcControlTransportStoreTest" --console=plain` -> PASS (`5/5` tests).
+    - Full host suites + release compile + QA APKs:
+      `./gradlew :pc-control-contract:testDebugUnitTest :pc-control:testQaUnitTest :app:testQaUnitTest :pc-control-contract:compileReleaseKotlin :pc-control:compileReleaseKotlin :app:compileReleaseKotlin :app:assembleQa :app:assembleQaAndroidTest :pc-control:assembleQa --console=plain` ->
+      PASS (`99` contract + `48` pc-control + `105` app = `252` JVM tests, 0 failures, 0 errors, 0 skipped;
+      Release Kotlin compilation PASS).
+  - **Built QA APK Hashes:**
+    - `app/build/outputs/apk/qa/app-qa.apk`:
+      `f94c2ba489ec54c163517979fcb60302adf95ccb18da69ed96a86861b9f72aeb`
+    - `pc-control/build/outputs/apk/qa/pc-control-qa.apk`:
+      `4cab2a533285faafbabae0e6c384a8407471f228626389aaa86d95895c7c64c9`
+    - `app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk`:
+      `b7dc6c70a42806db8e83638ab264d6ef9a9e4bca441644f12c79d6d17beff5d8`
+  - **Physical-Device QA — TECNO LG7n (Android 12 / API 31, ARM64, serial `adb-0899237324000471-YlFOjM._adb-tls-connect._tcp`, isolated `top.linkora.mobile.pccontrolqa`) (PASS):**
+    - `SqliteCoreWorkflowDeviceTest`: PASS (`OK (4 tests)`, `10.45s`), including new
+      `securityModeToggleOffAndBackOnAcrossRestartNeverRevalidatesOldSessionOrPairingCode` verifying
+      both `requirePairing` and `useHttps` toggle off -> fresh `PcControlTransportController` -> back on
+      against real Android `SharedPreferences` + `AndroidKeyStore`, confirming old sessions return
+      `401 panel_session_revoked`, old pairing codes return `403 panel_pairing_closed`, and stale TLS
+      fingerprint is cleared.
+    - Confirmed zero fatal crashes in `logcat` and production `top.linkora.mobile` (`versionCode=11`,
+      `versionName=0.7.0`, `lastUpdateTime=2026-11-25 22:11:07`) completely untouched.
+  - **Emulator QA:** **UNTESTED** (no Android Emulator AVDs configured on host).
+  - **Git / Release State:** No `git commit`, `push`, `merge`, or publish performed.
+- 2026-12-08 SQLite Device-Test Adapter `coreExecution` Fix & TECNO LG7n QA Recheck:
+  - Fixed narrow framework/config/report gap in `scripts/runtime-device-test-config.json`,
+    `scripts/run_runtime_device_tests.py`, and `scripts/tests/test_runtime_device_tests.py`
+    to include `SqliteCoreWorkflowDeviceTest#coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable`
+    in the `sqlite` profile only, map it to `coreExecution` without allowing
+    `corePhpServiceStartsApprovedRuntimePack`'s `not_applicable` skip to overwrite a
+    higher-priority `passed`/`failed` result, and fail `checks["instrumentation"]` on any
+    unmapped failing instrumentation test. Preserved all baseline dirty edits; no Core,
+    Marketplace/UI, contract, `runtime-build-config.json`, or signing edits.
+  - Host validation & unit tests: `python3 scripts/runtime_build_config.py validate` PASS;
+    `scripts/tests/test_runtime_device_tests.py` PASS (`42/42`); full `scripts/tests`
+    suite PASS (`113` tests, `1` skipped, `0` failures).
+  - Executed existing backup/restore harness on TECNO LG7n (`adb-0899237324000471-YlFOjM._adb-tls-connect._tcp`,
+    Android 12 / API 31, `arm64-v8a`), producing new report
+    `reports/runtime-testing/sqlite-tecno-api31-core-execution-2026-12-08.json`
+    (SHA-256 `350e1e4bdf2e4426e350061990a264b9b3b6b4989f1bc1f7fb7a9a09d77b4186`):
+    - Device status (TECNO LG7n, `code_free_runtime_pack`): **PASS** (`14/14` instrumentation
+      tests including QA-pinned `officialPackTrust` and `coreExecution`, 2 live child
+      samples for PID `8725`, PSS `1,873–1,882 KiB`, CPU ticks delta `0`).
+    - Aggregate matrix status: **PARTIAL** (`overall: "partial"`, `deviceValidation: "performed"`,
+      `passedDevices: 1`, `untestedDevices: 2`: `emulator-api31` and `android-api35+` untested).
+    - Post-run verification confirmed `top.linkora.mobile.pccontrolqa` restored to original
+      APK SHA-256 `f94c2ba4...` with app data intact, `top.linkora.runtime.sqlite` (`ade2f577...`)
+      and test APK (`b7dc6c70...`) unchanged, and production `top.linkora.mobile` (`649d7e91...`,
+      `lastUpdateTime=2026-11-25 22:11:07`) untouched.
+    - Production release signing, production `RuntimePackCatalog` pins, Marketplace catalog
+      listing, emulator coverage, and Android API 35+ coverage remain open blockers; SQLite
+      remains **PARTIAL**, unpublished, and not marked stable.
+- 2026-12-08 SQLite & Python Marketplace Release-Readiness Audit (`docs/marketplace-release-readiness-sqlite-python.md`):
+  - Audited `MarketplaceCatalog.kt`, `MarketplaceViewModel.kt`, `MarketplacePackageVerifier.kt`,
+    `MarketplaceScreen.kt`, `DatabaseProviderHub.kt`, `LinkoraApp.kt`, `RuntimePacks.kt`,
+    `RuntimePackCatalog.kt`, `build.gradle.kts`, `scripts/build-signed-release.sh`, and
+    `scripts/verify-release-artifacts.sh`.
+  - Identified concrete pre-publication code/script gaps for SQLite: `LinkoraApp.kt#marketplaceRuntimeId()`
+    omits `runtimePackState.sqlite` (which would disable Marketplace install once listed), and
+    `scripts/build-signed-release.sh` / `scripts/verify-release-artifacts.sh` omit `sqlite` (and `python`).
+  - Identified Python's remaining gates: physical-device QA on TECNO LG7n (blocked in this session
+    by explicit tool-permission denials on Python APK verification, wheelhouse staging, and SDK/cache
+    commands — respected without bypass), Core runtime-pack & Marketplace registration (missing
+    `RuntimePacks.Python`, `RuntimePackCatalog.Python`, `app/src/main/AndroidManifest.xml` `<queries>`,
+    and `LinkoraApp.kt` wiring), plus production signing (`30938a07...`) and GitHub Release hosting.
+  - Neither SQLite nor Python is listed in `app/src/main/assets/marketplace/catalog-v1.json` or marked stable.
+- 2026-12-08 SQLite Marketplace Runtime-Bridge Fix & Python Binder Architecture Boundary:
+  - Fixed SQLite Marketplace runtime-id/state bridge in `app/src/main/java/top/linkora/mobile/marketplace/MarketplaceRuntimeBridge.kt`,
+    delegated `marketplaceInstalledItems`, `marketplaceInstallableIds`, and `marketplaceRuntimeId`
+    in `app/src/main/java/top/linkora/mobile/ui/LinkoraApp.kt`, and added `"sqlite"` icon matching
+    in `app/src/main/java/top/linkora/mobile/ui/marketplace/MarketplaceScreen.kt`. Added focused
+    unit tests in `app/src/test/java/top/linkora/mobile/marketplace/MarketplaceRuntimeBridgeTest.kt`
+    and host contract tests in `scripts/tests/test_runtime_device_tests.py`.
+  - Kept Python strictly out of Core `RuntimePacks`, `RuntimePackCatalog`, `RuntimePackViewModel`,
+    and `app/src/main/AndroidManifest.xml` `<queries>`; documented the exact v2 Binder discovery
+    mismatch (`runtime-python/src/main/AndroidManifest.xml` currently has `hasCode="false"` and no
+    `top.linkora.runtime.v2.BIND` service) and left Python clearly unavailable / not listed.
+  - Permitted host checks passed (`python3 scripts/runtime_build_config.py validate` PASS;
+    `104` permitted host unit tests in `scripts/tests/` PASS, `1` skipped, `0` failures). Gradle
+    Kotlin compilation / JVM unit tests were not executed because Android SDK paths were denied
+    in this session. Neither SQLite nor Python is listed in `catalog-v1.json` or marked stable.
+- 2026-12-08 `runtime-python` Independent v2 Binder Module Implementation:
+  - Implemented `runtime-python` using the established v2 Binder contract (`ILinkoraRuntime`,
+    `top.linkora.runtime.v2.BIND`, `top.linkora.provider.*` metadata, `qa` buildType with
+    `BIND_MODULE_QA`) in `build.gradle.kts`, `runtime-python/build.gradle.kts`,
+    `runtime-python/src/main/AndroidManifest.xml`, `PythonProcessManager.kt`,
+    `PythonRuntimeService.kt`, and `PythonRuntimeActivity.kt`.
+  - Added host contract test `test_runtime_python_implements_v2_binder_contract_and_preserves_identity`
