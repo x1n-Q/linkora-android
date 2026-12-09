@@ -323,25 +323,40 @@ private fun MarketplaceCatalog(
                 }
                 if (section == MarketplaceSection.Installed) {
                     if (visible.isEmpty() && external.isEmpty()) {
-                        item { MarketplaceEmpty("No installed providers match this view.", colors) }
-                    }
-                    items(visible, key = { it.id }) { listing ->
-                        MarketplaceListingRow(
-                            listing = listing,
-                            installed = true,
-                            colors = colors,
-                            onClick = { onSelect(listing) },
-                        )
-                    }
-                    items(external, key = { "installed:${it.packageName}:${it.id}" }) { provider ->
-                        InstalledProviderRow(provider, colors)
+                        item { MarketplaceEmpty("No installed modules", colors) }
+                    } else {
+                        item {
+                            DetailGroup(colors) {
+                                visible.forEachIndexed { index, listing ->
+                                    MarketplaceListingRow(
+                                        listing = listing,
+                                        installed = true,
+                                        colors = colors,
+                                        onClick = { onSelect(listing) },
+                                        last = index == visible.lastIndex && external.isEmpty(),
+                                    )
+                                }
+                                external.forEachIndexed { index, provider ->
+                                    InstalledProviderRow(
+                                        item = provider,
+                                        colors = colors,
+                                        onClick = if (provider.openAction != null) {
+                                            { onOpenInstalled(provider) }
+                                        } else {
+                                            null
+                                        },
+                                        last = index == external.lastIndex,
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else {
-                    if (visible.isEmpty()) {
-                        item { MarketplaceEmpty("No modules match this view.", colors) }
-                    }
-                    if (section == MarketplaceSection.Discover && query.isBlank()) {
+                    if (visible.isEmpty() && external.isEmpty()) {
+                        item { MarketplaceEmpty("No matching modules", colors) }
+                    } else if (section == MarketplaceSection.Discover && query.isBlank()) {
                         val runtimes = visible.filter { it.type == MarketplaceModuleType.Runtime }
+                        val externalRuntimes = external.filter { it.type == MarketplaceModuleType.Runtime }
                         val extensions = visible.filter { it.type == MarketplaceModuleType.Extension }
                         if (runtimes.isNotEmpty()) item { MarketplaceSectionLabel("Popular runtimes", colors) }
                         items(runtimes, key = { it.id }) { listing ->
