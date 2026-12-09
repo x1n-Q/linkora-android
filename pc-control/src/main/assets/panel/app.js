@@ -1443,7 +1443,6 @@ async function importDatabase(input) {
   if (!file) return;
   const area = input.closest("[data-database-import-area]");
   const status = area?.querySelector("[data-database-import-status]");
-  const replace = !!area?.querySelector("[data-database-import-replace]")?.checked;
   const maximumBytes = 64 * 1024 * 1024;
   if (!file.name.toLowerCase().endsWith(".sql")) {
     showNotice("Choose a MariaDB or MySQL .sql dump.", true);
@@ -1455,6 +1454,13 @@ async function importDatabase(input) {
     input.value = "";
     return;
   }
+  const confirmed = window.confirm(
+    `Run an additive MariaDB import for "${file.name}"?\n\nExisting tables will not be dropped (replacing MariaDB tables is disabled until a complete verified backup and restore workflow is available).`,
+  );
+  if (!confirmed) {
+    input.value = "";
+    return;
+  }
   state.databaseImporting = true;
   input.disabled = true;
   if (status) status.textContent = `Preparing ${file.name}...`;
@@ -1462,7 +1468,7 @@ async function importDatabase(input) {
     const upload = await request("/api/database/import", {
       method: "POST",
       headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "begin", fileName: file.name, totalBytes: file.size, replace }),
+      body: JSON.stringify({ action: "begin", fileName: file.name, totalBytes: file.size, replace: false }),
       timeoutMs: 12000,
     });
     const chunkBytes = 64 * 1024;
@@ -1530,15 +1536,23 @@ function renderOverview() {
       : project.runtimeReady
         ? `<button class="button" type="button" data-run-project="${esc(project.kind)}">Run project</button><a class="button secondary button-link" href="#project/${encodeURIComponent(project.kind)}">Project settings</a>`
         : `<a class="button button-link" href="#runtimes">Set up ${esc(project.kind)} runtime</a><a class="button secondary button-link" href="#project/${encodeURIComponent(project.kind)}">Project settings</a>`;
+  const dbAvail = databaseProviderAvailability();
+  const dbCardBody = dbAvail.mariadb.ready
+    ? `<p class="status-copy">${esc(db.message || "MariaDB is installed on this phone.")}</p><div class="action-row project-actions"><button class="button" data-action="database/start" ${db.running ? "disabled" : ""}>Start MariaDB</button><button class="button danger" data-action="database/stop" ${db.running ? "" : "disabled"}>Stop</button></div>`
+    : dbAvail.postgresql.ready
+      ? `<p class="status-copy">${esc(dbAvail.postgresql.message || "PostgreSQL is installed on this phone.")}</p><div class="action-row project-actions"><button class="button" type="button" data-pg-action="start" ${dbAvail.postgresql.runtime?.running ? "disabled" : ""}>Start PostgreSQL</button><button class="button danger" type="button" data-pg-action="stop" ${dbAvail.postgresql.runtime?.running ? "" : "disabled"}>Stop</button></div>`
+      : dbAvail.sqlite.ready
+        ? `<p class="status-copy">SQLite v${esc(dbAvail.sqlite.version || "")} is ready for project-scoped databases.</p><div class="action-row project-actions"><a class="button secondary button-link" href="#database">Browse SQLite</a></div>`
+        : `<p class="status-copy">No database module is installed on this phone yet.</p><div class="action-row project-actions"><a class="button secondary button-link" href="#database">Database info</a></div>`;
   return `
     <section class="workspace-command">
-      <div class="workspace-state"><span class="status-dot ${project?.running ? "online" : ""}"></span><div><p class="eyebrow">${project ? "Active project" : "Ready for a project"}</p><h2>${esc(project?.name || "Run a website from this Android phone")}</h2><p>${project ? (project.running ? `${project.kind} is running on the phone.` : `${project.kind} is ready but not running.`) : "Upload a Static, Node.js, or PHP project from this PC."}</p></div></div>
+      <div class="workspace-state"><span class="status-dot ${project?.running ? "online" : ""}"></span><div><p class="eyebrow">${project ? "Active project" : "Ready for a project"}</p><h2>${esc(project?.name || "Run a project from this Android phone")}</h2><p>${project ? (project.running ? `${project.kind} is running on the phone.` : `${project.kind} is ready but not running.`) : "Upload a project folder, Python script, or Java JAR from this PC."}</p></div></div>
       <div class="workspace-actions">${projectAction}<button class="button secondary" type="button" data-open-project-dialog>Add project</button></div>
     </section>
-    <div class="section-head resource-heading"><div><h2>Phone resources</h2><p>Live capacity reported by ${esc(ov.deviceModel || "the Android host")}.</p></div>${badge(ov.activeServerRunning ? "Server running" : "Server stopped", !!ov.activeServerRunning)}</div>
+    <div class="section-head resource-heading"><div><h2>Phone resources</h2><p>${state.online ? `Live capacity reported by ${esc(ov.deviceModel || "the Android host")}.` : "Showing last cached snapshot while disconnected."}</p></div>${badge(ov.activeServerRunning ? "Server running" : "Server stopped", !!ov.activeServerRunning)}</div>
     <div class="grid metrics">
-      ${metric("Memory", bytes(ramUsed), `${bytes(ov.ramAvailableBytes)} available`, percent(ramUsed, ov.ramTotalBytes))}
-      ${metric("Storage", bytes(diskUsed), `${bytes(storage.volumeAvailableBytes)} available`, percent(diskUsed, storage.volumeTotalBytes))}
+      ${metric("Device RAM", bytes(ramUsed), `${bytes(ov.ramAvailableBytes)} free of ${bytes(ov.ramTotalBytes)}`, percent(ramUsed, ov.ramTotalBytes))}
+      ${metric("Device storage", bytes(diskUsed), `${bytes(storage.volumeAvailableBytes)} free of ${bytes(storage.volumeTotalBytes)}`, percent(diskUsed, storage.volumeTotalBytes))}
       ${metric("Battery", ov.batteryPercent == null ? "--" : `${ov.batteryPercent}%`, ov.batteryCharging ? "Charging" : "On battery", ov.batteryPercent || 0)}
       ${metric("App uptime", duration(ov.appUptimeSeconds), `Thermal: ${ov.thermalStatus || "unavailable"}`, Math.min(100, (ov.appUptimeSeconds || 0) / 864))}
     </div>
@@ -1548,9 +1562,7 @@ function renderOverview() {
         <dt>Location</dt><dd>${esc(project?.location || "--")}</dd><dt>Local URL</dt><dd>${esc(project?.localUrl || ov.localNetworkUrl || "Not running")}</dd>
         <dt>Entry point</dt><dd>${esc(project?.entryPoint || "--")}</dd><dt>Files</dt><dd>${esc(project?.fileCount ?? "--")}</dd>
       </dl></section>
-      <section class="panel"><div class="panel-title-row"><h3>Database</h3><a class="text-link" href="#database">Open database</a></div><p class="status-copy">${esc(db.message || "MariaDB is optional and currently unavailable.")}</p><div class="action-row project-actions">
-        <button class="button" data-action="database/start" ${db.running || db.installState !== "installed" ? "disabled" : ""}>Start MariaDB</button><button class="button danger" data-action="database/stop" ${db.running ? "" : "disabled"}>Stop</button>
-      </div></section>
+      <section class="panel"><div class="panel-title-row"><h3>Database</h3><a class="text-link" href="#database">Open database</a></div>${dbCardBody}</section>
     </div>`;
 }
 
@@ -1559,13 +1571,41 @@ function table(headers, rows) {
   return `<div class="table-wrap"><table><thead><tr>${headers.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 function renderProjects() {
-  const data = state.data.projects || {}, cards = (data.projects || []).map(p => {
+  const data = state.data.projects || {};
+  const visibleCore = (data.projects || []).filter(p => p.kind === "static" || p.runtimeReady || p.kind === data.active || !p.isStarter);
+  const v2List = installedRunnableV2Runtimes();
+  const q = (state.projectsUi.search || "").trim().toLowerCase();
+  const f = state.projectsUi.filter || "all";
+  const compact = !!state.projectsUi.compact;
+
+  const filteredCore = visibleCore.filter(p => {
+    if (f === "runtimes") return false;
+    if (f === "running" && !p.running) return false;
+    if (q && !`${p.name} ${p.kind} ${p.location}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const filteredV2 = v2List.filter(r => {
+    if (f === "web") return false;
+    if (f === "running" && !r.running) return false;
+    if (q && !`${r.displayName} ${r.packageName} ${r.message || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const coreItems = filteredCore.map(p => {
     const active = p.kind === data.active;
     const primary = p.running
       ? `<a class="button button-link" href="#project/${encodeURIComponent(p.kind)}">Manage</a>`
       : p.runtimeReady
-        ? `<button class="button" type="button" data-run-project="${esc(p.kind)}">Run project</button>`
-        : `<a class="button button-link" href="#runtimes">Set up runtime</a>`;
+        ? `<button class="button" type="button" data-run-project="${esc(p.kind)}">Run</button>`
+        : `<a class="button button-link" href="#runtimes">Set up</a>`;
+    if (compact) {
+      return `<tr>
+        <td><strong>${esc(p.name)}</strong><small>${esc(p.kind)} · ${esc(p.location)}</small></td>
+        <td>${p.running ? badge("Running") : active ? badge("Active", false) : badge("Stopped", false)}</td>
+        <td>${esc(p.fileCount)} files · ${bytes(p.storageBytes)}</td>
+        <td><div class="action-row">${primary}<a class="button secondary button-link" href="#project/${encodeURIComponent(p.kind)}">Settings</a>${p.running ? `<button class="button danger" type="button" data-action="server/stop">Stop</button>` : ""}</div></td>
+      </tr>`;
+    }
     return `<article class="project-card ${active ? "active" : ""}">
       <div class="project-card-head"><div><span class="project-kind">${esc(p.kind)}</span><h3>${esc(p.name)}</h3></div>${p.running ? badge("Running") : active ? badge("Active", false) : ""}</div>
       <p>${esc(p.location)}</p>
