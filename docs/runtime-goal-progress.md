@@ -459,3 +459,106 @@ pins, and Marketplace publication remain open blockers.
   toolchain digests, reported the 2026-11-10 security release notes, and changed
   no manifest files.
 
+## OpenJDK
+
+- Status: PARTIAL. The existing independent Binder runtime module and its
+  package identity `top.linkora.runtime.openjdk` are preserved. Candidate source
+  is OpenJDK 17.0.21.1, pinned to commit/tree and archive SHA-256 in
+  `runtime-build-config.json`; the community Android recipe and Temurin boot JDK
+  are also digest-pinned. The upstream GA tag is unsigned, so no tag signature is
+  claimed.
+- The shared candidate runner, APK module, JAR lifecycle, persistent private JAR
+  store, QA APK and Android integration test already exist. No Core allowlist,
+  module contract, Marketplace/UI or production signing change is in scope.
+- Configure exposed that the recipe classifies Android as Linux and requests
+  Linux ALSA. A host ALSA package is not an Android solution. The new post-recipe
+  compatibility patch identifies the Android target triplet, disables only the
+  Linux ALSA hardware/MIDI backend, retains the `libjsound` JNI layer and Java
+  Sound APIs, and keeps standard Linux ALSA settings unchanged. Device audio is
+  not claimed; hardware audio/MIDI providers are intentionally unavailable until
+  an Android-native backend exists.
+- Candidate build and regression gates now require the Java Sound JNI library and
+  API classes to remain in the image, reject unresolved ALSA symbols or
+  `libasound.so`, and verify compatibility patch digests. The complete shared
+  candidate pipeline passed: native image build, production and isolated QA APK
+  packaging, APK verification and OpenJDK host regression (4 tests).
+- First TECNO LG7n Android 12/API 31 device run installed the isolated runtime and
+  exercised the real Binder module. Discovery/handshake, execute/status, lifecycle
+  rebind and private-filesystem isolation passed; resource sampling collected two
+  process samples (90,067-93,608 KiB PSS). Capability-inapplicable SQLite,
+  snapshot-persistence and network tests were skipped. The instrumentation run
+  failed because the cached QA AndroidTest APK was stale and lacked
+  `OpenJdkRuntimeDeviceTest`, despite the class being present in source and fresh
+  Gradle intermediates. `scripts/run_runtime_device_tests.py` now inspects every
+  configured test class in the APK DEX files before any device package is changed;
+  its 37 device-runner unit tests verify both missing-class rejection and multidex
+  acceptance. The rebuilt `:app:assembleQaAndroidTest` task passed, as did all 11
+  runtime-build-config tests, and the rebuilt APK passes this class preflight; the
+  physical run has not yet been repeated.
+- Automatic restoration of the pre-existing isolated QA host APK was blocked by
+  Google Play Protect. A persistent backup is at
+  `/mnt/linkora-emulator/runtime-build-cache/qa-host-backups/top.linkora.mobile.pccontrolqa.apk`
+  (SHA-256 `c53e5455ae7a773c00ba07018cf40ec7c6cc524271c55bb9ca642d9f17ed4a44`);
+  the runner's original temp backup is also retained at
+  `/tmp/linkora-runtime-device-backup-tc628xk9/top.linkora.mobile.pccontrolqa.apk`.
+  the QA candidate is currently installed and the report records the cleanup
+  failure at `reports/runtime-testing/openjdk-tecno-api31-2026-12-07.json`. No
+  production package was touched. Do not call physical validation passed until the
+  original APK is restored and the rebuilt instrumentation run completes.
+- Emulator, other physical devices, low-memory behavior and API 35+ remain
+  untested. The pinned OpenJDK source tag is unsigned; integrity is based on
+  commit/tree checks plus the verified archive digest. No candidate has been
+  promoted or published.
+
+## Bun
+
+- Status: PARTIAL. Architecture is a code-free runtime pack using the existing
+  executable adapter; package identity is `top.linkora.runtime.bun`. No module
+  contract, Core, Marketplace/UI, or production signing changes were made. Do not
+  substitute Node.js.
+- Upstream release: Bun 1.4.5, tag commit
+  `a7733435cf40429e3b35c36072769df2052b80f1`. The official upstream artifact's
+  signature and checksum were verified against the pinned Robobun key fingerprint
+  `F3DCC08A8572C0749B3E18888EAB4D40A7B22B59`. This verifies artifact provenance;
+  Linkora did not compile Bun from source. The selected artifact supports Android
+  API 28+ and ARM64 through Android's native bridge.
+- The official source build configuration defines `abi=android`, maps it to
+  `aarch64-linux-android`, and documents an NDK cross-build path (NDK r27c/API 28).
+  That upstream capability is not a Linkora source-build result or an upstream
+  Android support commitment. The verified prebuilt artifact was packaged and
+  exercised without claiming a source build.
+- Official references: [Bun 1.4.5 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5),
+  [tagged build configuration](https://github.com/oven-sh/bun/blob/bun-v1.4.5/scripts/build/config.ts),
+  [build image/toolchain pins](https://github.com/oven-sh/bun/blob/bun-v1.4.5/scripts/build/ci-images/spec.ts).
+  A 2026 upstream Android-support request was closed as not planned; source-level
+  Android targeting is not an upstream support commitment.
+- Shared candidate pipeline: PASS. Config validation and APK packaging/verification
+  passed; the verifier checked identity, native payload digest, license data, ABI
+  and package structure. Candidate APK:
+  `runtime-bun/build/outputs/apk/debug/LinkoraBunRuntime-debug.apk`, 55,084,469
+  bytes, SHA-256
+  `29d1f7ad519ef1b376bd94a9c9775033954f9196eaf0c70295ff618348cbc689`. Embedded
+  Bun payload SHA-256:
+  `1a0f8ebfc8c348bc3b9b00b515fd2247f9974dcf21b4337fbcd214fef595864e`.
+  Native source compilation is `not_performed`, not passed.
+- Host tests: PASS, 105 runtime-script unit tests (one skipped) and the Bun pack
+  regression. QA instrumentation Kotlin sources compiled successfully.
+- API 31 emulator report:
+  `reports/runtime-testing/bun-emulator-api31-focused-2026-12-07.json`. Seven
+  focused AndroidJUnit tests passed: pack integrity, version/execution, process
+  stop/restart, host-private filesystem read/write, persistence across child
+  process restart, IPv4 loopback serving, and JavaScript plus TypeScript execution.
+  Instrumentation reported `OK (7 tests)`. Resource sampling completed (peak
+  sampled PSS 134,636 KiB; CPU delta 3,360 process ticks across observed
+  instrumentation intervals, not operation-only CPU). The overall device status is
+  intentionally `partial`: `officialPackTrust` was not run and actual Core pack
+  discovery/launch (`coreExecution`) is untested. This is emulator-only validation;
+  physical-device and API 35+ results are untested. Cleanup restored the original
+  isolated QA-host APK by hash and removed the temporary test-host install; the Bun
+  runtime APK remains in the read-only AVD overlay.
+- Remains open: validate Core's official catalog trust/install/launch path under
+  separate authorization; determine licensing obligations for the prebuilt artifact
+  before any release; test API 35+ and physical Android devices. No release or
+  publication occurred. Do not describe this candidate as source-compiled or
+  production-ready.
+
