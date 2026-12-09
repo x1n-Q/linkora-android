@@ -252,3 +252,88 @@ object ValkeyClient {
         )
     }
 
+    fun setString(
+        credentials: ValkeyCredentials,
+        key: String,
+        value: String,
+        ttlSeconds: Long? = null,
+    ): String = withSession(credentials) { send ->
+        val trimmedKey = key.trim()
+        require(trimmedKey.isNotEmpty() && trimmedKey.length <= 256) { "Key must be 1 to 256 characters." }
+        val args = if (ttlSeconds != null && ttlSeconds > 0L) {
+            listOf("SET", trimmedKey, value, "EX", ttlSeconds.toString())
+        } else {
+            listOf("SET", trimmedKey, value)
+        }
+        when (val reply = send(args)) {
+            is RespValue.SimpleString -> reply.value
+            is RespValue.Error -> error(reply.message)
+            else -> reply.formatForDisplay()
+        }
+    }
+
+    fun deleteKey(credentials: ValkeyCredentials, key: String): Long = withSession(credentials) { send ->
+        require(key.isNotEmpty()) { "Key name is required." }
+        when (val reply = send(listOf("DEL", key))) {
+            is RespValue.Integer -> reply.value
+            is RespValue.Error -> error(reply.message)
+            else -> 0L
+        }
+    }
+
+    fun executeCommand(credentials: ValkeyCredentials, rawCommand: String): String {
+        val tokens = parseCommandTokens(rawCommand.trim())
+        require(tokens.isNotEmpty()) { "Enter a Valkey command (e.g. PING, DBSIZE, SET hello world)." }
+        val verb = tokens.first().uppercase()
+        require(isAllowedCommand(verb)) {
+            "Command '$verb' is restricted in the Linkora console. Use standard key-value commands (GET, SET, HGETALL, LRANGE, SCAN, INFO, DBSIZE, etc.)."
+        }
+        return withSession(credentials) { send ->
+            val reply = send(tokens)
+            if (reply is RespValue.Error) error(reply.message)
+            reply.formatForDisplay().take(MAX_PREVIEW_CHARS)
+        }
+    }
+
+    private fun <T> withSession(
+        credentials: ValkeyCredentials,
+        block: ((List<String>) -> RespValue) -> T,
+    ): T {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(credentials.host, credentials.port), CONNECT_TIMEOUT_MS)
+            socket.soTimeout = READ_TIMEOUT_MS
+            val input = BufferedInputStream(socket.getInputStream())
+            val output: OutputStream = socket.getOutputStream()
+
+            fun send(args: List<String>): RespValue {
+                output.write(encodeRespCommand(args))
+                output.flush()
+                return readRespValue(input)
+            }
+
+            val authReply = send(listOf("AUTH", credentials.password))
+            if (authReply is RespValue.Error) {
+                error("Valkey authentication failed: ${authReply.message}")
+            }
+            return block(::send)
+        }
+    }
+
+    private fun readLine(input: BufferedInputStream): String {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b < 0) throw EOFException("Unexpected end of Valkey stream.")
+            if (b == '\r'.code) {
+                val next = input.read()
+                if (next == '\n'.code) break
+                if (next < 0) throw EOFException("Unexpected end of Valkey line.")
+                out.write(b)
+                out.write(next)
+            } else {
+                out.write(b)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+}
