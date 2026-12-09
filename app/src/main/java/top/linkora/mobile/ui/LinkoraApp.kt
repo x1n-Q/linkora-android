@@ -3664,19 +3664,17 @@ private fun CleanLogsPanel(logs: List<String>) {
             }
         }
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-            color = Color(0xFF1F2521),
-            contentColor = Color(0xFFDCE9DF),
-            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            color = LinkoraTheme.colors.consoleBg,
+            contentColor = LinkoraTheme.colors.consoleText,
+            shape = RoundedCornerShape(10.dp),
         ) {
             Text(
-                text = if (logs.isEmpty()) "No runtime output yet." else logs.takeLast(100).joinToString("\n"),
-                modifier = Modifier.padding(16.dp),
+                text = outputText,
+                modifier = Modifier.padding(14.dp),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                lineHeight = 19.sp,
+                fontSize = 11.5.sp,
+                lineHeight = 18.sp,
             )
         }
     }
@@ -3700,12 +3698,14 @@ private fun CleanPublishPanel(
     var hostname by rememberSaveable { mutableStateOf("") }
     var tunnelToken by rememberSaveable { mutableStateOf("") }
     var validationError by rememberSaveable { mutableStateOf<String?>(null) }
+    val showRemotePublic = connectorReady || connectorState !is TunnelConnectorState.Stopped
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Who can open it?", style = MaterialTheme.typography.headlineSmall)
+        SystemSectionLabel("Exposure")
         CleanPublishChoice(
             icon = Icons.Rounded.Smartphone,
-            title = "This phone only",
-            description = "Private local preview",
+            title = "This phone",
+            description = "127.0.0.1 · Local only",
             selected = !publicSelected && hostingAccess == HostingAccess.DeviceOnly,
             onClick = {
                 publicSelected = false
@@ -3715,40 +3715,50 @@ private fun CleanPublishPanel(
         CleanPublishChoice(
             icon = Icons.Rounded.Wifi,
             title = "Local network",
-            description = localNetworkUrl ?: "Devices on the same Wi-Fi",
+            description = localNetworkUrl?.removePrefix("http://") ?: "Same Wi-Fi / LAN",
             selected = !publicSelected && hostingAccess == HostingAccess.LocalNetwork,
             onClick = {
                 publicSelected = false
                 onSelectHostingAccess(HostingAccess.LocalNetwork)
             },
         )
-        CleanPublishChoice(
-            icon = Icons.Rounded.Public,
-            title = "Public URL",
-            description = "Open from anywhere",
-            selected = publicSelected,
-            onClick = { publicSelected = true },
-        )
-        if (publicSelected) {
-            Text(
-                "Choose an address",
-                modifier = Modifier.padding(top = 10.dp),
-                style = MaterialTheme.typography.headlineSmall,
+        if (showRemotePublic) {
+            CleanPublishChoice(
+                icon = Icons.Rounded.Public,
+                title = "Public URL",
+                description = "Public Connector tunnel",
+                selected = publicSelected,
+                onClick = { publicSelected = true },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onInstallConnector),
+                color = LinkoraTheme.colors.surface,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Remote public URL", color = LinkoraTheme.colors.textSecondary, fontSize = 12.sp)
+                    Text("Get Connector ›", color = LinkoraTheme.colors.brand, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        if (showRemotePublic && publicSelected) {
+            SystemSectionLabel("Hostname")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CleanProviderChoice(
-                    title = "Linkora address",
-                    description = if (authState is AuthUiState.SignedIn) {
-                        "Use your Linkora account"
-                    } else {
-                        "Free managed hostname"
-                    },
+                    title = "Linkora",
+                    description = if (authState is AuthUiState.SignedIn) "Account hostname" else "Sign in",
                     onClick = onUseLinkora,
                     modifier = Modifier.weight(1f),
                 )
                 CleanProviderChoice(
-                    title = "My own domain",
-                    description = "Use your Cloudflare tunnel",
+                    title = "Custom domain",
+                    description = "Cloudflare token",
                     onClick = { ownDomainSelected = !ownDomainSelected },
                     modifier = Modifier.weight(1f),
                     selected = ownDomainSelected,
