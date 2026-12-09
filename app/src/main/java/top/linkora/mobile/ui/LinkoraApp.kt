@@ -3057,23 +3057,41 @@ private fun CleanProjectScreen(
                             val mariaDbPort = mariaDbRuntimeState.credentials?.port ?: 3307
                             CleanActionRow(
                                 icon = Icons.Rounded.Storage,
-                                title = "Database",
-                                subtitle = when {
-                                    mariaDbPackState != RuntimePackState.Ready -> "Not installed"
-                                    mariaDbRuntimeState.isRunning -> "Running"
-                                    else -> "Not enabled"
-                                },
-                                value = when {
-                                    mariaDbPackState != RuntimePackState.Ready -> "Install"
-                                    mariaDbRuntimeState.isRunning -> "Open"
-                                    else -> "Enable"
-                                },
-                                onClick = when {
-                                    mariaDbPackState != RuntimePackState.Ready -> onManageRuntimes
-                                    mariaDbRuntimeState.isRunning -> onOpenDatabaseExplorer
-                                    else -> onStartMariaDb
-                                },
-                                last = true,
+                                title = "MariaDB",
+                                subtitle = if (mariaDbRuntimeState.isRunning) "$mariaDbHost:$mariaDbPort" else "Stopped",
+                                value = if (mariaDbRuntimeState.isRunning) "Explore" else "Start",
+                                onClick = if (mariaDbRuntimeState.isRunning) onOpenDatabaseExplorer else onStartMariaDb,
+                                last = !showValkey && !showSqlite && visibleDynamicDbs.isEmpty(),
+                            )
+                        }
+                        if (showValkey) {
+                            CleanActionRow(
+                                icon = Icons.Rounded.Storage,
+                                title = "Valkey",
+                                subtitle = if (valkeyRuntimeState.isRunning) valkeyRuntimeState.endpoint else "Stopped",
+                                value = if (valkeyRuntimeState.isRunning) "Explore" else "Start",
+                                onClick = if (valkeyRuntimeState.isRunning) onOpenValkeyExplorer else onStartValkey,
+                                last = !showSqlite && visibleDynamicDbs.isEmpty(),
+                            )
+                        }
+                        if (showSqlite) {
+                            CleanActionRow(
+                                icon = Icons.Rounded.Storage,
+                                title = "SQLite",
+                                subtitle = "Project databases",
+                                value = "Open",
+                                onClick = onOpenSqliteExplorer,
+                                last = visibleDynamicDbs.isEmpty(),
+                            )
+                        }
+                        visibleDynamicDbs.forEachIndexed { index, provider ->
+                            CleanActionRow(
+                                icon = Icons.Rounded.Storage,
+                                title = provider.displayName,
+                                subtitle = "${provider.model.label} · v${provider.version.removePrefix("v")}",
+                                value = "Open",
+                                onClick = { onOpenExternalDatabaseProvider(provider) },
+                                last = index == visibleDynamicDbs.lastIndex,
                             )
                         }
                     }
@@ -3083,9 +3101,9 @@ private fun CleanProjectScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { advancedExpanded = !advancedExpanded },
-                        color = PaperRaised,
+                        color = LinkoraTheme.colors.surface,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, PaleStone),
+                        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -3187,10 +3205,10 @@ private fun CleanCommandButton(
         modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(6.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (secondary) PaperRaised else Oxblood,
-            contentColor = if (secondary) Charcoal else PaperRaised,
+            containerColor = if (secondary) LinkoraTheme.colors.surface else LinkoraTheme.colors.brandButton,
+            contentColor = if (secondary) LinkoraTheme.colors.textPrimary else LinkoraTheme.colors.onBrandButton,
         ),
-        border = if (secondary) BorderStroke(1.dp, StrongBorder) else null,
+        border = if (secondary) BorderStroke(1.dp, LinkoraTheme.colors.borderStrong) else null,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
         Text(label, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
@@ -3200,8 +3218,8 @@ private fun CleanCommandButton(
 @Composable
 private fun CleanStatusBadge(label: String, active: Boolean) {
     Surface(
-        color = if (active) Color(0xFFE7F3EC) else ActionSurface,
-        contentColor = if (active) DustyOlive else MutedText,
+        color = if (active) LinkoraTheme.colors.successSoft else LinkoraTheme.colors.actionSurface,
+        contentColor = if (active) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
         shape = RoundedCornerShape(50),
     ) {
         Row(
@@ -3212,7 +3230,7 @@ private fun CleanStatusBadge(label: String, active: Boolean) {
                 modifier = Modifier
                     .size(7.dp)
                     .background(
-                        color = if (active) DustyOlive else MutedText,
+                        color = if (active) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
                         shape = RoundedCornerShape(50),
                     ),
             )
@@ -3235,12 +3253,12 @@ private fun CleanMessagePanel(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(message, color = MutedText, style = MaterialTheme.typography.bodyMedium)
+            Text(message, color = LinkoraTheme.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
             if (action != null && onAction != null) {
                 ActionButton(
                     label = action,
@@ -3259,9 +3277,9 @@ private fun CleanMessagePanel(
 private fun CleanListGroup(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Column(content = content)
     }
@@ -3298,7 +3316,7 @@ private fun CleanSettingsRow(
                 Text(
                     subtitle,
                     modifier = Modifier.padding(top = 2.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
