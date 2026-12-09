@@ -4879,8 +4879,9 @@ private fun PcControlSettingsScreen(
                                     )
                                     Text(
                                         text = formatPcControlClock(event.atEpochMs),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MutedText,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        color = LinkoraTheme.colors.textSecondary,
                                     )
                                 }
                             }
@@ -4891,28 +4892,26 @@ private fun PcControlSettingsScreen(
 
             if (state.enabled) {
                 item {
-                    ActionButton(
-                        label = "Reconnect extension",
-                        onClick = onReconnect,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        style = ActionStyle.Neutral,
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ActionButton(
+                            label = "Reconnect",
+                            onClick = onReconnect,
+                            modifier = Modifier.weight(1f),
+                            style = ActionStyle.Neutral,
+                            compact = true,
+                        )
+                        ActionButton(
+                            label = "Disable",
+                            onClick = { onSetEnabled(false) },
+                            modifier = Modifier.weight(1f),
+                            style = ActionStyle.Destructive,
+                            compact = true,
+                        )
+                    }
                 }
-                item {
-                    ActionButton(
-                        label = "Disable server management",
-                        onClick = { onSetEnabled(false) },
-                        modifier = Modifier.fillMaxWidth(),
-                        style = ActionStyle.Destructive,
-                    )
-                }
-            }
-            item {
-                Text(
-                    "The dashboard is served by this Android phone and stays on the local network. While enabled, devices on the same LAN can open it and use the fixed server controls. It cannot run arbitrary shell commands or reveal credentials.",
-                    color = MutedText,
-                    fontSize = 12.sp,
-                )
             }
         }
     }
@@ -4921,6 +4920,7 @@ private fun PcControlSettingsScreen(
 @Composable
 private fun RuntimePackGroup(
     runtimes: List<Pair<RuntimePackInspection, RuntimeDownloadState>>,
+    runningPackIds: Set<String> = emptySet(),
     onDownload: (String) -> Unit,
     onCancel: (String) -> Unit,
     onInstall: (String) -> Unit,
@@ -4931,6 +4931,7 @@ private fun RuntimePackGroup(
             RuntimePackRow(
                 inspection = inspection,
                 download = download,
+                isRunning = inspection.spec.id in runningPackIds,
                 onDownload = { onDownload(inspection.spec.id) },
                 onCancel = { onCancel(inspection.spec.id) },
                 onInstall = { onInstall(inspection.spec.id) },
@@ -4945,6 +4946,7 @@ private fun RuntimePackGroup(
 private fun RuntimePackRow(
     inspection: RuntimePackInspection,
     download: RuntimeDownloadState,
+    isRunning: Boolean = false,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onInstall: () -> Unit,
@@ -4967,7 +4969,7 @@ private fun RuntimePackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(13.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CleanRowIcon(runtimeIcon(inspection.spec.id))
@@ -4981,27 +4983,22 @@ private fun RuntimePackRow(
                     Text(
                         text = runtimeTitle(inspection.spec.id),
                         fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = runtimePurpose(inspection.spec.id),
+                        text = "${inspection.spec.runtimeVersion} · ${download.artifact.abi}",
                         modifier = Modifier.padding(top = 2.dp),
-                        color = MutedText,
-                        fontSize = 12.sp,
+                        color = LinkoraTheme.colors.textSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${inspection.spec.runtimeVersion}  ·  ${download.artifact.abi}",
-                        modifier = Modifier.padding(top = 3.dp),
-                        color = MutedText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
                     )
                 }
                 RuntimeStatusBadge(
-                    label = runtimeDownloadLabel(inspection, download),
+                    label = if (installed && isRunning) "Running" else runtimeDownloadLabel(inspection, download),
                     error = failed,
                     active = installed,
                 )
@@ -5011,9 +5008,9 @@ private fun RuntimePackRow(
         if (showDownloadDetails) {
             Column(
                 modifier = Modifier.padding(
-                    start = 13.dp,
-                    end = 13.dp,
-                    bottom = 13.dp,
+                    start = 12.dp,
+                    end = 12.dp,
+                    bottom = 11.dp,
                 ),
             ) {
                 if (download.phase == RuntimeDownloadPhase.Downloading) {
@@ -5021,15 +5018,15 @@ private fun RuntimePackRow(
                     if (progress == null) {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
-                            color = Oxblood,
-                            trackColor = PaleStone,
+                            color = LinkoraTheme.colors.brand,
+                            trackColor = LinkoraTheme.colors.border,
                         )
                     } else {
                         LinearProgressIndicator(
                             progress = { progress },
                             modifier = Modifier.fillMaxWidth(),
-                            color = Oxblood,
-                            trackColor = PaleStone,
+                            color = LinkoraTheme.colors.brand,
+                            trackColor = LinkoraTheme.colors.border,
                         )
                     }
                 }
