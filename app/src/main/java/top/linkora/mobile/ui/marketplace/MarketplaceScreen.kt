@@ -711,58 +711,35 @@ private fun MarketplaceDetails(
         item {
             DetailGroup(colors) {
                 DetailRow("Version", listing.version, colors)
-                DetailRow("Contract", "v${listing.contractVersion}", colors)
-                DetailRow("Android", "API ${listing.minSdk}+", colors)
-                DetailRow("Architecture", listing.architectures.joinToString(), colors, last = true)
-            }
-        }
-        item {
-            val warning = listing.trust in setOf(MarketplaceTrust.Community, MarketplaceTrust.Unverified)
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = if (warning) colors.elevated else colors.accentSoft,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, if (warning) colors.warning else colors.border),
-            ) {
-                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                    Icon(
-                        if (warning) Icons.Rounded.Warning else Icons.Rounded.Security,
-                        contentDescription = null,
-                        tint = if (warning) colors.warning else colors.accent,
-                    )
-                    Column(modifier = Modifier.padding(start = 11.dp)) {
-                        Text(listing.trust.label, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (warning) {
-                                "Review the publisher, source, Android permissions, and requested Linkora capabilities before enabling this module."
-                            } else {
-                                "Trust identifies the publisher. Sensitive capabilities still require explicit approval."
-                            },
-                            modifier = Modifier.padding(top = 4.dp),
-                            color = colors.muted,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            DetailGroup(colors) {
-                DetailRow("Compatibility", compatibility.reason, colors)
+                DetailRow("Contract", "v${listing.contractVersion} · API ${listing.minSdk}+ · ${listing.architectures.joinToString()}", colors)
+                DetailRow("Trust", listing.trust.label, colors)
                 DetailRow("License", listing.source.license, colors)
                 DetailRow(
-                    "Source code",
+                    "Source",
                     listing.source.repository.removePrefix("https://"),
                     colors,
                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    onClick = { runCatching { uriHandler.openUri(listing.source.repository) } },
                     last = true,
                 )
             }
         }
         if (listing.capabilities.isNotEmpty()) {
-            item { DetailSection("Capabilities", listing.capabilities.sorted().joinToString("\n"), colors) }
+            item {
+                DetailGroup(colors) {
+                    DetailRow(
+                        "Capabilities",
+                        listing.capabilities.sorted().joinToString(", "),
+                        colors,
+                        last = true,
+                    )
+                }
+            }
         }
-        item { Spacer(Modifier.height(12.dp)) }
+        if (listing.contributors.isNotEmpty()) {
+            item { MarketplaceContributors(listing.contributors, colors) }
+        }
+        item { Spacer(Modifier.height(8.dp)) }
     }
 }
 
@@ -772,14 +749,8 @@ private fun MarketplaceContributors(
     colors: MarketplacePalette,
 ) {
     Column {
-        Text("Contributors", fontWeight = FontWeight.Bold)
-        Text(
-            "${contributors.size} ${if (contributors.size == 1) "person" else "people"} credited by the publisher",
-            modifier = Modifier.padding(top = 4.dp),
-            color = colors.muted,
-            fontSize = 12.sp,
-        )
-        Column(modifier = Modifier.padding(top = 8.dp)) {
+        MarketplaceSectionLabel("CONTRIBUTORS", colors)
+        Column(modifier = Modifier.padding(top = 6.dp)) {
             contributors.forEach { contributor ->
                 ContributorRow(contributor, colors)
             }
@@ -793,11 +764,11 @@ private fun ContributorRow(
     colors: MarketplacePalette,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(30.dp),
             color = colors.accentSoft,
             shape = CircleShape,
         ) {
@@ -806,13 +777,14 @@ private fun ContributorRow(
                     contributor.name.take(1).uppercase(),
                     color = colors.accent,
                     fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
                 )
             }
         }
-        Column(modifier = Modifier.padding(start = 11.dp)) {
-            Text(contributor.name, fontWeight = FontWeight.Medium)
+        Column(modifier = Modifier.padding(start = 10.dp)) {
+            Text(contributor.name, fontWeight = FontWeight.Medium, fontSize = 13.sp)
             if (contributor.id != contributor.name) {
-                Text(contributor.id, color = colors.muted, fontSize = 12.sp)
+                Text(contributor.id, color = colors.muted, fontSize = 11.sp)
             }
         }
     }
