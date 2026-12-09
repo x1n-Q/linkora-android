@@ -235,3 +235,145 @@ object PanelAuthHeader {
         return PanelRelayAuth(transportScheme = null, tlsFingerprint = null, sessionToken = null)
     }
 
+    private fun validateToken(rawToken: String): String? = rawToken.takeIf {
+        it.isNotEmpty() &&
+            it.length <= MAX_TOKEN_CHARS &&
+            it.none { ch -> ch.isISOControl() || ch.isWhitespace() }
+    }
+}
+
+/**
+ * Pure-JVM pairing and per-client session authenticator for the LAN panel.
+ *
+ * Security properties:
+ * - Atomic single-use pairing-code redemption inside a caller-owned
+ *   synchronized/transactional critical section ([redeemAtomically]).
+ * - Per-window brute-force attempt limit enforced atomically with constant-time
+ *   code comparison (`PcControlCrypto.constantTimeEquals`).
+ * - High-entropy 256-bit bearer tokens (`lkp_<base64url>`), hashed with SHA-256
+ *   at rest and compared in constant time.
+ * - Explicit expiration ([PcControlTransport.PANEL_SESSION_TTL_MS]) and
+ *   revocation (per-session revoke, logout, revoke-all, transport generation
+ *   rotation, TLS transport identity changes, and security mode changes).
+ */
+object PcControlPanelSessionAuthenticator {
+    const val TOKEN_PREFIX = "lkp_"
+    private const val MIN_TOKEN_CHARS = 36
+    private const val MAX_TOKEN_CHARS = 128
+
+    /**
+     * Executes pairing validation, attempt accounting, single-use consumption,
+     * and hashed session creation inside [transaction]. Callers MUST hold their
+     * store lock for the entire duration of this call.
+     */
+    fun redeemAtomically(
+        rawCode: String,
+        rawClientName: String,
+        tlsFingerprint: String,
+        nowMs: Long,
+        transaction: PanelPairingTransaction,
+        transportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        random: SecureRandom = SecureRandom(),
+        maxAttempts: Int = PcControlTransport.MAX_PAIRING_ATTEMPTS,
+        sessionTtlMs: Long = PcControlTransport.PANEL_SESSION_TTL_MS,
+    ): PanelPairOutcome {
+        val normalizedScheme = when (transportScheme) {
+            PcControlPanelSecurityConfig.SCHEME_HTTPS -> {
+                if (!PcControlTls.isValidFingerprint(tlsFingerprint)) {
+                    return PanelPairOutcome.Rejected(
+                        status = 403,
+                        errorCode = "panel_tls_required",
+                        message = "Encrypted HTTPS transport is required before pairing.",
+                        auditSubject = "panel_pair:no_tls",
+                    )
+                }
+                PcControlPanelSecurityConfig.SCHEME_HTTPS
+            }
+            PcControlPanelSecurityConfig.SCHEME_HTTP -> PcControlPanelSecurityConfig.SCHEME_HTTP
+            else -> return PanelPairOutcome.Rejected(
+                status = 403,
+                errorCode = "panel_tls_required",
+                message = "Unsupported transport mode for pairing.",
+                auditSubject = "panel_pair:bad_transport",
+            )
+        }
+        val boundFingerprint = if (normalizedScheme == PcControlPanelSecurityConfig.SCHEME_HTTPS) {
+            tlsFingerprint
+        } else {
+            ""
+        }
+        val window = transaction.readWindow()
+        if (window == null || window.code.isBlank() || window.expiresAtEpochMs <= nowMs) {
+            return PanelPairOutcome.Rejected(
+                status = 403,
+                errorCode = "panel_pairing_closed",
+                message = "No pairing code is active on the phone. Open Linkora -> Settings -> Server Management and generate one.",
+                auditSubject = "panel_pair:closed",
+            )
+        }
+        if (window.attempts >= maxAttempts) {
+            return PanelPairOutcome.Rejected(
+                status = 429,
+                errorCode = "panel_pairing_locked",
+                message = "Too many pairing attempts. Generate a fresh pairing code on the phone.",
+                auditSubject = "panel_pair:locked",
+            )
+        }
+        val nextAttempts = window.attempts + 1
+        val normalizedInput = PcControlPairing.normalizeCode(rawCode)
+        val normalizedActive = PcControlPairing.normalizeCode(window.code)
+        val matches = PcControlPairing.isValidCode(normalizedInput) &&
+            PcControlCrypto.constantTimeEquals(normalizedInput, normalizedActive)
+        if (!matches) {
+            transaction.writeAttempts(nextAttempts)
+            return if (nextAttempts >= maxAttempts) {
+                PanelPairOutcome.Rejected(
+                    status = 429,
+                    errorCode = "panel_pairing_locked",
+                    message = "Too many pairing attempts. Generate a fresh pairing code on the phone.",
+                    auditSubject = "panel_pair:locked",
+                )
+            } else {
+                PanelPairOutcome.Rejected(
+                    status = 403,
+                    errorCode = "panel_pairing_invalid",
+                    message = "That pairing code does not match the code shown on the phone.",
+                    auditSubject = "panel_pair:invalid",
+                )
+            }
+        }
+        val transportId = transaction.ensureTransportId()
+        if (transportId.isBlank()) {
+            return PanelPairOutcome.Rejected(
+                status = 500,
+                errorCode = "panel_internal",
+                message = "The phone could not initialize panel session state.",
+                auditSubject = "panel_pair:no_transport",
+            )
+        }
+        val cleanName = sanitizeClientName(rawClientName)
+        val sessionId = PcControlCrypto.randomToken(random, 12)
+        val rawToken = "$TOKEN_PREFIX${PcControlCrypto.randomToken(random, 32)}"
+        val session = PcControlPanelSession(
+            sessionId = sessionId,
+            tokenHash = PcControlCrypto.sha256Hex(rawToken),
+            clientName = cleanName,
+            transportId = transportId,
+            tlsFingerprint = boundFingerprint,
+            transportScheme = normalizedScheme,
+            createdAtEpochMs = nowMs,
+            expiresAtEpochMs = nowMs + sessionTtlMs,
+            lastSeenAtEpochMs = nowMs,
+            revoked = false,
+        )
+        if (!transaction.commitPairedSessionAndConsumeWindow(session)) {
+            return PanelPairOutcome.Rejected(
+                status = 500,
+                errorCode = "panel_internal",
+                message = "The phone could not save the paired browser session.",
+                auditSubject = "panel_pair:save_failed",
+            )
+        }
+        return PanelPairOutcome.Paired(session = session, sessionToken = rawToken)
+    }
+
