@@ -3790,7 +3790,7 @@ private fun CleanPublishPanel(
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 validationError?.let {
-                    Text(it, color = Oxblood, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, color = LinkoraTheme.colors.brand, style = MaterialTheme.typography.bodyMedium)
                 }
                 ActionButton(
                     label = if (connectorReady) "Connect domain" else "Install connector",
@@ -3818,22 +3818,22 @@ private fun CleanPublishPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
-                color = Color(0xFFE7F3EC),
+                color = LinkoraTheme.colors.successSoft,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, DustyOlive),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.success),
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.Language, contentDescription = null, tint = DustyOlive)
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = LinkoraTheme.colors.success)
                     Column(modifier = Modifier.padding(start = 10.dp)) {
                         Text("Public connection online", fontWeight = FontWeight.Bold)
-                        Text(connectorState.hostname, color = MutedText, fontSize = 12.sp)
+                        Text(connectorState.hostname, color = LinkoraTheme.colors.textSecondary, fontSize = 12.sp)
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(onClick = onStopConnector) {
-                        Icon(Icons.Rounded.Stop, contentDescription = "Stop public connection", tint = Oxblood)
+                        Icon(Icons.Rounded.Stop, contentDescription = "Stop public connection", tint = LinkoraTheme.colors.brand)
                     }
                 }
             }
@@ -3857,9 +3857,9 @@ private fun CleanPublishChoice(
                 onClick = onClick,
                 role = Role.RadioButton,
             ),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (selected) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
     ) {
         Row(
             modifier = Modifier.padding(13.dp),
@@ -3869,8 +3869,8 @@ private fun CleanPublishChoice(
                 selected = selected,
                 onClick = null,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = Oxblood,
-                    unselectedColor = StrongBorder,
+                    selectedColor = LinkoraTheme.colors.brand,
+                    unselectedColor = LinkoraTheme.colors.borderStrong,
                 ),
             )
             Column(
@@ -3882,13 +3882,13 @@ private fun CleanPublishChoice(
                 Text(
                     description,
                     modifier = Modifier.padding(top = 2.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(icon, contentDescription = null, tint = Charcoal)
+            Icon(icon, contentDescription = null, tint = LinkoraTheme.colors.textPrimary)
         }
     }
 }
@@ -3905,16 +3905,16 @@ private fun CleanProviderChoice(
         modifier = modifier
             .heightIn(min = 96.dp)
             .clickable(onClick = onClick),
-        color = if (selected) OxbloodSoft else PaperRaised,
+        color = if (selected) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.surface,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (selected) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(13.dp)) {
             Text(title, fontWeight = FontWeight.Bold)
             Text(
                 description,
                 modifier = Modifier.padding(top = 6.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
             )
@@ -3926,7 +3926,7 @@ private fun CleanProviderChoice(
 private fun LinkoraHeader(onOpenRuntimes: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
     ) {
         Row(
             modifier = Modifier
@@ -3938,6 +3938,7 @@ private fun LinkoraHeader(onOpenRuntimes: () -> Unit) {
             Image(
                 painter = painterResource(R.drawable.ic_linkora_wordmark),
                 contentDescription = "Linkora",
+                colorFilter = ColorFilter.tint(LinkoraTheme.colors.textPrimary),
                 modifier = Modifier.size(width = 94.dp, height = 28.dp),
             )
             Box(modifier = Modifier.weight(1f))
@@ -3977,7 +3978,7 @@ private fun ServiceModeScreen(
             Text(
                 text = "You can change this later without changing your project files.",
                 modifier = Modifier.padding(top = 8.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
@@ -4034,9 +4035,9 @@ private fun ServiceModeCard(
                 role = Role.RadioButton,
             ),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (selected) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) Color(0xFFF8ECEC) else PaperRaised,
+            containerColor = if (selected) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.surface,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
@@ -4049,13 +4050,13 @@ private fun ServiceModeCard(
                 Text(
                     text = description,
                     modifier = Modifier.padding(top = 4.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
                     text = code,
                     modifier = Modifier.padding(top = 9.dp),
-                    color = if (selected) Oxblood else DustyOlive,
+                    color = if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.success,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Black,
@@ -4065,8 +4066,8 @@ private fun ServiceModeCard(
                 selected = selected,
                 onClick = null,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = Oxblood,
-                    unselectedColor = StrongBorder,
+                    selectedColor = LinkoraTheme.colors.brand,
+                    unselectedColor = LinkoraTheme.colors.borderStrong,
                 ),
             )
         }
@@ -4082,9 +4083,9 @@ private fun SetupProgress(currentStep: Int, appMode: AppMode) {
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
@@ -4096,7 +4097,7 @@ private fun SetupProgress(currentStep: Int, appMode: AppMode) {
                 val complete = stepNumber < currentStep
                 Surface(
                     modifier = Modifier.weight(1f),
-                    color = if (current) Oxblood else Color.Transparent,
+                    color = if (current) LinkoraTheme.colors.brand else Color.Transparent,
                     shape = MaterialTheme.shapes.small,
                 ) {
                     Row(
@@ -4106,7 +4107,7 @@ private fun SetupProgress(currentStep: Int, appMode: AppMode) {
                     ) {
                         Text(
                             text = stepNumber.toString(),
-                            color = if (current) PaperRaised else if (complete) DustyOlive else MutedText,
+                            color = if (current) LinkoraTheme.colors.surface else if (complete) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
@@ -4114,7 +4115,7 @@ private fun SetupProgress(currentStep: Int, appMode: AppMode) {
                         Text(
                             text = label,
                             modifier = Modifier.padding(start = 6.dp),
-                            color = if (current) PaperRaised else Charcoal,
+                            color = if (current) LinkoraTheme.colors.surface else LinkoraTheme.colors.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
                         )
@@ -4129,6 +4130,8 @@ private fun SetupProgress(currentStep: Int, appMode: AppMode) {
 private fun RuntimeManagerScreen(
     packState: RuntimePackUiState,
     downloadState: RuntimeDownloadUiState,
+    runningPackIds: Set<String> = emptySet(),
+    discoveredProviders: List<top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider>,
     pcControlState: PcControlUiState,
     onBack: () -> Unit,
     onDownload: (String) -> Unit,
@@ -4136,12 +4139,16 @@ private fun RuntimeManagerScreen(
     onInstall: (String) -> Unit,
     onRemoveInstaller: (String) -> Unit,
     onOpenPcControl: () -> Unit,
+    onOpenProvider: (top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider) -> Unit,
 ) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val q = searchQuery.trim()
     val runtimes = listOf(
         packState.node to downloadState["node"],
         packState.php to downloadState["php"],
         packState.mariaDb to downloadState["mariadb"],
         packState.sqlite to downloadState["sqlite"],
+        packState.valkey to downloadState["valkey"],
         packState.connector to downloadState["connector"],
     )
     val installedCount = runtimes.count { it.first.state == RuntimePackState.Ready }
