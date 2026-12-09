@@ -87,7 +87,13 @@ class PcControlLanService : Service() {
                 retire("expired")
             } else {
                 listener?.takeIf { it.isListening }?.let {
-                    report(PcControlLanState.LISTENING, it.boundAddress, "")
+                    report(
+                        PcControlLanState.LISTENING,
+                        it.boundAddress,
+                        "",
+                        it.boundTlsFingerprint,
+                        it.boundTransportScheme,
+                    )
                 }
                 handler.postDelayed(this, minOf(remaining, EXPIRY_POLL_MS))
             }
@@ -140,6 +146,39 @@ class PcControlLanService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val store = PcControlSessionStore(this)
+        if (intent?.action == ACTION_APPLY_TRANSPORT_MODE) {
+            val useHttps = intent.getBooleanExtra(EXTRA_USE_HTTPS, true)
+            store.setUseHttps(useHttps)
+            Log.i(TAG, "Applied user-selected LAN transport mode useHttps=$useHttps")
+            if (store.isActivated()) {
+                stopping = false
+                startInForeground()
+                val activeLink = session?.link()
+                if (activeLink != null && activeLink.isAlive()) {
+                    openListener(activeLink)
+                } else {
+                    startListening()
+                }
+                return START_REDELIVER_INTENT
+            }
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_ROTATE_TLS) {
+            PcControlTlsIdentityStore(this).clear()
+            Log.i(TAG, "Cleared persisted LAN TLS identity for certificate rotation.")
+            if (store.isActivated()) {
+                stopping = false
+                startInForeground()
+                val activeLink = session?.link()
+                if (activeLink != null && activeLink.isAlive()) {
+                    openListener(activeLink)
+                } else {
+                    startListening()
+                }
+                return START_REDELIVER_INTENT
+            }
+            return START_NOT_STICKY
+        }
         when (
             PcControlLanResume.decide(
                 action = intent?.action,
@@ -187,10 +226,21 @@ class PcControlLanService : Service() {
         registerNetworkCallback()
         handler.removeCallbacks(expiryCheck)
 
-        val alreadyListening = listener?.isListening == true
-        if (alreadyListening) {
+        val currentListener = listener
+        if (currentListener?.isListening == true && currentListener.isHttpsActive == store.isUseHttps()) {
             handler.post(expiryCheck)
-            report(PcControlLanState.LISTENING, listener?.boundAddress.orEmpty(), "")
+            report(
+                PcControlLanState.LISTENING,
+                currentListener.boundAddress,
+                "",
+                currentListener.boundTlsFingerprint,
+                currentListener.boundTransportScheme,
+            )
+            return
+        }
+        val activeLink = session?.link()
+        if (currentListener?.isListening == true && activeLink != null && activeLink.isAlive()) {
+            openListener(activeLink)
             return
         }
         if (connecting) return
@@ -225,17 +275,21 @@ class PcControlLanService : Service() {
         )
     }
 
-    /** Opens the socket on the current private LAN address and publishes the result. */
+    /** Opens the LAN socket (HTTPS by default, HTTP only when explicitly selected) and publishes the result. */
     private fun openListener(link: PcControlBrokerLink) {
         listener?.stop()
         listener = null
         discovery?.stop()
         discovery = null
+        val useHttps = PcControlSessionStore(this).isUseHttps()
+        val tlsStore = PcControlTlsIdentityStore(this)
         val nextListener = PcControlLanListener(
             link = { link },
             assetLoader = { path ->
                 runCatching { assets.open(path).use { it.readBytes() } }.getOrNull()
             },
+            useHttps = useHttps,
+            tlsProvider = { address -> tlsStore.loadOrCreate(address) },
             onFatalState = { reason ->
                 handler.post {
                     scheduleReconnect(reason)
@@ -249,12 +303,20 @@ class PcControlLanService : Service() {
                 port = started.port,
                 deviceLabel = Build.MODEL ?: "Linkora phone",
             ).also { it.start() }
-            report(PcControlLanState.LISTENING, started.address, "")
+            report(
+                PcControlLanState.LISTENING,
+                started.address,
+                "",
+                started.tlsFingerprint,
+                started.transportScheme,
+            )
         } else {
             report(
                 PcControlLanState.ERROR,
                 "",
                 (started as PcControlLanListener.StartResult.Failed).reason,
+                "",
+                if (useHttps) "https" else "http",
             )
             scheduleReconnect("listener failed")
         }
