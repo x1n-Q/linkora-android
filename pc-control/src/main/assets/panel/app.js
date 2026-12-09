@@ -3359,7 +3359,89 @@ async function uploadProject(button) {
   if (!files.length) { showNotice("Choose a folder or file first.", true); return; }
   const kind = selectedKind === "auto" ? detectProjectKind(files) : selectedKind;
   if (!kind) {
-    showNotice("Linkora could not detect this project type. Choose Static website, Node.js, or PHP.", true);
+    const paths = files.map(f => projectPath(f).toLowerCase());
+    if (paths.some(p => p.endsWith(".py")) && !installedPythonRuntime()) {
+      showNotice("Python runtime is not installed on this phone. Install Python from Linkora Marketplace first.", true);
+      return;
+    }
+    if (paths.some(p => p.endsWith(".jar")) && !installedOpenJdkRuntime()) {
+      showNotice("OpenJDK runtime is not installed on this phone. Install OpenJDK from Linkora Marketplace first.", true);
+      return;
+    }
+    if (paths.some(p => p === "package.json" || p.endsWith("/package.json")) && !isCoreRuntimeInstalled("node")) {
+      showNotice("Node.js runtime is not installed on this phone. Install Node.js on your phone first.", true);
+      return;
+    }
+    if (paths.some(p => p.endsWith(".php")) && !isCoreRuntimeInstalled("php")) {
+      showNotice("PHP runtime is not installed on this phone. Install PHP on your phone first.", true);
+      return;
+    }
+    showNotice("Linkora could not detect this project type. Choose an installed project type from the dropdown.", true);
+    return;
+  }
+  state.uploadActive = true;
+  state.uploadCancelRequested = false;
+  if (kind.startsWith("v2:")) {
+    const pkg = kind.slice(3);
+    const runtime = findV2Runtime(pkg);
+    if (!runtime) {
+      state.uploadActive = false;
+      showNotice("The selected runtime is no longer installed on this phone.", true);
+      return;
+    }
+    const entryFile = pickV2EntryFile(files, runtime);
+    const ext = v2RuntimeExt(runtime);
+    if (!entryFile) {
+      state.uploadActive = false;
+      output.textContent = `Invalid file type: select a ${ext} file for ${runtime.displayName}.`;
+      showNotice(`No ${ext} file was found in your selection for ${runtime.displayName}.`, true);
+      return;
+    }
+    const maxV2Bytes = v2RuntimeMaxBytes(runtime);
+    if (maxV2Bytes != null && entryFile.size > maxV2Bytes) {
+      state.uploadActive = false;
+      const limitMb = Math.round(maxV2Bytes / (1024 * 1024));
+      output.textContent = `${entryFile.name} exceeds the ${limitMb} MB limit for ${runtime.displayName} (${bytes(entryFile.size)}).`;
+      showNotice(`${entryFile.name} exceeds the ${limitMb} MB limit for ${runtime.displayName}.`, true);
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Uploading…";
+    uploadProgress.hidden = false;
+    uploadProgress.max = entryFile.size || 1;
+    uploadProgress.value = 0;
+    try {
+      output.textContent = `Uploading ${entryFile.name} to ${runtime.displayName}...`;
+      const result = await uploadV2Artifact(pkg, entryFile, {
+        autoStart: false,
+        onProgress: (sent, total) => {
+          if (state.uploadCancelRequested) throw new Error("Upload cancelled.");
+          uploadProgress.value = sent;
+          const pct = Math.min(100, Math.round((sent / total) * 100));
+          output.textContent = `Uploading ${entryFile.name}: ${pct}%`;
+        },
+      });
+      if (state.uploadCancelRequested) throw new Error("Upload cancelled.");
+      uploadProgress.value = uploadProgress.max;
+      output.textContent = `Uploaded ${entryFile.name} to ${runtime.displayName}.`;
+      showNotice(result.message || `${entryFile.name} uploaded and ready to run.`);
+      state.uploadDraft = false;
+      await refresh(false);
+      closeProjectDialog(false);
+      showUploadComplete(kind, 1, result || {});
+    } catch (error) {
+      const cancelled = state.uploadCancelRequested || /cancel/i.test(error.message || "");
+      output.textContent = cancelled ? "Upload cancelled. Choose files or click Retry upload." : (error.message || "Upload failed.");
+      showNotice(cancelled ? "Upload cancelled." : (error.message || "The phone refused the upload."), !cancelled);
+      button.textContent = "Retry upload";
+    } finally {
+      state.uploadActive = false;
+      button.disabled = !selectedUploadFiles().length;
+      if (uploadProgress.value >= uploadProgress.max) {
+        uploadProgress.hidden = true;
+        button.textContent = "Upload project";
+      }
+    }
     return;
   }
   const oversized = files.find(file => file.size > 128 * 1024);
