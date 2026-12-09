@@ -267,23 +267,61 @@ private fun MarketplaceCatalog(
                 }
             }
         }
-        if (section == MarketplaceSection.Discover && query.isBlank()) {
-            item { MarketplaceBanner(colors) }
+        if (!remoteWarning.isNullOrBlank()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onRefresh),
+                    color = colors.elevated,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, colors.warning),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = colors.warning,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            remoteWarning,
+                            modifier = Modifier.padding(start = 8.dp).weight(1f),
+                            color = colors.text,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                }
+            }
         }
         when (state) {
             MarketplaceUiState.Loading -> item {
-                MarketplaceEmpty("Loading marketplace...", colors)
+                MarketplaceEmpty("Loading modules...", colors)
             }
             is MarketplaceUiState.Failed -> item {
                 MarketplaceEmpty(state.message, colors)
             }
             is MarketplaceUiState.Ready -> {
-                if (section == MarketplaceSection.Installed) {
-                    val external = installed.filter { installedItem ->
-                        state.catalog.modules.none {
-                            it.id == installedItem.id || it.id == installedItem.packageName
-                        } && (normalizedQuery.isEmpty() || normalizedQuery in installedItem.name.lowercase())
+                val external = installed.filter { installedItem ->
+                    val notInCatalog = state.catalog.modules.none {
+                        it.id == installedItem.id ||
+                            it.id == installedItem.packageName ||
+                            (it.packageName != null && it.packageName == installedItem.packageName)
                     }
+                    val typeMatches = when (section) {
+                        MarketplaceSection.Discover, MarketplaceSection.Installed -> true
+                        MarketplaceSection.Runtimes -> installedItem.type == MarketplaceModuleType.Runtime
+                        MarketplaceSection.Extensions -> installedItem.type == MarketplaceModuleType.Extension
+                    }
+                    val queryMatches = normalizedQuery.isEmpty() || listOf(
+                        installedItem.name,
+                        installedItem.packageName,
+                        installedItem.summary,
+                    ).any { normalizedQuery in it.lowercase() }
+                    notInCatalog && typeMatches && queryMatches
+                }
+                if (section == MarketplaceSection.Installed) {
                     if (visible.isEmpty() && external.isEmpty()) {
                         item { MarketplaceEmpty("No installed providers match this view.", colors) }
                     }
