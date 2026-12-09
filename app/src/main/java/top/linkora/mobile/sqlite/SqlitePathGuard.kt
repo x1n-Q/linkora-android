@@ -258,3 +258,81 @@ object SqlitePathGuard {
         return canonicalCandidate
     }
 
+    fun resolveExistingBackup(projectRoot: File, backupName: String): File {
+        val clean = backupName.trim()
+        if (!BACKUP_NAME_PATTERN.matches(clean) || !clean.endsWith(".bak.db")) {
+            throw SqlitePathException("Choose a valid SQLite backup file.")
+        }
+        val backupDir = resolveBackupDirectory(projectRoot)
+        if (!backupDir.isDirectory) {
+            throw SqlitePathException("No SQLite backups exist for this project.")
+        }
+        val canonicalBackupDir = backupDir.canonicalFile
+        val target = File(canonicalBackupDir, clean)
+        val targetPath = target.toPath()
+        if (Files.isSymbolicLink(targetPath) || !Files.isRegularFile(targetPath, LinkOption.NOFOLLOW_LINKS)) {
+            throw SqlitePathException("That SQLite backup is no longer available.")
+        }
+        val canonicalTarget = target.canonicalFile
+        requireContained(canonicalBackupDir, canonicalTarget)
+        return canonicalTarget
+    }
+
+    fun listBackups(projectRoot: File): List<SqliteBackupEntry> {
+        val backupDir = runCatching { resolveBackupDirectory(projectRoot) }.getOrNull() ?: return emptyList()
+        if (!backupDir.isDirectory) return emptyList()
+        val canonicalBackupDir = backupDir.canonicalFile
+        return canonicalBackupDir.listFiles()
+            .orEmpty()
+            .asSequence()
+            .filter { child ->
+                val path = child.toPath()
+                !Files.isSymbolicLink(path) &&
+                    Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) &&
+                    BACKUP_NAME_PATTERN.matches(child.name) &&
+                    child.name.endsWith(".bak.db")
+            }
+            .sortedByDescending { it.lastModified() }
+            .take(MAX_LISTED_BACKUPS)
+            .map { file ->
+                SqliteBackupEntry(
+                    name = file.name,
+                    sizeBytes = file.length(),
+                    createdAtEpochMs = file.lastModified(),
+                )
+            }
+            .toList()
+    }
+
+    private val BACKUP_NAME_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    private const val MAX_LISTED_BACKUPS = 32
+
+    private fun ensureNoSymlinkAncestors(directory: File) {
+        var cursor: File? = directory.absoluteFile
+        while (cursor != null) {
+            val path = cursor.toPath()
+            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+                if (Files.isSymbolicLink(path)) {
+                    throw SqlitePathException("Symbolic links are not permitted in project storage.")
+                }
+                break
+            }
+            cursor = cursor.parentFile
+        }
+    }
+
+    private fun requireContained(canonicalRoot: File, canonicalCandidate: File) {
+        if (!isContained(canonicalRoot, canonicalCandidate)) {
+            throw SqlitePathException("Database path escapes the authorized project folder.")
+        }
+    }
+
+    private fun isContained(canonicalRoot: File, canonicalCandidate: File): Boolean {
+        val rootPrefix = if (canonicalRoot.path.endsWith(File.separator)) {
+            canonicalRoot.path
+        } else {
+            canonicalRoot.path + File.separator
+        }
+        return canonicalCandidate.path.startsWith(rootPrefix)
+    }
+}
