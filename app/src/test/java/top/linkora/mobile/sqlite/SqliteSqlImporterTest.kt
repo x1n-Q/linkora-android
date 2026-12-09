@@ -226,3 +226,124 @@ class SqliteSqlImporterTest {
         }
         assertEquals(2, repo.readTable(ProjectKind.Static, "live.db", "items").rows.size)
 
+        // 2. Corrupt/non-SQLite binary file must be rejected without modifying live DB
+        val fakeDb = tempFolder.newFile("fake.db").apply { writeText("not a sqlite database file") }
+        try {
+            repo.importDatabaseFile(
+                kind = ProjectKind.Static,
+                destinationRelativePath = "live.db",
+                stagedFile = fakeDb,
+                fileName = "fake.db",
+                overwriteConfirmed = true,
+            )
+            fail("Expected SqliteQueryException for invalid SQLite header")
+        } catch (_: SqliteQueryException) {
+            // expected
+        }
+        assertEquals(2, repo.readTable(ProjectKind.Static, "live.db", "items").rows.size)
+
+        // 3. Confirmed overwrite creates a verified backup and imports incoming.db cleanly
+        val imported = repo.importDatabaseFile(
+            kind = ProjectKind.Static,
+            destinationRelativePath = "live.db",
+            stagedFile = incomingFile,
+            fileName = "incoming.db",
+            overwriteConfirmed = true,
+        )
+        assertTrue(imported.overwritten)
+        val backupName = requireNotNull(imported.backupName)
+        assertEquals(listOf("replaced_items"), repo.listTables(ProjectKind.Static, "live.db").tables.map { it.name })
+        assertEquals(
+            listOf(listOf("10", "imported-bin")),
+            repo.readTable(ProjectKind.Static, "live.db", "replaced_items").rows,
+        )
+
+        // 4. Restoring the verified backup brings back ALL original WAL data intact!
+        repo.restoreVerifiedBackup(
+            kind = ProjectKind.Static,
+            relativePath = "live.db",
+            backupName = backupName,
+        )
+        assertEquals(listOf("items"), repo.listTables(ProjectKind.Static, "live.db").tables.map { it.name })
+        assertEquals(
+            listOf(listOf("1", "orig-wal-1"), listOf("2", "orig-wal-2")),
+            repo.readTable(ProjectKind.Static, "live.db", "items").rows,
+        )
+    }
+
+    @Test
+    fun importDatabaseFileRollsBackAndVerifiesOriginalDatabaseWhenOverwriteFails() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("recover-ok-project")
+        val stagingRoot = tempFolder.newFolder("recover-ok-staging")
+        val setupRepo = readyRepository(sqlite3!!, projectRoot)
+        val stagingRepo = readyRepository(sqlite3, stagingRoot)
+
+        setupRepo.createDatabase(ProjectKind.Static, "live.db")
+        setupRepo.runQuery(
+            kind = ProjectKind.Static,
+            relativePath = "live.db",
+            rawSql = "PRAGMA journal_mode = WAL; CREATE TABLE keep_me(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO keep_me VALUES (1, 'original-row');",
+            mode = SqliteAccessMode.ReadWrite,
+        )
+        stagingRepo.createDatabase(ProjectKind.Static, "bad_stage.db")
+        stagingRepo.runQuery(
+            kind = ProjectKind.Static,
+            relativePath = "bad_stage.db",
+            rawSql = "CREATE TABLE overwritten_partial(id INTEGER PRIMARY KEY);",
+            mode = SqliteAccessMode.ReadWrite,
+        )
+        val stagedBackup = stagingRepo.createVerifiedBackup(ProjectKind.Static, "bad_stage.db")
+        val stagedFile = SqlitePathGuard.resolveExistingBackup(stagingRoot, stagedBackup.name)
+
+        // Simulate an overwrite that actually mutates target DB and then fails post-overwrite integrity check.
+        // Rollback must invoke real SQLite .restore from backup AND pass real PRAGMA integrity_check.
+        var postOverwriteCheckFailed = false
+        val faultExecutor = object : SqliteCliExecutor() {
+            override fun checkIntegrity(
+                executable: File,
+                databaseFile: File,
+                tempDirectory: File,
+                limits: SqliteExecutionLimits,
+            ) {
+                if (!postOverwriteCheckFailed && databaseFile.name == "live.db") {
+                    postOverwriteCheckFailed = true
+                    throw SqliteQueryException("Simulated post-overwrite integrity check failure")
+                }
+                super.checkIntegrity(executable, databaseFile, tempDirectory, limits)
+            }
+        }
+        val faultRepo = SqliteRepository(
+            inspectPackProvider = {
+                RuntimePackInspection(
+                    spec = RuntimePacks.Sqlite,
+                    state = RuntimePackState.Ready,
+                    message = "SQLite ready",
+                )
+            },
+            projectRootProvider = { projectRoot },
+            projectNameProvider = { "Recovery Project" },
+            tempDirProvider = { tempFolder.newFolder("tmp-${System.nanoTime()}") },
+            executor = faultExecutor,
+            executableProvider = { sqlite3 },
+        )
+
+        try {
+            faultRepo.importDatabaseFile(
+                kind = ProjectKind.Static,
+                destinationRelativePath = "live.db",
+                stagedFile = stagedFile,
+                fileName = "bad_stage.db",
+                overwriteConfirmed = true,
+            )
+            fail("Expected SqliteImportRecoveryException after overwrite failure")
+        } catch (error: SqliteImportRecoveryException) {
+            assertTrue(error.recoveredAndVerified)
+            assertEquals(null, error.recoveryError)
+            assertTrue(error.importError.message.orEmpty().contains("Simulated post-overwrite integrity check failure"))
+            assertTrue(error.message.orEmpty().contains("Restored and verified"))
+            assertTrue(error.message.orEmpty().contains(error.backupName))
+        }
+
