@@ -425,3 +425,124 @@ class SqliteExplorerViewModel(application: Application) : AndroidViewModel(appli
         _uiState.value = _uiState.value.copy(pendingImport = null)
     }
 
+    fun confirmSqlImport() {
+        val state = _uiState.value
+        val pending = state.pendingImport ?: return
+        if (!pending.isBinaryFile && state.selectedDatabase == null) return
+        cancelActiveJob()
+        activeJob = viewModelScope.launch {
+            val targetLabel = if (pending.isBinaryFile) {
+                pending.targetDatabaseName.trim()
+            } else {
+                requireNotNull(state.selectedDatabase)
+            }
+            _uiState.value = state.copy(
+                pendingImport = null,
+                isLoading = true,
+                error = null,
+                message = "Importing ${pending.fileName} into $targetLabel...",
+            )
+            runCatching {
+                runInterruptible(Dispatchers.IO) {
+                    if (pending.isBinaryFile) {
+                        val tempFile = copyUriToTempFile(
+                            uri = pending.uri,
+                            suffix = ".db",
+                            maxBytes = SqliteSqlImporter.MAX_BINARY_IMPORT_BYTES,
+                            label = "SQLite database",
+                        )
+                        try {
+                            val imported = repository.importDatabaseFile(
+                                kind = state.projectKind,
+                                destinationRelativePath = targetLabel,
+                                stagedFile = tempFile,
+                                fileName = pending.fileName,
+                                overwriteConfirmed = pending.willOverwriteExisting,
+                            )
+                            val listResult = repository.listDatabases(state.projectKind)
+                            val tablesResult = repository.listTables(state.projectKind, imported.databasePath)
+                            val backups = runCatching {
+                                repository.listBackups(state.projectKind)
+                            }.getOrDefault(emptyList())
+                            val backupSuffix = imported.backupName?.let { " Verified backup: $it." }.orEmpty()
+                            val msg = "Imported ${imported.fileName} to ${imported.databasePath} " +
+                                "(${imported.tableCount} table${if (imported.tableCount == 1) "" else "s"}, " +
+                                "${imported.durationMs} ms).$backupSuffix"
+                            SqliteImportCompletion(
+                                selectedDatabase = imported.databasePath,
+                                listResult = listResult,
+                                tablesResult = tablesResult,
+                                backups = backups,
+                                message = msg,
+                            )
+                        } finally {
+                            tempFile.delete()
+                        }
+                    } else {
+                        val dbPath = requireNotNull(state.selectedDatabase)
+                        val tempFile = copyUriToTempFile(
+                            uri = pending.uri,
+                            suffix = ".sql",
+                            maxBytes = SqliteSqlImporter.MAX_IMPORT_BYTES,
+                            label = "SQL",
+                        )
+                        try {
+                            val imported = repository.importSqlFile(
+                                kind = state.projectKind,
+                                relativePath = dbPath,
+                                sourceFile = tempFile,
+                                fileName = pending.fileName,
+                                replace = pending.replaceExisting,
+                            )
+                            val listResult = repository.listDatabases(state.projectKind)
+                            val tablesResult = repository.listTables(state.projectKind, dbPath)
+                            val backups = runCatching {
+                                repository.listBackups(state.projectKind)
+                            }.getOrDefault(emptyList())
+                            val backupSuffix = imported.backupName?.let { " Verified backup: $it." }.orEmpty()
+                            val msg = "Imported ${imported.fileName}: ${imported.statements} statement" +
+                                "${if (imported.statements == 1) "" else "s"}, ${imported.tableCount} table" +
+                                "${if (imported.tableCount == 1) "" else "s"} (${imported.durationMs} ms).$backupSuffix"
+                            SqliteImportCompletion(
+                                selectedDatabase = dbPath,
+                                listResult = listResult,
+                                tablesResult = tablesResult,
+                                backups = backups,
+                                message = msg,
+                            )
+                        } finally {
+                            tempFile.delete()
+                        }
+                    }
+                }
+            }.onSuccess { completion ->
+                _uiState.value = _uiState.value.copy(
+                    databases = completion.listResult.databases,
+                    backups = completion.backups,
+                    selectedDatabase = completion.selectedDatabase,
+                    tables = completion.tablesResult.tables,
+                    tablesLimited = completion.tablesResult.limited,
+                    selectedTable = null,
+                    tablePreview = null,
+                    isLoading = false,
+                    message = completion.message,
+                )
+            }.onFailure { error ->
+                if (error is CancellationException) return@onFailure
+                handleFailure(error)
+            }
+        }
+    }
+
+    fun requestRestoreBackup(backup: SqliteBackupEntry) {
+        val state = _uiState.value
+        if (state.selectedDatabase == null) {
+            _uiState.value = state.copy(error = "Select a SQLite database to restore into.")
+            return
+        }
+        _uiState.value = state.copy(
+            pendingRestoreBackup = backup,
+            error = null,
+        )
+    }
+
