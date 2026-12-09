@@ -1,0 +1,263 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-08T06:35:56+00:00",
+  "framework": "Linkora Runtime Device Tests",
+  "build": {
+    "status": "not_run",
+    "reason": "--no-build selected; using existing artifacts."
+  },
+  "profile": "python",
+  "runtimeModel": "binder_module",
+  "devices": [
+    {
+      "serial": "adb-0899237324000471-YlFOjM._adb-tls-connect._tcp",
+      "type": "physical",
+      "manufacturer": "TECNO",
+      "model": "TECNO LG7n",
+      "device": "TECNO-LG7n",
+      "androidRelease": "12",
+      "apiLevel": 31,
+      "status": "passed",
+      "readiness": {
+        "status": "passed",
+        "bootCompleted": true,
+        "packageManagerService": "ready"
+      },
+      "checks": {
+        "apkInstallation": {
+          "status": "passed",
+          "hostAction": "fresh_install",
+          "runtimeAction": "fresh_install",
+          "runtimePackage": "top.linkora.runtime.python.runtimeqa",
+          "runtimeVersionCode": 1,
+          "runtimeVersionName": "3.14.10-1-runtime-qa"
+        },
+        "upgrade": {
+          "status": "not_applicable",
+          "reason": "A version upgrade is only exercised when replacing a different installed runtime with a higher versionCode.",
+          "previousVersionCode": null,
+          "candidateVersionCode": null
+        },
+        "discoveryAndHandshake": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "packDiscoveryAndIntegrity": {
+          "status": "not_applicable",
+          "reason": "This runtime is an independently installed Binder provider, not a code-free pack."
+        },
+        "officialPackTrust": {
+          "status": "not_applicable",
+          "reason": "Core release trust inspection applies to code-free runtime packs, not Binder providers."
+        },
+        "coreExecution": {
+          "status": "not_applicable",
+          "reason": "This runtime executes in its independent provider process, not through a Core runtime pack."
+        },
+        "execution": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "processLifecycle": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "filesystemIsolation": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "filesystemAccess": {
+          "status": "not_applicable",
+          "reason": "Filesystem access is asserted as isolation for this Binder provider."
+        },
+        "networking": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "persistence": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "resourceConsumption": {
+          "status": "passed",
+          "pssStatus": "passed",
+          "cpuStatus": "passed",
+          "cpuReason": null,
+          "sampleCount": 3,
+          "peakPssKb": 97176,
+          "minimumPssKb": 81581,
+          "cpuTimeTicksDelta": 16,
+          "cpuTimeTicksDeltaByPid": {
+            "29381": 16
+          },
+          "cpuTimeDeltaScope": "Observed intervals per PID across the complete instrumentation run, not operation-only CPU time.",
+          "processScope": "independent Binder provider process",
+          "samples": [
+            {
+              "pid": 29286,
+              "processRole": "binder_provider",
+              "pssKb": 97176,
+              "cpuTicks": 258,
+              "sampledAt": "2026-12-08T06:36:22+00:00"
+            },
+            {
+              "pid": 29381,
+              "processRole": "binder_provider",
+              "pssKb": 81581,
+              "cpuTicks": 192,
+              "sampledAt": "2026-12-08T06:36:27+00:00"
+            },
+            {
+              "pid": 29381,
+              "processRole": "binder_provider",
+              "pssKb": 95590,
+              "cpuTicks": 208,
+              "sampledAt": "2026-12-08T06:36:29+00:00"
+            }
+          ]
+        },
+        "instrumentation": {
+          "status": "passed",
+          "totalTestCount": 7,
+          "completedTestCount": 7,
+          "passedTestCount": 7,
+          "skippedTestCount": 0,
+          "failedTestCount": 0,
+          "passedTests": [
+            "installedPackageIsDiscoveredAndCompletesProtocolHandshake",
+            "providerCanBeReactivatedAndReboundAfterProcessStop",
+            "pythonPrivateFilesSurviveRuntimeProcessRestart",
+            "pythonRuntimeImportsStandardLibraryAndRunsUserScript",
+            "pythonRuntimeServesLoopbackHttpFromItsOwnProcess",
+            "runtimeExecutionAndStatusRespondWithinContractLimits",
+            "runtimePrivateFilesystemIsNotReadableByTheHost"
+          ],
+          "skippedTests": [],
+          "failedTests": [],
+          "testResults": {
+            "installedPackageIsDiscoveredAndCompletesProtocolHandshake": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            },
+            "providerCanBeReactivatedAndReboundAfterProcessStop": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            },
+            "pythonPrivateFilesSurviveRuntimeProcessRestart": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+              "statusCode": 0
+            },
+            "pythonRuntimeImportsStandardLibraryAndRunsUserScript": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+              "statusCode": 0
+            },
+            "pythonRuntimeServesLoopbackHttpFromItsOwnProcess": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+              "statusCode": 0
+            },
+            "runtimeExecutionAndStatusRespondWithinContractLimits": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            },
+            "runtimePrivateFilesystemIsNotReadableByTheHost": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            }
+          }
+        }
+      },
+      "logs": {
+        "instrumentation": "INSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\ntop.linkora.mobile.runtime.RuntimeModuleDeviceTest:\nINSTRUMENTATION_STATUS: test=runtimePrivateFilesystemIsNotReadableByTheHost\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=runtimePrivateFilesystemIsNotReadableByTheHost\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=providerCanBeReactivatedAndReboundAfterProcessStop\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=providerCanBeReactivatedAndReboundAfterProcessStop\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=runtimeExecutionAndStatusRespondWithinContractLimits\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=runtimeExecutionAndStatusRespondWithinContractLimits\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=installedPackageIsDiscoveredAndCompletesProtocolHandshake\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=installedPackageIsDiscoveredAndCompletesProtocolHandshake\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\ntop.linkora.mobile.runtime.PythonRuntimeDeviceTest:\nINSTRUMENTATION_STATUS: test=pythonRuntimeImportsStandardLibraryAndRunsUserScript\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=pythonRuntimeImportsStandardLibraryAndRunsUserScript\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonRuntimeServesLoopbackHttpFromItsOwnProcess\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=pythonRuntimeServesLoopbackHttpFromItsOwnProcess\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonPrivateFilesSurviveRuntimeProcessRestart\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=pythonPrivateFilesSurviveRuntimeProcessRestart\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_RESULT: stream=\n\nTime: 7.439\n\nOK (7 tests)\n\n\nINSTRUMENTATION_CODE: -1\n"
+      },
+      "runtimeArtifact": {
+        "packageName": "top.linkora.runtime.python.runtimeqa",
+        "versionCode": 1,
+        "versionName": "3.14.10-1-runtime-qa",
+        "sha256": "7768485e24938e4646cdffb168ea37f215976d77533a4b571c99db4fd377d48d",
+        "path": "/home/xinq/Projects/linkora-runtime-qa/runtime-python/build/outputs/apk/runtimeQa/runtime-python-runtimeQa.apk",
+        "bytes": 13958444
+      },
+      "hostArtifact": {
+        "packageName": "top.linkora.mobile.runtimeqa",
+        "versionCode": 12,
+        "versionName": "0.7.1-runtime-qa",
+        "sha256": "78cbb0d95c4d6844fa84a8c7990b49ff357eabed0334162b2a03c66d04fdb505",
+        "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/runtimeQa/app-runtimeQa.apk",
+        "bytes": 20606622
+      },
+      "runtimeModel": "binder_module",
+      "executionBoundary": "The runtime implementation runs in its independent Android package process and is called over Binder.",
+      "failureCount": 0,
+      "incompleteChecks": [],
+      "failures": [],
+      "cleanup": {
+        "top.linkora.mobile.runtimeqa.test": "removed_fresh_test_install",
+        "top.linkora.runtime.python.runtimeqa": "removed_fresh_test_install",
+        "top.linkora.mobile.runtimeqa": "removed_fresh_test_install"
+      }
+    }
+  ],
+  "untestedMatrixTargets": [
+    {
+      "label": "Android emulator (API 35)",
+      "status": "untested",
+      "reason": "No connected ADB serial was assigned to this expected matrix target."
+    }
+  ],
+  "summary": {
+    "passedDevices": 1,
+    "failedDevices": 0,
+    "partialDevices": 0,
+    "untestedDevices": 1
+  },
+  "policy": {
+    "productionPackagesAreNeverUninstalled": true,
+    "differentInstalledRuntimeIsNotReplacedWithoutOptIn": true,
+    "originalApksAreRestoredAfterOptInReplacement": true,
+    "devicePassRequiresActualInstrumentation": true
+  },
+  "architectureBoundary": "Independent APK, UID, process, and Binder service; Core calls the provider through the module contract.",
+  "instrumentationArtifact": {
+    "status": "passed",
+    "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/androidTest/runtimeQa/app-runtimeQa-androidTest.apk",
+    "sha256": "2fb6f911865e199a6c5e46e25c34fdb04137ba06ea55aa3b06141d2cead59854",
+    "verifiedClasses": [
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#installedPackageIsDiscoveredAndCompletesProtocolHandshake",
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#runtimeExecutionAndStatusRespondWithinContractLimits",
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#runtimePrivateFilesystemIsNotReadableByTheHost",
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#providerCanBeReactivatedAndReboundAfterProcessStop",
+      "top.linkora.mobile.runtime.PythonRuntimeDeviceTest"
+    ]
+  },
+  "adb": {
+    "path": "/home/xinq/Android/Sdk/platform-tools/adb",
+    "onlineDeviceCount": 1
+  },
+  "overall": "partial",
+  "deviceValidation": "performed"
+}
