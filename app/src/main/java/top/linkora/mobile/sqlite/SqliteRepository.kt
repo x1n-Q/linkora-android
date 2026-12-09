@@ -352,3 +352,123 @@ class SqliteRepository(
         return durationMs
     }
 
+    fun importDatabaseFile(
+        kind: ProjectKind,
+        destinationRelativePath: String,
+        stagedFile: File,
+        fileName: String,
+        overwriteConfirmed: Boolean = false,
+        timeoutMs: Long = SqliteCliExecutor.DEFAULT_IMPORT_TIMEOUT_MS,
+    ): SqliteFileImportResult {
+        val executable = requireExecutable()
+        val cleanFileName = SqliteSqlImporter.validateSqliteBinaryFile(stagedFile, fileName)
+        val projectRoot = projectRootProvider(kind)
+        val tempDir = tempDirProvider()
+
+        // Stage validation: verify full SQLite integrity before touching any project DB.
+        executor.checkIntegrity(
+            executable = executable,
+            databaseFile = stagedFile,
+            tempDirectory = tempDir,
+        )
+
+        val normalizedPath = SqlitePathGuard.normalizeRelativePath(
+            destinationRelativePath,
+            appendDefaultExtension = true,
+        )
+        val existing = runCatching {
+            SqlitePathGuard.resolveExistingDatabase(projectRoot, normalizedPath)
+        }.getOrNull()
+
+        if (existing != null) {
+            if (!overwriteConfirmed) {
+                throw SqlitePolicyException(
+                    "A database named $normalizedPath already exists. Confirm overwrite explicitly to back it up and replace it.",
+                )
+            }
+            val backup = createVerifiedBackup(kind, existing.relativePath, timeoutMs)
+            val backupFile = SqlitePathGuard.resolveExistingBackup(projectRoot, backup.name)
+            val durationMs = try {
+                val elapsed = executor.restoreDatabase(
+                    executable = executable,
+                    targetDatabase = existing.file,
+                    sourceBackupOrStaged = stagedFile,
+                    tempDirectory = tempDir,
+                    timeoutMs = timeoutMs,
+                )
+                executor.checkIntegrity(
+                    executable = executable,
+                    databaseFile = existing.file,
+                    tempDirectory = tempDir,
+                )
+                elapsed
+            } catch (importError: Throwable) {
+                val importDetail = importError.message?.takeIf(String::isNotBlank)
+                    ?: importError.javaClass.simpleName
+                val recoveryError = try {
+                    executor.restoreDatabase(
+                        executable = executable,
+                        targetDatabase = existing.file,
+                        sourceBackupOrStaged = backupFile,
+                        tempDirectory = tempDir,
+                        timeoutMs = timeoutMs,
+                    )
+                    executor.checkIntegrity(
+                        executable = executable,
+                        databaseFile = existing.file,
+                        tempDirectory = tempDir,
+                    )
+                    null
+                } catch (rollbackFailure: Throwable) {
+                    rollbackFailure
+                }
+                if (recoveryError == null) {
+                    throw SqliteImportRecoveryException(
+                        message = "Import into ${existing.relativePath} failed ($importDetail). " +
+                            "Restored and verified the original database from backup ${backup.name}.",
+                        importError = importError,
+                        recoveryError = null,
+                        backupName = backup.name,
+                    )
+                } else {
+                    val recoveryDetail = recoveryError.message?.takeIf(String::isNotBlank)
+                        ?: recoveryError.javaClass.simpleName
+                    throw SqliteImportRecoveryException(
+                        message = "Import into ${existing.relativePath} failed ($importDetail), " +
+                            "and automatic recovery from backup ${backup.name} failed ($recoveryDetail). " +
+                            "Recovery could not be verified; do not assume ${existing.relativePath} is intact. " +
+                            "Inspect or manually restore backup ${backup.name}.",
+                        importError = importError,
+                        recoveryError = recoveryError,
+                        backupName = backup.name,
+                    )
+                }
+            }
+            val tableCount = countTables(executable, existing.file, tempDir)
+            return SqliteFileImportResult(
+                databasePath = existing.relativePath,
+                fileName = cleanFileName,
+                overwritten = true,
+                backupName = backup.name,
+                tableCount = tableCount,
+                sizeBytes = existing.file.length(),
+                durationMs = durationMs,
+            )
+        } else {
+            val prepared = SqlitePathGuard.prepareNewDatabase(projectRoot, normalizedPath)
+            val parent = prepared.file.parentFile
+                ?: throw SqlitePathException("Project database storage folder is invalid.")
+            if (!parent.isDirectory) {
+                check(parent.mkdirs() || parent.isDirectory) {
+                    "The project database folder could not be created."
+                }
+            }
+            if (Files.isSymbolicLink(parent.toPath())) {
+                throw SqlitePathException("Symbolic links are not permitted in project storage.")
+            }
+            val durationMs = try {
+                executor.execute(
+                    executable = executable,
+                    databaseFile = prepared.file,
+                    sql = "PRAGMA journal_mode = WAL; PRAGMA user_version = 0;",
+                    mode = SqliteAccessMode.ReadWrite,
