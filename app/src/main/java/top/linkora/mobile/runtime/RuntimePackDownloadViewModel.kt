@@ -44,24 +44,31 @@ data class RuntimeDownloadState(
 data class RuntimeDownloadUiState(
     val downloads: Map<String, RuntimeDownloadState> = RuntimePackCatalog.releases.associate {
         val artifact = RuntimePackCatalog.deviceEntry(it)
-        it.spec.id to RuntimeDownloadState(
-            artifact = artifact,
-            phase = if (artifact.downloadUrl.isBlank()) {
-                RuntimeDownloadPhase.Unavailable
-            } else {
-                RuntimeDownloadPhase.Idle
-            },
-            message = if (artifact.downloadUrl.isBlank()) {
-                "This runtime is not available for ${artifact.abi} yet."
-            } else {
-                "Not downloaded"
-            },
-        )
+        it.spec.id to defaultDownloadState(artifact)
     },
 ) {
     operator fun get(runtimeId: String): RuntimeDownloadState =
         checkNotNull(downloads[runtimeId])
 }
+
+private fun defaultDownloadState(artifact: RuntimePackArtifact): RuntimeDownloadState =
+    if (artifact.downloadUrl.isBlank()) {
+        RuntimeDownloadState(
+            artifact = artifact,
+            phase = RuntimeDownloadPhase.Unavailable,
+            message = if (artifact.abi in artifact.spec.supportedAbis) {
+                "Not published for automatic download yet."
+            } else {
+                "This runtime is not available for ${artifact.abi} yet."
+            },
+        )
+    } else {
+        RuntimeDownloadState(
+            artifact = artifact,
+            phase = RuntimeDownloadPhase.Idle,
+            message = "Not downloaded",
+        )
+    }
 
 class RuntimePackDownloadViewModel(application: Application) : AndroidViewModel(application) {
     private val downloadManager = application.getSystemService(DownloadManager::class.java)
@@ -79,6 +86,7 @@ class RuntimePackDownloadViewModel(application: Application) : AndroidViewModel(
 
     fun download(runtimeId: String) {
         val artifact = RuntimePackCatalog.resolve(runtimeId) ?: return
+        if (artifact.downloadUrl.isBlank()) return
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -131,7 +139,7 @@ class RuntimePackDownloadViewModel(application: Application) : AndroidViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             removeDownloadRecord(artifact)
             installerFile(artifact).delete()
-            update(artifact, RuntimeDownloadState(artifact))
+            update(artifact, defaultDownloadState(artifact))
         }
     }
 
@@ -260,7 +268,7 @@ class RuntimePackDownloadViewModel(application: Application) : AndroidViewModel(
         if (installerFile(artifact).isFile) {
             validateInstaller(artifact, requestInstall = false)
         }
-        else update(artifact, RuntimeDownloadState(artifact))
+        else update(artifact, defaultDownloadState(artifact))
     }
 
     private fun validateInstaller(
