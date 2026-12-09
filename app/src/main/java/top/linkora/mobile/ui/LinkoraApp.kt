@@ -2388,12 +2388,40 @@ private fun CleanProjectListScreen(
             }
         }
         item {
-            val connectorMessage = when (connectorState) {
-                is TunnelConnectorState.Starting -> "Connecting ${connectorState.hostname}"
-                is TunnelConnectorState.Running -> "${connectorState.hostname} is online"
-                is TunnelConnectorState.Reconnecting -> "Reconnecting ${connectorState.hostname}"
-                is TunnelConnectorState.Error -> connectorState.message
-                TunnelConnectorState.Stopped -> "No public connection"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onNewProject),
+                    color = LinkoraTheme.colors.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = LinkoraTheme.colors.brand)
+                        Text("New project", modifier = Modifier.padding(start = 6.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onOpenFolder),
+                    color = LinkoraTheme.colors.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp), tint = LinkoraTheme.colors.textSecondary)
+                        Text("Open folder", modifier = Modifier.padding(start = 6.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
             CleanActivityRow(
                 icon = Icons.Rounded.Public,
