@@ -720,6 +720,8 @@ class PcControlTransportStore internal constructor(
         val address: String,
         val reason: String,
         val updatedAtEpochMs: Long,
+        val tlsFingerprint: String = "",
+        val transportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
     )
 
     fun setListenerState(state: String, address: String, reason: String, nowMs: Long) = synchronized(lock) {
