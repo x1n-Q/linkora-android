@@ -2423,12 +2423,64 @@ private fun CleanProjectListScreen(
                     }
                 }
             }
-            CleanActivityRow(
-                icon = Icons.Rounded.Public,
-                title = "Public connection",
-                message = connectorMessage,
-                active = connectorState is TunnelConnectorState.Running,
-            )
+        }
+        if (hasDaemons) {
+            item { SystemSectionLabel("Background Daemons") }
+            item {
+                CleanListGroup {
+                    if (showMariaDb) {
+                        val mariaDbHost = mariaDbRuntimeState.credentials?.host ?: "127.0.0.1"
+                        val mariaDbPort = mariaDbRuntimeState.credentials?.port ?: 3307
+                        CleanActivityRow(
+                            icon = Icons.Rounded.Storage,
+                            title = "MariaDB",
+                            message = if (mariaDbRuntimeState.isRunning) "$mariaDbHost:$mariaDbPort" else "Stopped",
+                            status = if (mariaDbRuntimeState.isRunning) "Running" else "Stopped",
+                            active = mariaDbRuntimeState.isRunning,
+                            last = !showValkey && !showConnector && !showPanel,
+                        )
+                    }
+                    if (showValkey) {
+                        CleanActivityRow(
+                            icon = Icons.Rounded.Storage,
+                            title = "Valkey",
+                            message = if (valkeyRuntimeState.isRunning) valkeyRuntimeState.endpoint else "Stopped",
+                            status = if (valkeyRuntimeState.isRunning) "Running" else "Stopped",
+                            active = valkeyRuntimeState.isRunning,
+                            last = !showConnector && !showPanel,
+                        )
+                    }
+                    if (showConnector) {
+                        val connectorMessage = when (connectorState) {
+                            is TunnelConnectorState.Starting -> "Connecting ${connectorState.hostname}"
+                            is TunnelConnectorState.Running -> connectorState.hostname
+                            is TunnelConnectorState.Reconnecting -> "Reconnecting ${connectorState.hostname}"
+                            is TunnelConnectorState.Error -> connectorState.message
+                            TunnelConnectorState.Stopped -> "Disconnected"
+                        }
+                        CleanActivityRow(
+                            icon = Icons.Rounded.Public,
+                            title = "Public Connector",
+                            message = connectorMessage,
+                            status = if (connectorState is TunnelConnectorState.Running) "Running" else "Stopped",
+                            active = connectorState is TunnelConnectorState.Running,
+                            last = !showPanel,
+                        )
+                    }
+                    if (showPanel) {
+                        val scheme = if (pcControlState.useHttps) "https" else "http"
+                        val address = pcControlState.lanAddress?.let { "$scheme://$it:${pcControlState.lanPort}" }
+                        CleanActivityRow(
+                            icon = Icons.Rounded.DevicesOther,
+                            title = "LAN Panel",
+                            message = address ?: pcControlState.transportState,
+                            status = if (pcControlState.transportState == "listening") "Listening" else "Starting",
+                            active = pcControlState.transportState == "listening",
+                            last = true,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -2438,14 +2490,16 @@ private fun CleanActivityRow(
     icon: ImageVector,
     title: String,
     message: String,
+    status: String,
     active: Boolean,
+    last: Boolean = false,
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Surface(
-            modifier = Modifier.size(40.dp),
-            color = if (active) Color(0xFFE7F3EC) else ActionSurface,
-            contentColor = if (active) DustyOlive else MutedText,
-            shape = RoundedCornerShape(7.dp),
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
