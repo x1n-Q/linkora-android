@@ -213,3 +213,81 @@ object SqliteQueryPolicy {
         return statements
     }
 
+    private fun tokenize(sql: String): List<Token> {
+        val tokens = mutableListOf<Token>()
+        var i = 0
+        val n = sql.length
+        while (i < n) {
+            val c = sql[i]
+            when {
+                c.isWhitespace() -> i += 1
+                c == '-' && i + 1 < n && sql[i + 1] == '-' -> {
+                    i += 2
+                    while (i < n && sql[i] != '\n') i += 1
+                }
+                c == '/' && i + 1 < n && sql[i + 1] == '*' -> {
+                    i += 2
+                    var closed = false
+                    while (i + 1 < n) {
+                        if (sql[i] == '*' && sql[i + 1] == '/') {
+                            i += 2
+                            closed = true
+                            break
+                        }
+                        i += 1
+                    }
+                    if (!closed) {
+                        throw SqlitePolicyException("Unterminated block comment in SQL query.")
+                    }
+                }
+                c == '\'' || c == '"' || c == '`' -> {
+                    val quote = c
+                    i += 1
+                    val start = i
+                    var closed = false
+                    while (i < n) {
+                        if (sql[i] == quote) {
+                            if (i + 1 < n && sql[i + 1] == quote) {
+                                i += 2
+                            } else {
+                                closed = true
+                                i += 1
+                                break
+                            }
+                        } else {
+                            i += 1
+                        }
+                    }
+                    if (!closed) {
+                        throw SqlitePolicyException("Unterminated quoted string or identifier in SQL query.")
+                    }
+                    tokens += Token(TokenKind.Quoted, sql.substring(start, i - 1))
+                }
+                c == '[' -> {
+                    i += 1
+                    val start = i
+                    while (i < n && sql[i] != ']') i += 1
+                    if (i >= n) {
+                        throw SqlitePolicyException("Unterminated bracket identifier in SQL query.")
+                    }
+                    tokens += Token(TokenKind.Quoted, sql.substring(start, i))
+                    i += 1
+                }
+                c == ';' -> {
+                    tokens += Token(TokenKind.Semicolon, ";")
+                    i += 1
+                }
+                c.isLetter() || c == '_' -> {
+                    val start = i
+                    while (i < n && (sql[i].isLetterOrDigit() || sql[i] == '_')) i += 1
+                    tokens += Token(TokenKind.Word, sql.substring(start, i))
+                }
+                else -> {
+                    tokens += Token(TokenKind.Symbol, c.toString())
+                    i += 1
+                }
+            }
+        }
+        return tokens
+    }
+}
