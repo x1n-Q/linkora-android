@@ -508,10 +508,69 @@ fun LinkoraApp(
                 onSetUseHttps = onSetUseHttps,
             )
 
+            CleanRoute.DatabaseHub -> {
+                DatabaseHubScreen(
+                    snapshot = databaseHubSnapshot,
+                    selectedProjectKind = databaseHubProjectKind,
+                    activeProjectKind = workspace?.kind,
+                    mariaDbRuntimeState = mariaDbRuntimeState,
+                    valkeyRuntimeState = valkeyRuntimeState,
+                    installingMarketplaceIds = marketplaceInstallingIds,
+                    onBack = { route = returnRoute },
+                    onSelectProjectKind = { databaseHubProjectKind = it },
+                    onOpenSqlite = { kind ->
+                        explorerReturnRoute = CleanRoute.DatabaseHub
+                        onOpenSqliteExplorer(kind)
+                        route = CleanRoute.SqliteExplorer
+                    },
+                    onStartMariaDb = onStartMariaDb,
+                    onRestartMariaDb = onRestartMariaDb,
+                    onStopMariaDb = onStopMariaDb,
+                    onOpenMariaDbExplorer = {
+                        explorerReturnRoute = CleanRoute.DatabaseHub
+                        onRefreshDatabaseExplorer()
+                        route = CleanRoute.DatabaseExplorer
+                    },
+                    onStartValkey = onStartValkey,
+                    onRestartValkey = onRestartValkey,
+                    onStopValkey = onStopValkey,
+                    onOpenValkeyExplorer = {
+                        explorerReturnRoute = CleanRoute.DatabaseHub
+                        onRefreshValkeyExplorer()
+                        route = CleanRoute.ValkeyExplorer
+                    },
+                    onInstallMarketplaceListing = { listing ->
+                        marketplaceRuntimeId(listing, runtimePackState)?.let { runtimeId ->
+                            onDownloadRuntime(runtimeId)
+                            openRuntimeManager(CleanRoute.DatabaseHub)
+                        } ?: onInstallMarketplace(listing)
+                    },
+                    onOpenMarketplace = {
+                        destination = MainDestination.Marketplace
+                        route = CleanRoute.Main
+                    },
+                    onOpenRuntimeManager = { openRuntimeManager(CleanRoute.DatabaseHub) },
+                    onOpenExternalProvider = { provider ->
+                        onOpenInstalledProvider(
+                            MarketplaceInstalledItem(
+                                id = provider.id,
+                                name = provider.displayName,
+                                packageName = provider.packageName,
+                                version = provider.version,
+                                type = MarketplaceModuleType.Runtime,
+                                status = "Ready",
+                                openAction = provider.openAction,
+                                summary = provider.statusSummary,
+                            ),
+                        )
+                    },
+                )
+            }
+
             CleanRoute.DatabaseExplorer -> {
                 DatabaseExplorerScreen(
                     state = databaseExplorerState,
-                    onBack = { route = CleanRoute.Project },
+                    onBack = { route = explorerReturnRoute },
                     onRefresh = onRefreshDatabaseExplorer,
                     onSetMode = onSetDatabaseExplorerMode,
                     onShowTables = onShowDatabaseTables,
