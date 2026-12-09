@@ -718,3 +718,96 @@ private class OrderedJsonParser(private val text: String) {
         }
     }
 
+    private fun parseGenericArray(): List<Any?> {
+        expect('[')
+        skipWhitespace()
+        val items = mutableListOf<Any?>()
+        if (peek() == ']') {
+            pos += 1
+            return items
+        }
+        while (true) {
+            skipWhitespace()
+            items += parseValue()
+            skipWhitespace()
+            when (peek()) {
+                ',' -> pos += 1
+                ']' -> {
+                    pos += 1
+                    return items
+                }
+                else -> throw SqliteQueryException("SQLite returned malformed JSON output.")
+            }
+        }
+    }
+
+    private fun parseString(): String {
+        expect('"')
+        val out = StringBuilder()
+        while (pos < text.length) {
+            val c = text[pos++]
+            when (c) {
+                '"' -> return out.toString()
+                '\\' -> {
+                    if (pos >= text.length) {
+                        throw SqliteQueryException("SQLite returned truncated JSON output.")
+                    }
+                    when (val esc = text[pos++]) {
+                        '"' -> out.append('"')
+                        '\\' -> out.append('\\')
+                        '/' -> out.append('/')
+                        'b' -> out.append('\b')
+                        'f' -> out.append('\u000C')
+                        'n' -> out.append('\n')
+                        'r' -> out.append('\r')
+                        't' -> out.append('\t')
+                        'u' -> {
+                            if (pos + 4 > text.length) {
+                                throw SqliteQueryException("SQLite returned truncated JSON escape.")
+                            }
+                            val hex = text.substring(pos, pos + 4)
+                            pos += 4
+                            val code = hex.toIntOrNull(16)
+                                ?: throw SqliteQueryException("SQLite returned invalid JSON escape.")
+                            out.append(code.toChar())
+                        }
+                        else -> out.append(esc)
+                    }
+                }
+                else -> out.append(c)
+            }
+        }
+        throw SqliteQueryException("SQLite returned truncated JSON output.")
+    }
+
+    private fun parseNumber(): String {
+        val start = pos
+        if (peek() == '-') pos += 1
+        while (pos < text.length && text[pos] in "0123456789.eE+-") {
+            pos += 1
+        }
+        return text.substring(start, pos)
+    }
+
+    private fun expect(expected: Char) {
+        if (pos >= text.length || text[pos] != expected) {
+            throw SqliteQueryException("SQLite returned malformed JSON output.")
+        }
+        pos += 1
+    }
+
+    private fun expectLiteral(literal: String) {
+        if (!text.startsWith(literal, pos)) {
+            throw SqliteQueryException("SQLite returned malformed JSON output.")
+        }
+        pos += literal.length
+    }
+
+    private fun peek(): Char? = text.getOrNull(pos)
+
+    private fun skipWhitespace() {
+        while (pos < text.length && text[pos].isWhitespace()) {
+            pos += 1
+        }
+    }
+}
