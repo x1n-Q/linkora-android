@@ -452,3 +452,117 @@ fun SqliteExplorerScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
                                         }
+                                        SqliteActionButton(
+                                            label = if (state.allowWrites) "Switch read-only" else "Enable writes",
+                                            onClick = {
+                                                if (state.allowWrites) {
+                                                    onSetAllowWrites(false)
+                                                } else {
+                                                    showWriteConfirmDialog = true
+                                                }
+                                            },
+                                            enabled = !state.isLoading,
+                                            primary = false,
+                                        )
+                                    }
+                                }
+                            }
+                            item {
+                                OutlinedTextField(
+                                    value = state.query,
+                                    onValueChange = onUpdateQuery,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("SQL query") },
+                                    minLines = 5,
+                                    maxLines = 12,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    enabled = !state.isLoading,
+                                )
+                            }
+                            item {
+                                SqliteActionButton(
+                                    label = if (state.allowWrites) "Run SQL" else "Run read-only query",
+                                    onClick = onRunQuery,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !state.isLoading,
+                                )
+                            }
+                            state.queryResult?.let { result ->
+                                item {
+                                    SqliteResultGrid(
+                                        columns = result.columns,
+                                        rows = result.rows,
+                                        emptyText = result.message,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (state.backups.isNotEmpty()) {
+                        item {
+                            SqliteBackupsCard(
+                                backups = state.backups,
+                                targetDatabase = state.selectedDatabase,
+                                isLoading = state.isLoading,
+                                onRestoreBackup = onRequestRestoreBackup,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SqlitePackStatusCard(
+    inspection: RuntimePackInspection,
+    onOpenRuntimeManager: () -> Unit,
+    onRefresh: () -> Unit,
+    isLoading: Boolean,
+) {
+    val heading = when (inspection.state) {
+        RuntimePackState.Missing -> "SQLite is not installed"
+        RuntimePackState.Invalid -> "SQLite failed verification"
+        RuntimePackState.Incompatible -> "SQLite is unsupported on this device"
+        RuntimePackState.Checking -> "Checking SQLite"
+        RuntimePackState.Ready -> "SQLite ready"
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(
+            1.dp,
+            if (inspection.state == RuntimePackState.Invalid) LinkoraTheme.colors.brand else LinkoraTheme.colors.border,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(heading, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = inspection.message,
+                color = if (inspection.state == RuntimePackState.Invalid) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SqliteActionButton(
+                    label = "Open runtimes",
+                    onClick = onOpenRuntimeManager,
+                    primary = true,
+                )
+                SqliteActionButton(
+                    label = "Recheck",
+                    onClick = onRefresh,
+                    enabled = !isLoading,
+                    primary = false,
+                )
+            }
+        }
+    }
+}
+
