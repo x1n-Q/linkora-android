@@ -2358,8 +2358,39 @@ function renderValkeyDatabase(availability) {
     ${workspace}${logsBlock}`;
 }
 function renderDatabase() {
+  const availability = databaseProviderAvailability();
+  if (!availability.mariadb.ready && !availability.sqlite.ready && !availability.postgresql.ready && !availability.valkey.ready) {
+    return renderDatabaseEmptyState(availability);
+  }
+  const engineReady = (engine) => (
+    (engine === "sqlite" && availability.sqlite.ready) ||
+    (engine === "mariadb" && availability.mariadb.ready) ||
+    (engine === "valkey" && availability.valkey.ready) ||
+    (engine === "postgresql" && availability.postgresql.ready)
+  );
+  if (!engineReady(state.databaseEngine)) {
+    if (availability.sqlite.ready) {
+      state.databaseEngine = "sqlite";
+      if (state.sqlite.databases == null && !state.sqlite.loading) setTimeout(() => loadSqliteDatabases(false), 0);
+    } else if (availability.mariadb.ready) {
+      state.databaseEngine = "mariadb";
+    } else if (availability.valkey.ready) {
+      state.databaseEngine = "valkey";
+      if (availability.valkey.runtime?.running && state.valkey.keys == null && !state.valkey.loading) {
+        setTimeout(() => loadValkeyKeys(false), 0);
+      }
+    } else if (availability.postgresql.ready) {
+      state.databaseEngine = "postgresql";
+      if (availability.postgresql.runtime?.running && state.postgres.tables == null && !state.postgres.loading) {
+        setTimeout(() => loadPostgresTables(false), 0);
+      }
+    }
+  }
+  if (state.databaseEngine === "sqlite") return renderSqliteDatabase(availability);
+  if (state.databaseEngine === "valkey") return renderValkeyDatabase(availability);
+  if (state.databaseEngine === "postgresql") return renderPostgresqlDatabase(availability);
   const database = state.data.database || {};
-  const installed = database.installState === "installed";
+  const installed = availability.mariadb.ready;
   const running = !!database.running;
   const tables = state.databaseTables?.tables || [];
   const selected = state.databaseTable;
@@ -2373,19 +2404,30 @@ function renderDatabase() {
     ? `<div class="database-preview-head"><div><p class="eyebrow">Table preview</p><h3>${esc(selected.table)}</h3><p>${esc((selected.rows || []).length)} row${(selected.rows || []).length === 1 ? "" : "s"}${selected.truncated ? " shown, result truncated" : ""}</p></div><button class="button secondary" type="button" data-database-table="${esc(selected.table)}">Refresh table</button></div>
       <div class="database-result">${table((selected.columns || []).map(column => `${column.name} (${column.type})`), previewRows)}</div>`
     : empty(tables.length ? "Choose a table to preview its rows." : "No application tables exist yet. Start your project once, then refresh.");
-  const browser = !installed
-    ? `<section class="panel">${empty("Install the MariaDB Runtime Pack on the phone before browsing databases.")}<div class="panel-footer"><a class="button secondary button-link" href="#runtimes">View runtimes</a></div></section>`
-    : !running
-      ? `<section class="panel">${empty("MariaDB is stopped. Start it to inspect databases stored on this phone.")}<div class="panel-footer"><button class="button" type="button" data-action="database/start">Start MariaDB</button></div></section>`
-      : `<div class="database-browser-grid"><section class="panel database-table-panel"><div class="panel-title-row"><div><h3>${esc(state.databaseTables?.databaseName || database.databaseName || "linkora")}</h3><p class="status-copy">${tables.length} table${tables.length === 1 ? "" : "s"} on this phone${state.databaseTables?.limited ? ", first 1,000 shown" : ""}</p></div><button class="button secondary" type="button" data-database-refresh>Refresh</button></div><label class="field database-search">Find a table<input type="search" placeholder="Search table names" data-database-search></label><div class="database-table-list">${state.databaseLoading && !state.databaseTables ? '<div class="loading compact">Reading tables...</div>' : (tableItems || empty("No tables found."))}</div></section><section class="panel database-preview-panel">${state.databaseLoading && !selected ? '<div class="loading">Reading the database...</div>' : preview}</section></div>`;
-  return `<div class="section-head"><div><h2>Database browser</h2><p>Inspect MariaDB tables and rows stored by projects on this Android phone.</p></div>${running ? badge("Read only") : badge(installed ? "Stopped" : "Runtime missing", false)}</div>
-    <section class="panel database-summary"><dl class="facts"><dt>Engine</dt><dd>${esc(database.engine || "MariaDB")}</dd><dt>Version</dt><dd>${esc(database.version || "--")}</dd><dt>Database</dt><dd>${esc(database.databaseName || "linkora")}</dd><dt>Binding</dt><dd>${running ? `${esc(database.host)}:${esc(database.port)}` : "Not listening"}</dd><dt>Access</dt><dd>Managed through this phone panel</dd></dl><div class="action-row"><button class="button" type="button" data-action="database/start" ${running || !installed ? "disabled" : ""}>Start</button><button class="button danger" type="button" data-action="database/stop" ${running ? "" : "disabled"}>Stop</button></div>${running ? `<div class="database-import-inline database-page-import" data-database-import-area><div><strong>Import SQL dump</strong><small>Restore an existing MariaDB or MySQL database on this phone.</small></div><label class="database-replace"><input type="checkbox" data-database-import-replace> Replace current tables</label><label class="button secondary file-button">Choose .sql file<input type="file" accept=".sql,text/sql,application/sql" data-database-import></label><span class="database-import-status" data-database-import-status>Maximum file size: 64 MB.</span></div>` : ""}</section><div class="database-browser-space"></div>${browser}`;
+  const browser = !running
+    ? `<section class="panel">${empty("MariaDB is stopped. Start it explicitly to inspect databases stored on this phone.")}<div class="panel-footer"><button class="button" type="button" data-action="database/start">Start MariaDB</button></div></section>`
+    : `<div class="database-browser-grid"><section class="panel database-table-panel"><div class="panel-title-row"><div><h3>${esc(state.databaseTables?.databaseName || database.databaseName || "linkora")}</h3><p class="status-copy">${tables.length} table${tables.length === 1 ? "" : "s"} on this phone${state.databaseTables?.limited ? ", first 1,000 shown" : ""}</p></div><button class="button secondary" type="button" data-database-refresh>Refresh</button></div><label class="field database-search">Find a table<input type="search" placeholder="Search table names" data-database-search></label><div class="database-table-list">${state.databaseLoading && !state.databaseTables ? '<div class="loading compact">Reading tables...</div>' : (tableItems || empty("No tables found."))}</div></section><section class="panel database-preview-panel">${state.databaseLoading && !selected ? '<div class="loading">Reading the database...</div>' : preview}</section></div>`;
+  return `<div class="section-head"><div><h2>Database browser</h2><p>Local MariaDB server tables and rows on this Android phone (read-only browsing).</p></div>${running ? badge("Read only") : badge("Stopped", false)}</div>
+    ${renderDatabaseEngineSwitcher(availability)}
+    <div class="database-browser-space"></div>
+    <section class="panel database-summary"><dl class="facts"><dt>Engine</dt><dd>${esc(database.engine || "MariaDB")}</dd><dt>Version</dt><dd>${esc(database.version || "--")}</dd><dt>Database</dt><dd>${esc(database.databaseName || "linkora")}</dd><dt>Binding</dt><dd>${running ? `${esc(database.host)}:${esc(database.port)}` : "Not listening"}</dd><dt>Access</dt><dd>Loopback only; managed through this panel</dd></dl><div class="action-row"><button class="button" type="button" data-action="database/start" ${running || !installed ? "disabled" : ""}>Start</button><button class="button danger" type="button" data-action="database/stop" ${running ? "" : "disabled"}>Stop</button></div>${running ? `<div class="database-import-inline database-page-import" data-database-import-area><div><strong>Import SQL dump (additive)</strong><small>Import a MariaDB or MySQL .sql dump on this phone. Replacing existing tables is disabled until a complete verified backup workflow is available.</small></div><label class="button secondary file-button">Choose .sql file<input type="file" accept=".sql,text/sql,application/sql" data-database-import></label><span class="database-import-status" data-database-import-status>Additive import only. Maximum file size: 64 MB.</span></div>` : ""}</section><div class="database-browser-space"></div>${browser}`;
 }
 function renderNetwork() {
   const n = state.data.network || {};
-  const ports = (n.ports || []).map(p => `<tr><td>${esc(p.service)}</td><td>${esc(p.bindHost)}:${esc(p.port)}</td><td>${esc(p.protocol)}</td><td>${p.listening ? badge("Listening") : badge("Closed", false)}</td><td>${esc(p.scope)}</td></tr>`);
+  const copyBtn = (val, label = "Copy") => val
+    ? `<button class="inline-copy-btn" type="button" data-copy-text="${esc(val)}">${esc(label)}</button>`
+    : "";
+  const ports = (n.ports || []).map(p => {
+    const binding = `${p.bindHost}:${p.port}`;
+    return `<tr><td>${esc(p.service)}</td><td><code>${esc(binding)}</code> ${copyBtn(binding)}</td><td>${esc(p.protocol)}</td><td>${p.listening ? badge("Listening") : badge("Closed", false)}</td><td>${esc(p.scope)}</td></tr>`;
+  });
   const interfaces = (n.interfaces || []).map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.ipv4 || "--")}</td><td>${esc(i.ipv6 || "--")}</td><td>${i.up ? badge("Up") : badge("Down", false)}</td></tr>`);
-  return `<div class="section-head"><div><h2>Network</h2><p>${esc(n.scopeNote || "Phone network status")}</p></div>${badge(n.hostingAccess || "device only", n.hostingAccess !== "device_only")}</div><section class="panel"><dl class="facts"><dt>Panel address</dt><dd>${esc(location.origin)}</dd><dt>Project URL</dt><dd>${esc(n.localNetworkUrl || "Not exposed")}</dd><dt>Tunnel</dt><dd>${esc(n.tunnelState || "Stopped")}${n.tunnelHostname ? ` | ${esc(n.tunnelHostname)}` : ""}</dd></dl></section><div style="height:14px"></div>${table(["Service", "Binding", "Protocol", "State", "Scope"], ports)}<div style="height:14px"></div>${table(["Interface", "IPv4", "IPv6", "State"], interfaces)}`;
+  return `<div class="section-head"><div><h2>Network</h2><p>${esc(n.scopeNote || "Phone network status")}</p></div>${badge(n.hostingAccess || "device only", n.hostingAccess !== "device_only")}</div>
+    <section class="panel"><dl class="facts">
+      <dt>Panel address</dt><dd><code>${esc(location.origin)}</code> ${copyBtn(location.origin)}</dd>
+      <dt>Project URL</dt><dd>${n.localNetworkUrl ? `<code>${esc(n.localNetworkUrl)}</code> ${copyBtn(n.localNetworkUrl)}` : "Not exposed"}</dd>
+      <dt>Tunnel</dt><dd>${esc(n.tunnelState || "Stopped")}${n.tunnelHostname ? ` | ${esc(n.tunnelHostname)}` : ""}</dd>
+    </dl></section><div style="height:14px"></div>${table(["Service", "Binding", "Protocol", "State", "Scope"], ports)}<div style="height:14px"></div>${table(["Interface", "IPv4", "IPv6", "State"], interfaces)}`;
 }
 function renderLogs() {
   const lines = state.data.logs?.lines || [];
