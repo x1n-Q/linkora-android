@@ -76,20 +76,76 @@ fun DatabaseExplorerScreen(
     onDismissSqlImport: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val sidePadding = ((maxWidth - 720.dp) / 2).coerceAtLeast(18.dp)
+    var tableSearch by rememberSaveable { mutableStateOf("") }
+
+    state.pendingImport?.let { pending ->
+        AlertDialog(
+            onDismissRequest = onDismissSqlImport,
+            containerColor = LinkoraTheme.colors.surface,
+            title = { Text("Import SQL into MariaDB?") },
+            text = {
+                Text(
+                    "Additive import of ${pending.fileName} into MariaDB (existing tables are not dropped).",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmSqlImport) {
+                    Text("Import", color = LinkoraTheme.colors.brand, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSqlImport) {
+                    Text("Cancel", color = LinkoraTheme.colors.textPrimary)
+                }
+            },
+        )
+    }
+
+    Scaffold(
+        containerColor = LinkoraTheme.colors.canvas,
+        topBar = {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.surface,
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .height(58.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        text = "MariaDB",
+                        modifier = Modifier.padding(start = 6.dp).weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    IconButton(onClick = onChooseSqlImport, enabled = !state.isLoading) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = "Import SQL", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = onRefresh, enabled = !state.isLoading) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        },
+    ) { scaffoldPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = sidePadding,
-                top = 18.dp,
-                end = sidePadding,
-                bottom = 28.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(scaffoldPadding)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Row(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
