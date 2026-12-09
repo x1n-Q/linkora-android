@@ -1,0 +1,115 @@
+package top.linkora.mobile.ui.database
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import top.linkora.mobile.runtime.RuntimePackInspection
+import top.linkora.mobile.runtime.RuntimePackState
+import top.linkora.mobile.sqlite.SqliteBackupEntry
+import top.linkora.mobile.sqlite.SqliteDatabaseEntry
+import top.linkora.mobile.sqlite.SqliteExplorerState
+import top.linkora.mobile.sqlite.SqliteExplorerTab
+import top.linkora.mobile.sqlite.SqliteTableInfo
+import top.linkora.mobile.ui.theme.LinkoraTheme
+
+@Composable
+fun SqliteExplorerScreen(
+    state: SqliteExplorerState,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenRuntimeManager: () -> Unit,
+    onSelectDatabase: (String) -> Unit,
+    onUpdateNewDatabaseName: (String) -> Unit,
+    onCreateDatabase: () -> Unit,
+    onSetTab: (SqliteExplorerTab) -> Unit,
+    onShowAllTables: () -> Unit,
+    onSelectTable: (String) -> Unit,
+    onUpdateQuery: (String) -> Unit,
+    onSetAllowWrites: (Boolean) -> Unit,
+    onRunQuery: () -> Unit,
+    onChooseSqlImport: () -> Unit,
+    onUpdateImportTargetName: (String) -> Unit,
+    onSetImportReplace: (Boolean) -> Unit,
+    onConfirmSqlImport: () -> Unit,
+    onDismissSqlImport: () -> Unit,
+    onRequestRestoreBackup: (SqliteBackupEntry) -> Unit,
+    onConfirmRestoreBackup: () -> Unit,
+    onDismissRestoreBackup: () -> Unit,
+    onCancelOperation: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    var showWriteConfirmDialog by remember { mutableStateOf(false) }
+
+    if (showWriteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showWriteConfirmDialog = false },
+            title = { Text("Enable SQLite writes?") },
+            text = {
+                Text(
+                    "Write mode allows CREATE, INSERT, UPDATE, DELETE, and transactions against " +
+                        "${state.selectedDatabase ?: "this database"}. Queries remain restricted to " +
+                        "this project database file.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showWriteConfirmDialog = false
+                        onSetAllowWrites(true)
+                    },
+                ) {
+                    Text("Enable writes", color = LinkoraTheme.colors.brand)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWriteConfirmDialog = false }) {
+                    Text("Keep read-only", color = LinkoraTheme.colors.textPrimary)
+                }
+            },
+        )
+    }
+
