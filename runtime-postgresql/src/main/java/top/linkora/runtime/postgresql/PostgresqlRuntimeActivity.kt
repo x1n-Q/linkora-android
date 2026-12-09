@@ -543,55 +543,54 @@ class PostgresqlRuntimeActivity : Activity() {
         }
     }
 
-    private fun updateControlStates() {
-        val connected = runtime != null
-        startButton.isEnabled = connected && !busy && !serverRunning
-        restartButton.isEnabled = connected && !busy && serverRunning
-        stopButton.isEnabled = connected && !busy && serverRunning
-        refreshButton.isEnabled = connected && !busy
-        runSqlButton.isEnabled = connected && !busy && serverRunning
-        applyButtonAppearance(startButton, primary = true, destructive = false)
-        applyButtonAppearance(restartButton, primary = false, destructive = false)
-        applyButtonAppearance(stopButton, primary = false, destructive = true)
-        applyButtonAppearance(refreshButton, primary = false, destructive = false)
-        applyButtonAppearance(runSqlButton, primary = true, destructive = false)
-    }
-
     private fun renderCredentials() {
         val creds = lastCredentials
         if (creds == null) {
-            credentialsView.text = "Start PostgreSQL once to initialize local SCRAM credentials."
-            togglePasswordButton.isEnabled = false
-            copyUriButton.isEnabled = false
-            applyButtonAppearance(togglePasswordButton, primary = false, destructive = false)
-            applyButtonAppearance(copyUriButton, primary = false, destructive = false)
+            credentialsView.text = "Start server to initialize credentials."
+            togglePasswordButton.text = "Show password"
             return
         }
         val host = creds["host"] ?: "127.0.0.1"
         val port = creds["port"] ?: "5432"
-        val user = creds["username"] ?: "linkora"
+        val user = creds["user"] ?: "linkora"
         val database = creds["database"] ?: "postgres"
         val password = creds["password"].orEmpty()
-        val displayedPassword = if (showPassword) password else "••••••••••••••••"
-        credentialsView.text = "Host:     $host\nPort:     $port\nUser:     $user\nDatabase: $database\nPassword: $displayedPassword"
-        togglePasswordButton.isEnabled = true
+        val maskedPassword = if (showPassword || password.isBlank()) password else "•".repeat(16)
+        credentialsView.text = buildString {
+            appendLine("Host:     $host")
+            appendLine("Port:     $port")
+            appendLine("User:     $user")
+            appendLine("Database: $database")
+            append("Password: $maskedPassword")
+        }
         togglePasswordButton.text = if (showPassword) "Hide password" else "Show password"
-        copyUriButton.isEnabled = true
-        applyButtonAppearance(togglePasswordButton, primary = false, destructive = false)
-        applyButtonAppearance(copyUriButton, primary = false, destructive = false)
     }
 
     private fun copyConnectionUri() {
-        val creds = lastCredentials ?: return
-        val host = creds["host"] ?: "127.0.0.1"
-        val port = creds["port"] ?: "5432"
-        val user = creds["username"] ?: "linkora"
-        val database = creds["database"] ?: "postgres"
-        val password = creds["password"].orEmpty()
-        val uri = "postgresql://$user:$password@$host:$port/$database"
-        val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText("PostgreSQL URI", uri))
-        Toast.makeText(this, "PostgreSQL connection URI copied", Toast.LENGTH_SHORT).show()
+        val uri = lastCredentials?.get("uri").orEmpty()
+        if (uri.isBlank()) {
+            Toast.makeText(this, "Start server first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("PostgreSQL URI", uri))
+        Toast.makeText(this, "Connection URI copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateControlStates() {
+        val connected = runtime != null
+        val idle = connected && !busy
+        startButton.isEnabled = idle && !serverRunning
+        restartButton.isEnabled = idle && serverRunning
+        stopButton.isEnabled = idle && serverRunning
+        refreshButton.isEnabled = idle
+        runSqlButton.isEnabled = idle && serverRunning
+        togglePasswordButton.isEnabled = lastCredentials != null
+        copyUriButton.isEnabled = lastCredentials != null
+        listOf(
+            startButton, restartButton, stopButton, refreshButton,
+            runSqlButton, togglePasswordButton, copyUriButton,
+        ).forEach { it.alpha = if (it.isEnabled) 1f else 0.45f }
     }
 
     private fun setBadge(label: String, state: Int) {
