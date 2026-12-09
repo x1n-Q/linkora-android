@@ -712,3 +712,162 @@ class PcControlV2RuntimeBridge(context: Context) {
             .put("truncated", rowObjects.size >= 100)
     }
 
+    private fun quoteIdent(identifier: String): String =
+        "\"${identifier.replace("\"", "\"\"")}\""
+
+    private fun pinRuntimeConnection(provider: DiscoveredV2Runtime) {
+        if (pinnedConnections.containsKey(provider.packageName)) return
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+            override fun onServiceDisconnected(name: ComponentName?) {
+                pinnedConnections.remove(provider.packageName)
+            }
+        }
+        val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION)
+            .setComponent(ComponentName(provider.packageName, provider.serviceClassName))
+        val bound = runCatching {
+            appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+        if (bound) {
+            pinnedConnections.putIfAbsent(provider.packageName, connection)?.let {
+                runCatching { appContext.unbindService(connection) }
+            }
+        }
+    }
+
+    private fun unpinRuntimeConnection(packageName: String) {
+        pinnedConnections.remove(packageName)?.let { connection ->
+            runCatching { appContext.unbindService(connection) }
+        }
+    }
+
+    private fun ensurePostgresForegroundReady(provider: DiscoveredV2Runtime) {
+        val startIntent = Intent()
+            .setComponent(ComponentName(provider.packageName, provider.serviceClassName))
+            .setAction("top.linkora.runtime.postgresql.START")
+        runCatching { startForegroundRuntimeService(startIntent) }
+    }
+
+    private fun startForegroundRuntimeService(intent: Intent) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appContext.startForegroundService(intent)
+            } else {
+                appContext.startService(intent)
+            }
+        } catch (error: Exception) {
+            if (Build.VERSION.SDK_INT >= 31 && error is ForegroundServiceStartNotAllowedException) {
+                throw PcControlServerBlockedException(BACKGROUND_BLOCKED)
+            }
+            throw error
+        }
+    }
+
+    private fun invokeRuntimeAction(
+        provider: DiscoveredV2Runtime,
+        request: Map<String, String>,
+    ): Map<String, String>? = withBoundRuntime(provider) { runtime ->
+        LinkoraModuleWire.decode(runtime.execute(LinkoraModuleWire.encode(request)))
+    }
+
+    private fun <T> withBoundRuntime(
+        provider: DiscoveredV2Runtime,
+        timeoutMs: Long = BIND_TIMEOUT_MS,
+        block: (ILinkoraRuntime) -> T,
+    ): T? {
+        val latch = CountDownLatch(1)
+        var binder: ILinkoraRuntime? = null
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                binder = service?.let { ILinkoraRuntime.Stub.asInterface(it) }
+                latch.countDown()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                binder = null
+            }
+        }
+        val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION)
+            .setComponent(ComponentName(provider.packageName, provider.serviceClassName))
+        val bound = runCatching {
+            appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+        if (!bound) return null
+        return try {
+            if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return null
+            val service = binder ?: return null
+            block(service)
+        } finally {
+            runCatching { appContext.unbindService(connection) }
+        }
+    }
+
+    private fun buildActionPayload(
+        provider: DiscoveredV2Runtime,
+        action: String,
+        fields: Map<String, String>,
+    ): JSONObject {
+        val status = fields["status"].orEmpty()
+        val ok = status != "error" && status != "failed"
+        return JSONObject().apply {
+            put("ok", ok)
+            put("id", provider.id)
+            put("packageName", provider.packageName)
+            put("action", action)
+            put("status", status.ifEmpty { if (ok) "ok" else "error" })
+            fields["message"]?.let { put("message", it.take(512)) }
+            fields["output"]?.let { put("output", it.take(MAX_OUTPUT_CHARS)) }
+            fields["host"]?.let { put("host", it) }
+            fields["port"]?.let { put("port", it) }
+            fields["pid"]?.let { put("pid", it) }
+            (fields["version"] ?: fields["runtimeVersion"])?.let { put("version", it) }
+            fields["exitCode"]?.let { put("exitCode", it) }
+            fields["jarId"]?.let { put("jarId", it) }
+            fields["jarName"]?.let { put("jarName", it) }
+            fields["scriptId"]?.let { put("scriptId", it) }
+            fields["scriptName"]?.let { put("scriptName", it) }
+            fields["jars"]?.let { put("jars", it) }
+            fields["scripts"]?.let { put("scripts", it) }
+        }
+    }
+
+    private fun unreachableMessage(provider: DiscoveredV2Runtime): String =
+        "Could not connect to ${provider.name}. Open ${provider.name} once on your phone (or allow AutoStart in phone settings) and try again."
+
+    private fun errorResult(statusCode: Int, code: String, message: String, subject: String): ActionResult =
+        ActionResult(
+            statusCode = statusCode,
+            jsonBody = JSONObject()
+                .put("ok", false)
+                .put("error", code)
+                .put("message", message)
+                .toString(),
+            auditSubject = subject,
+            ok = false,
+        )
+
+    private companion object {
+        const val BIND_TIMEOUT_MS = 8_000L
+        const val MAX_SQL_CHARS = 16 * 1024
+        const val MAX_OUTPUT_CHARS = 24 * 1024
+        const val MAX_PYTHON_SCRIPT_BYTES = 8L * 1024 * 1024
+        const val MAX_JAR_BYTES = 32L * 1024 * 1024
+        const val UPLOAD_SESSION_TTL_MS = 15L * 60 * 1000
+        const val META_FILE_NAME = ".entry.json"
+        const val ACTION_PYTHON_RUN_SCRIPT = "top.linkora.runtime.python.RUN_SCRIPT"
+        const val ACTION_PYTHON_RUN_STORED = "top.linkora.runtime.python.RUN_STORED_SCRIPT"
+        const val EXTRA_PYTHON_SCRIPT_ID = "scriptId"
+        const val ACTION_OPENJDK_RUN_JAR = "top.linkora.runtime.openjdk.RUN_JAR"
+        const val ACTION_OPENJDK_RUN_STORED = "top.linkora.runtime.openjdk.RUN_STORED_JAR"
+        const val EXTRA_OPENJDK_JAR_ID = "jarId"
+        const val BACKGROUND_BLOCKED =
+            "Android blocked starting this runtime while Linkora was in the background. Open Linkora on the phone and try again."
+        val SAFE_FILENAME = Regex("^[A-Za-z0-9._-]+$")
+        val UPLOAD_ACTIONS = setOf("uploadBegin", "uploadChunk", "uploadFinish")
+        val ALLOWED_ACTIONS = setOf(
+            "status", "start", "stop", "restart", "logs", "runLast", "run",
+            "runUploaded", "list", "sql", "tables", "table",
+            "uploadBegin", "uploadChunk", "uploadFinish",
+        )
+    }
+}
