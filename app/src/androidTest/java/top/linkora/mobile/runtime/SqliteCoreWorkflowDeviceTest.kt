@@ -359,3 +359,126 @@ class SqliteCoreWorkflowDeviceTest {
             assertEquals(403, disabledStatus)
             assertEquals("panel_disabled", disabledJson.getString("error"))
 
+            // 1b. Plain HTTP / missing TLS identity is rejected on pairing and every database route (403 panel_tls_required)
+            sessionStore.setEnabled(true)
+            for (route in listOf(
+                PcControlPaths.PANEL_AUTH_STATUS to "GET",
+                PcControlPaths.PANEL_AUTH_PAIR to "POST",
+                PcControlPaths.PANEL_SQLITE_DATABASES to "POST",
+                PcControlPaths.PANEL_SQLITE_QUERY to "POST",
+                PcControlPaths.PANEL_SQLITE_IMPORT to "POST",
+                PcControlPaths.PANEL_SQLITE_BACKUPS to "POST",
+                PcControlPaths.PANEL_DATABASE_IMPORT to "POST",
+            )) {
+                val (plainStatus, plainJson) = callPanel(
+                    path = route.first,
+                    body = JSONObject().put("kind", "static").put("code", "AAAA-BBBB"),
+                    method = route.second,
+                    token = null,
+                    tlsFingerprint = null,
+                )
+                assertEquals("Plain HTTP must be rejected for ${route.first}", 403, plainStatus)
+                assertEquals("panel_tls_required", plainJson.getString("error"))
+            }
+
+            // 2. Missing and invalid client sessions over TLS must get 401
+            for (protectedPath in listOf(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                PcControlPaths.PANEL_SQLITE_BACKUPS,
+                PcControlPaths.PANEL_DATABASE_IMPORT,
+            )) {
+                val (missingStatus, missingJson) = callPanel(
+                    protectedPath,
+                    JSONObject().put("kind", "static"),
+                    token = null,
+                )
+                assertEquals(401, missingStatus)
+                assertEquals("panel_auth_required", missingJson.getString("error"))
+
+                val (invalidStatus, invalidJson) = callPanel(
+                    protectedPath,
+                    JSONObject().put("kind", "static"),
+                    token = "lkp_${"Z".repeat(43)}",
+                )
+                assertEquals(401, invalidStatus)
+                assertEquals("panel_session_invalid", invalidJson.getString("error"))
+            }
+
+            // 2b. Unauthenticated /api/auth/status over TLS reports tlsRequired + formatted fingerprint
+            val (authStatusCode, authStatusJson) = callPanel(
+                PcControlPaths.PANEL_AUTH_STATUS,
+                method = "GET",
+                token = null,
+            )
+            assertEquals(200, authStatusCode)
+            assertFalse(authStatusJson.getBoolean("authenticated"))
+            assertTrue(authStatusJson.getBoolean("tlsRequired"))
+            assertEquals(
+                top.linkora.pccontrol.contract.transport.PcControlTls.formatFingerprint(tlsFp1),
+                authStatusJson.getString("tlsFingerprint"),
+            )
+
+            // 2c. Concurrent pairing redemption on the real Android store allows EXACTLY one winner
+            val pairingWindow = controller.openPairingWindow(allowManagement = true)
+            val (badPairStatus, badPairJson) = callPanel(
+                PcControlPaths.PANEL_AUTH_PAIR,
+                JSONObject().put("code", "AAAA-BBBB").put("clientName", "QA Device Test"),
+                token = null,
+            )
+            assertEquals(403, badPairStatus)
+            assertEquals("panel_pairing_invalid", badPairJson.getString("error"))
+
+            val racerCount = 8
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(racerCount)
+            val ready = java.util.concurrent.CountDownLatch(racerCount)
+            val startGate = java.util.concurrent.CountDownLatch(1)
+            val raceResults = try {
+                val futures = (0 until racerCount).map { idx ->
+                    pool.submit<Pair<Int, JSONObject>> {
+                        ready.countDown()
+                        startGate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        callPanel(
+                            PcControlPaths.PANEL_AUTH_PAIR,
+                            JSONObject().put("code", pairingWindow.code).put("clientName", "QA Racer $idx"),
+                            token = null,
+                        )
+                    }
+                }
+                assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                startGate.countDown()
+                futures.map { it.get(10, java.util.concurrent.TimeUnit.SECONDS) }
+            } finally {
+                pool.shutdownNow()
+            }
+            val pairWinners = raceResults.filter { it.first == 200 }
+            val pairLosers = raceResults.filter { it.first != 200 }
+            assertEquals("Exactly one concurrent caller may redeem the pairing code", 1, pairWinners.size)
+            assertEquals(racerCount - 1, pairLosers.size)
+            assertTrue(
+                pairLosers.all { it.first == 403 && it.second.getString("error") == "panel_pairing_closed" },
+            )
+            val pairJson = pairWinners.single().second
+            assertTrue(pairJson.getBoolean("authenticated"))
+            activeToken = pairJson.getString("sessionToken")
+            activeSessionId = pairJson.getString("sessionId")
+            activeSessionExpiresAt = pairJson.getLong("expiresAtEpochMs")
+
+            // Pairing code is single-use: replaying it must fail (403 panel_pairing_closed)
+            val (replayPairStatus, replayPairJson) = callPanel(
+                PcControlPaths.PANEL_AUTH_PAIR,
+                JSONObject().put("code", pairingWindow.code).put("clientName", "Replay"),
+                token = null,
+            )
+            assertEquals(403, replayPairStatus)
+            assertEquals("panel_pairing_closed", replayPairJson.getString("error"))
+
+            // 2d. Authenticated session unlocks pack status + DB listing
+            val (listStatus, listJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+            )
+            assertEquals(200, listStatus)
+            assertTrue(listJson.getJSONObject("pack").getBoolean("ready"))
+
