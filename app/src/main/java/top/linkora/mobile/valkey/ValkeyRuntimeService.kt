@@ -377,3 +377,90 @@ class ValkeyRuntimeService : Service() {
         )
     }
 
+    private fun updateNotification(status: String) {
+        getSystemService(NotificationManager::class.java).notify(
+            NOTIFICATION_ID,
+            buildNotification(status),
+        )
+    }
+
+    private fun buildNotification(status: String) =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_linkora_notification)
+            .setContentTitle("Valkey running")
+            .setContentText(status)
+            .setSubText("${ValkeyCredentialStore.HOST}:${ValkeyCredentialStore.PORT}")
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .addAction(
+                R.drawable.ic_linkora_notification,
+                "Stop",
+                PendingIntent.getService(
+                    this,
+                    5,
+                    Intent(this, ValkeyRuntimeService::class.java).setAction(ACTION_STOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .build()
+
+    companion object {
+        private const val ACTION_START = "top.linkora.mobile.valkey.START"
+        private const val ACTION_RESTART = "top.linkora.mobile.valkey.RESTART"
+        private const val ACTION_STOP = "top.linkora.mobile.valkey.STOP"
+        private const val CHANNEL_ID = "linkora_valkey_runtime"
+        private const val NOTIFICATION_ID = 8792
+        private const val PREFERENCES_NAME = "valkey_runtime_service"
+        private const val KEY_RUNTIME_REQUESTED = "runtime_requested"
+        private const val TAG = "LinkoraValkey"
+        private const val NOTIFICATION_REFRESH_MS = 5_000L
+        private const val SERVER_ATTEMPTS = 60
+        private const val SERVER_RETRY_MS = 250L
+        private const val CONNECT_TIMEOUT_MS = 200
+        private const val PORT_RELEASE_ATTEMPTS = 30
+        private const val PORT_RELEASE_RETRY_MS = 100L
+
+        fun start(context: Context) = send(context, ACTION_START)
+
+        fun restart(context: Context) = send(context, ACTION_RESTART)
+
+        fun stop(context: Context) {
+            context.startService(
+                Intent(context, ValkeyRuntimeService::class.java).setAction(ACTION_STOP),
+            )
+        }
+
+        internal fun isOwnedValkeyCommandLine(
+            args: List<String>,
+            dataDir: File,
+            pidFile: File,
+        ): Boolean {
+            if (args.isEmpty()) return false
+            val exeName = File(args.first()).name.lowercase()
+            if (!exeName.contains("valkey")) return false
+            val dirIndex = args.indexOf("--dir")
+            val pidIndex = args.indexOf("--pidfile")
+            val hasDir = dirIndex >= 0 && args.getOrNull(dirIndex + 1) == dataDir.absolutePath
+            val hasPid = pidIndex >= 0 && args.getOrNull(pidIndex + 1) == pidFile.absolutePath
+            return hasDir && hasPid
+        }
+
+        private fun send(context: Context, action: String) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ValkeyRuntimeService::class.java).setAction(action),
+            )
+        }
+    }
+}
