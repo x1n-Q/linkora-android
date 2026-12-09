@@ -80,14 +80,89 @@ object RuntimePackCatalog {
         ),
     )
 
-    val releases = listOf(Node, Php, MariaDb, Sqlite, Connector)
+    val Sqlite = RuntimePackRelease(
+        spec = RuntimePacks.Sqlite,
+        artifacts = buildList {
+            if (top.linkora.mobile.BuildConfig.DEBUG &&
+                top.linkora.mobile.BuildConfig.SQLITE_QA_ARCHIVE_SHA256.isNotBlank()
+            ) {
+                add(
+                RuntimePackArtifact(
+                    spec = RuntimePacks.Sqlite,
+                    abi = "arm64-v8a",
+                    fileName = SQLITE_RELEASE_FILE,
+                    downloadUrl = "",
+                    estimatedBytes = top.linkora.mobile.BuildConfig.SQLITE_QA_APK_BYTES,
+                    archiveSha256 = top.linkora.mobile.BuildConfig.SQLITE_QA_ARCHIVE_SHA256,
+                    nativeLibraryHashes = mapOf(
+                        "libsqlite3_runtime.so" to top.linkora.mobile.BuildConfig.SQLITE_QA_NATIVE_SHA256,
+                    ),
+                    dexHashes = RuntimePacks.Sqlite.dexHashes,
+                ),
+                )
+            }
+            add(
+                RuntimePackArtifact(
+                    spec = RuntimePacks.Sqlite,
+                    abi = "arm64-v8a",
+                    fileName = SQLITE_RELEASE_FILE,
+                    downloadUrl = "$SQLITE_RELEASE_BASE/$SQLITE_RELEASE_FILE",
+                    estimatedBytes = SQLITE_RELEASE_SIZE,
+                    archiveSha256 = SQLITE_RELEASE_SHA256,
+                    nativeLibraryHashes = mapOf(
+                        "libsqlite3_runtime.so" to SQLITE_RELEASE_NATIVE_SHA256,
+                    ),
+                    dexHashes = SQLITE_RELEASE_DEX_HASHES,
+                ),
+            )
+        },
+    )
+
+    private const val VALKEY_RELEASE_BASE =
+        "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.8.0"
+    private const val VALKEY_RELEASE_FILE = "linkora-runtime-valkey-arm64-v8a.apk"
+    private const val VALKEY_RELEASE_SIZE = 1_388_566L
+    private const val VALKEY_RELEASE_SHA256 =
+        "ae9ec8d3a0684ad5948cbcaf8e8499bf28b05ded224598dd6c992deeeab4c578"
+    private val VALKEY_RELEASE_DEX_HASHES = mapOf(
+        "classes.dex" to "920c164975136fe9d673ce37412bb9b916c76c9395d8790a30af8416ac7890a8",
+    )
+
+    val Valkey = RuntimePackRelease(
+        spec = RuntimePacks.Valkey,
+        artifacts = listOf(
+            RuntimePackArtifact(
+                spec = RuntimePacks.Valkey,
+                abi = "arm64-v8a",
+                fileName = VALKEY_RELEASE_FILE,
+                downloadUrl = "$VALKEY_RELEASE_BASE/$VALKEY_RELEASE_FILE",
+                estimatedBytes = VALKEY_RELEASE_SIZE,
+                archiveSha256 = VALKEY_RELEASE_SHA256,
+                nativeLibraryHashes = RuntimePacks.Valkey.nativeLibraryHashes,
+                dexHashes = VALKEY_RELEASE_DEX_HASHES,
+            ),
+        ),
+    )
+
+    val releases = listOf(Node, Php, MariaDb, Sqlite, Valkey, Connector)
 
     fun release(id: String): RuntimePackRelease? = releases.firstOrNull { it.spec.id == id }
 
     fun resolve(id: String): RuntimePackArtifact? {
         val release = release(id) ?: return null
         return Build.SUPPORTED_ABIS.firstNotNullOfOrNull { supportedAbi ->
-            release.artifacts.firstOrNull { it.abi == supportedAbi }
+            release.artifacts.firstOrNull {
+                it.abi == supportedAbi && it.downloadUrl.isNotBlank()
+            }
+        }
+    }
+
+    internal fun resolve(
+        release: RuntimePackRelease,
+        supportedAbis: Set<String>,
+    ): RuntimePackArtifact? = supportedAbis.firstNotNullOfOrNull { supportedAbi ->
+        release.artifacts.firstOrNull {
+            it.abi == supportedAbi && it.downloadUrl.isNotBlank()
         }
     }
 
