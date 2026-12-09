@@ -3567,34 +3567,9 @@ private fun CleanMetricRow(uptime: Long?, memory: Long?, runtime: String) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row {
-            CleanMetric("Uptime", uptime?.let(::formatRuntimeDuration) ?: "--", Modifier.weight(1f))
-            CleanMetric("Memory", memory?.let { "$it MB" } ?: "--", Modifier.weight(1f), divider = true)
-            CleanMetric("Runtime", runtime, Modifier.weight(1f), divider = true)
-        }
-    }
-}
-
-@Composable
-private fun CleanMetric(
-    label: String,
-    value: String,
-    modifier: Modifier,
-    divider: Boolean = false,
-) {
-    Row(modifier = modifier) {
-        if (divider) Box(modifier = Modifier.width(1.dp).height(64.dp).background(PaleStone))
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
-            Text(label, color = MutedText, fontSize = 10.sp)
-            Text(
-                value,
-                modifier = Modifier.padding(top = 4.dp),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        SystemTelemetryTile("Uptime", uptime?.let(::formatRuntimeDuration) ?: "--", modifier = Modifier.weight(1f))
+        SystemTelemetryTile("Process RAM", memory?.let { "$it MB" } ?: "--", modifier = Modifier.weight(1f))
+        SystemTelemetryTile("Runtime", runtime, modifier = Modifier.weight(1f))
     }
 }
 
