@@ -123,3 +123,92 @@ class PythonRuntimeDeviceTest {
         return ScriptResult(state, logs)
     }
 
+    private fun importScript(name: String, source: String): String {
+        val fileName = "$name.py"
+        val root = File(context.cacheDir, "runtime-test-content").apply { mkdirs() }
+        File(root, fileName).writeText(source)
+        val uri = Uri.parse("content://${context.packageName}.runtime-test-content/$fileName")
+        context.grantUriPermission(runtimePackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val service = Intent()
+            .setClassName(runtimePackage, "top.linkora.runtime.python.PythonRuntimeService")
+            .setAction(ACTION_RUN_SCRIPT)
+            .setData(uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startForegroundService(service)
+
+        val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(30)
+        var state: Map<String, String> = emptyMap()
+        while (SystemClock.elapsedRealtime() < deadline) {
+            state = withRuntime { runtime -> LinkoraModuleWire.decode(runtime.status("")) }
+            if (!state["message"].isNullOrBlank()) {
+                throw AssertionError("Python script import failed: ${state["message"]}")
+            }
+            state["scriptId"]?.takeIf(String::isNotBlank)?.let { return it }
+            SystemClock.sleep(150)
+        }
+        throw AssertionError("Python runtime did not import $fileName: $state")
+    }
+
+    private fun awaitLogs(marker: String, timeoutSeconds: Long): String {
+        val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
+        var output = ""
+        while (SystemClock.elapsedRealtime() < deadline) {
+            output = withRuntime { runtime ->
+                LinkoraModuleWire.decode(runtime.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))))["output"].orEmpty()
+            }
+            if (output.contains(marker)) return output
+            SystemClock.sleep(200)
+        }
+        return output
+    }
+
+    private fun activateRuntime() {
+        context.startActivity(
+            Intent().setClassName(runtimePackage, "top.linkora.runtime.python.PythonRuntimeActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        SystemClock.sleep(400)
+    }
+
+    private fun stopRuntime() {
+        runCatching {
+            withRuntime { runtime ->
+                val response = LinkoraModuleWire.decode(runtime.stop(""))
+                assertEquals("true", response["stopped"])
+            }
+        }
+    }
+
+    private fun requirePythonTarget() {
+        assertTrue("This test requires the Python Binder-module profile", runtimePackage.startsWith(PYTHON_QA_PACKAGE))
+    }
+
+    private fun <T> withRuntime(block: (ILinkoraRuntime) -> T): T {
+        val connected = CountDownLatch(1)
+        var binder: IBinder? = null
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                binder = service
+                connected.countDown()
+            }
+            override fun onServiceDisconnected(name: ComponentName?) {
+                binder = null
+            }
+        }
+        val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION).setPackage(runtimePackage)
+        assertTrue("Could not bind Python runtime service", context.bindService(intent, connection, Context.BIND_AUTO_CREATE))
+        try {
+            assertTrue("Python Binder connection timed out", connected.await(15, TimeUnit.SECONDS))
+            return block(ILinkoraRuntime.Stub.asInterface(requireNotNull(binder)))
+        } finally {
+            runCatching { context.unbindService(connection) }
+        }
+    }
+
+    private data class ScriptResult(val status: Map<String, String>, val logs: String)
+
+    private companion object {
+        const val PYTHON_QA_PACKAGE = "top.linkora.runtime.python.runtimeqa"
+        const val ACTION_RUN_SCRIPT = "top.linkora.runtime.python.RUN_SCRIPT"
+    }
+}
