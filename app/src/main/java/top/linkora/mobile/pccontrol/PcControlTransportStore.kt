@@ -5,9 +5,18 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import top.linkora.pccontrol.contract.transport.PanelPairOutcome
+import top.linkora.pccontrol.contract.transport.PanelPairingTransaction
+import top.linkora.pccontrol.contract.transport.PanelPairingWindowState
 import top.linkora.pccontrol.contract.transport.PcControlAuditEvent
 import top.linkora.pccontrol.contract.transport.PcControlCrypto
+import top.linkora.pccontrol.contract.transport.PcControlPanelSecurityConfig
+import top.linkora.pccontrol.contract.transport.PcControlPanelSession
+import top.linkora.pccontrol.contract.transport.PcControlPanelSessionAuthenticator
 import top.linkora.pccontrol.contract.transport.PcControlRedaction
+import top.linkora.pccontrol.contract.transport.PcControlTls
 import top.linkora.pccontrol.contract.transport.PcControlTransport
 import top.linkora.pccontrol.contract.transport.PcControlTransportCapability
 import java.security.KeyStore
@@ -28,6 +37,13 @@ data class PcControlPairedClient(
         get() = PcControlTransportCapability.MANAGE_SERVERS in capabilities
 }
 
+internal data class SealedSecret(val value: String, val iv: String)
+
+internal interface SecretSealer {
+    fun encrypt(plaintext: ByteArray): SealedSecret?
+    fun decrypt(value: String, iv: String): ByteArray?
+}
+
 /**
  * Durable state of the local-only PC Control transport.
  *
@@ -36,10 +52,15 @@ data class PcControlPairedClient(
  * stored in the clear are names, timestamps, the audit ring and bounds counters,
  * none of which grant access.
  */
-class PcControlTransportStore(context: Context) {
-    private val appContext = context.applicationContext
-    private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-    private val keyAlias = "${appContext.packageName}.pc-control-transport"
+class PcControlTransportStore internal constructor(
+    private val preferences: SharedPreferences,
+    private val sealer: SecretSealer,
+) {
+    constructor(context: Context) : this(
+        preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE),
+        sealer = AndroidKeyStoreSecretSealer("${context.applicationContext.packageName}.pc-control-transport"),
+    )
+
     private val lock = Any()
 
     // ---------------------------------------------------------------- clients
@@ -142,6 +163,7 @@ class PcControlTransportStore(context: Context) {
                 .remove("$PREFIX_SEEN${client.clientId}")
         }
         editor.remove(KEY_TRANSPORT_ID).remove(KEY_TRANSPORT_ID_IV).commit()
+        revokeAllPanelSessions()
     }
 
     // -------------------------------------------------------------- transport
@@ -155,19 +177,26 @@ class PcControlTransportStore(context: Context) {
         val existing = decryptText(KEY_TRANSPORT_ID)
         if (existing != null) return@synchronized existing
         if (!createIfMissing) return@synchronized ""
-        val fresh = PcControlCrypto.randomToken(java.security.SecureRandom(), 16)
-        val sealed = encrypt(fresh.toByteArray(Charsets.UTF_8))
-        if (sealed == null) return@synchronized ""
-        preferences.edit()
+        val (fresh, sealed) = prepareFreshSealedTransportIdLocked() ?: return@synchronized ""
+        val committed = preferences.edit()
             .putString(KEY_TRANSPORT_ID, sealed.value)
             .putString(KEY_TRANSPORT_ID_IV, sealed.iv)
             .commit()
-        fresh
+        if (committed) fresh else ""
     }
 
     fun rotateTransportId(): String = synchronized(lock) {
-        preferences.edit().remove(KEY_TRANSPORT_ID).remove(KEY_TRANSPORT_ID_IV).commit()
-        transportId(createIfMissing = true)
+        val prepared = prepareFreshSealedTransportIdLocked()
+        if (prepared == null) {
+            preferences.edit().remove(KEY_TRANSPORT_ID).remove(KEY_TRANSPORT_ID_IV).commit()
+            return@synchronized ""
+        }
+        val (fresh, sealed) = prepared
+        val committed = preferences.edit()
+            .putString(KEY_TRANSPORT_ID, sealed.value)
+            .putString(KEY_TRANSPORT_ID_IV, sealed.iv)
+            .commit()
+        if (committed) fresh else ""
     }
 
     // ---------------------------------------------------------------- pairing
@@ -181,19 +210,24 @@ class PcControlTransportStore(context: Context) {
 
     fun openPairingWindow(nowMs: Long, allowManagement: Boolean = true): PairingWindow = synchronized(lock) {
         // The transport generation id must exist before the PC can sign requests.
-        transportId(createIfMissing = true)
+        if (transportId(createIfMissing = true).isBlank()) {
+            return@synchronized PairingWindow("", 0L, 0, allowManagement)
+        }
         val code = top.linkora.pccontrol.contract.transport.PcControlPairing.generateCode(
             java.security.SecureRandom(),
         )
         val sealed = encrypt(code.toByteArray(Charsets.UTF_8))
             ?: return@synchronized PairingWindow("", 0L, 0, allowManagement)
-        preferences.edit()
+        val committed = preferences.edit()
             .putString(KEY_PAIRING_CODE, sealed.value)
             .putString(KEY_PAIRING_IV, sealed.iv)
             .putLong(KEY_PAIRING_EXPIRES, nowMs + PcControlTransport.PAIRING_CODE_TTL_MS)
             .putInt(KEY_PAIRING_ATTEMPTS, 0)
             .putBoolean(KEY_PAIRING_ALLOW_MANAGE, allowManagement)
             .commit()
+        if (!committed) {
+            return@synchronized PairingWindow("", 0L, 0, allowManagement)
+        }
         PairingWindow(
             code = code,
             expiresAtEpochMs = nowMs + PcControlTransport.PAIRING_CODE_TTL_MS,
@@ -235,13 +269,9 @@ class PcControlTransportStore(context: Context) {
     }
 
     fun closePairingWindow() = synchronized(lock) {
-        preferences.edit()
-            .remove(KEY_PAIRING_CODE)
-            .remove(KEY_PAIRING_IV)
-            .remove(KEY_PAIRING_EXPIRES)
-            .remove(KEY_PAIRING_ATTEMPTS)
-            .remove(KEY_PAIRING_ALLOW_MANAGE)
-            .commit()
+        val editor = preferences.edit()
+        removePairingWindowKeys(editor)
+        editor.commit()
     }
 
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
