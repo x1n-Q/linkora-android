@@ -791,19 +791,11 @@ private fun ContributorRow(
 }
 
 @Composable
-private fun DetailSection(title: String, body: String, colors: MarketplacePalette) {
-    Column {
-        Text(title, fontWeight = FontWeight.Bold)
-        Text(body, modifier = Modifier.padding(top = 7.dp), color = colors.muted, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
 private fun DetailGroup(colors: MarketplacePalette, content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.surface,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, colors.border),
     ) { Column(content = { content() }) }
 }
@@ -814,13 +806,14 @@ private fun DetailRow(
     value: String,
     colors: MarketplacePalette,
     icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
     last: Boolean = false,
 ) {
-    Column {
-        Row(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.width(108.dp), color = colors.muted, fontSize = 12.sp)
+    Column(modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.width(92.dp), color = colors.muted, fontSize = 12.sp)
             Text(value, modifier = Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.muted)
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.muted)
         }
         if (!last) HorizontalDivider(color = colors.border)
     }
@@ -829,7 +822,7 @@ private fun DetailRow(
 @Composable
 private fun MarketplaceEmpty(message: String, colors: MarketplacePalette) {
     Box(
-        modifier = Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(8.dp)).padding(24.dp),
+        modifier = Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(10.dp)).padding(20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(message, color = colors.muted, style = MaterialTheme.typography.bodyMedium)
@@ -869,5 +862,5 @@ private fun marketplacePalette(scheme: ColorScheme): MarketplacePalette = Market
     accent = scheme.primary,
     accentSoft = scheme.primaryContainer,
     success = scheme.secondary,
-    warning = Color(0xFFA45B1E),
+    warning = if (scheme.background.red < 0.3f) Color(0xFFE0B87A) else Color(0xFF8A632D),
 )
