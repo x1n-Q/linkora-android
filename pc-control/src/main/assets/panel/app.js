@@ -2586,6 +2586,25 @@ function renderPairingGate() {
 
 const renderers = { overview: renderOverview, projects: renderProjects, project: renderProject, runtimes: renderRuntimes, database: renderDatabase, processes: renderProcesses, storage: renderStorage, network: renderNetwork, logs: renderLogs };
 function render() {
+  if (state.panelAuth.pairingRequired && !state.panelAuth.authenticated) {
+    document.querySelector("#page-title").textContent = "Pair browser";
+    document.title = "Pair browser | Linkora";
+    view.innerHTML = state.panelAuth.checked ? renderPairingGate() : '<div class="loading">Checking pairing status...</div>';
+    document.body.classList.remove("menu-open");
+    return;
+  }
+  const prevScroll = {};
+  view.querySelectorAll("[data-console-box]").forEach(el => {
+    const key = el.getAttribute("data-console-box");
+    const nearBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 24;
+    prevScroll[key] = { top: el.scrollTop, nearBottom };
+  });
+  const secBar = view.querySelector("[data-security-bar]");
+  if (secBar) state.securityDetailsOpen = secBar.open;
+  view.querySelectorAll("details.runtime-row[data-runtime-key]").forEach(el => {
+    state.runtimesUi.expanded[el.dataset.runtimeKey] = !!el.open;
+  });
+
   const selected = renderers[state.view] ? state.view : "overview";
   state.view = selected;
   const project = selected === "project" ? (state.data.projects?.projects || []).find(item => item.kind === state.projectKind) : null;
@@ -2593,7 +2612,48 @@ function render() {
   document.querySelector("#page-title").textContent = titles[selected];
   document.title = selected === "project" ? `${titles[selected]} | Linkora` : `Linkora ${titles[selected]}`;
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === selected || (selected === "project" && a.dataset.view === "projects")));
-  view.innerHTML = renderers[selected]();
+  view.innerHTML = renderSecurityBar() + renderStaleBanner() + renderers[selected]();
+  if (!state.online || state.pendingAction) {
+    const mutatingSelector = [
+      "[data-action]",
+      "[data-run-project]",
+      "[data-activate-project]",
+      "[data-open-project-dialog]",
+      "[data-v2-action]",
+      "[data-v2-run-artifact]",
+      "[data-v2-upload-pkg]",
+      "[data-pg-action]",
+      "[data-pg-run]",
+      "[data-valkey-action]",
+      "[data-valkey-set]",
+      "[data-valkey-delete]",
+      "[data-valkey-run-cmd]",
+      "[data-valkey-preset]",
+      "[data-sqlite-run]",
+      "[data-sqlite-create]",
+      "[data-database-import]",
+      "[data-sqlite-import]",
+    ].join(", ");
+    view.querySelectorAll(mutatingSelector).forEach(el => {
+      if (!state.online) {
+        el.disabled = true;
+        el.setAttribute("aria-disabled", "true");
+        el.title = "Reconnect to the phone to run actions";
+      } else if (state.pendingAction && el.matches("[data-action], [data-run-project], [data-activate-project], [data-valkey-action]")) {
+        el.disabled = true;
+        el.setAttribute("aria-disabled", "true");
+      }
+    });
+  }
+  view.querySelectorAll("[data-console-box]").forEach(el => {
+    const key = el.getAttribute("data-console-box");
+    const saved = prevScroll[key];
+    if (saved) {
+      el.scrollTop = (state.console.follow && saved.nearBottom) ? el.scrollHeight : saved.top;
+    } else if (state.console.follow) {
+      el.scrollTop = el.scrollHeight;
+    }
+  });
   document.body.classList.remove("menu-open");
 }
 
