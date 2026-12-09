@@ -112,7 +112,10 @@ class CodeFreeRuntimePackDeviceTest {
         assumeTrue("This runtime lifecycle uses a dedicated adapter", args.getString(ARG_SCENARIO) !in setOf(NGINX_SCENARIO, VALKEY_SCENARIO, GO_SCENARIO))
         val child = startNative(arguments("lifecycleArguments"), recordPid = resourcePidFileName.isNotBlank())
         try {
-            Thread.sleep(3_000)
+            // Span more than two 5-second ADB resource sampling intervals so at least two live PSS/CPU samples land regardless of phase.
+            Thread.sleep(5_500)
+            assertTrue("Native runtime child exited before the midpoint stop check", child.isAlive)
+            Thread.sleep(6_000)
             assertTrue("Native runtime child exited before the stop check", child.isAlive)
         } finally {
             stop(child)
@@ -162,15 +165,63 @@ class CodeFreeRuntimePackDeviceTest {
         requirePack()
         assumeTrue("SQLite CLI profile is not selected", args.getString(ARG_SCENARIO) == SQLITE_SCENARIO)
         val database = File(context.filesDir, "sqlite-device-batch-${System.nanoTime()}.db")
+        val sentinel = File(context.cacheDir, "sqlite-safe-mode-sentinel-${System.nanoTime()}")
         try {
             val result = runNative(arguments("sqliteBatchArguments", database))
-            assertEquals(args.getString(ARG_SQLITE_BATCH_EXPECTED), result.output.trim())
+            val lines = result.output.trim().lines().map(String::trim).filter(String::isNotEmpty)
+            assertEquals(args.getString(ARG_SQLITE_BATCH_EXPECTED), lines.lastOrNull())
+
+            val features = runNative(
+                listOf(
+                    "-safe", "-batch", "-bail", "-list", "-noheader", ":memory:",
+                    "CREATE VIRTUAL TABLE docs USING fts5(body); " +
+                        "INSERT INTO docs(body) VALUES ('linkora sqlite runtime'); " +
+                        "CREATE VIRTUAL TABLE boxes USING rtree(id, minX, maxX, minY, maxY); " +
+                        "INSERT INTO boxes VALUES (1, 0.0, 10.0, 0.0, 10.0); " +
+                        "SELECT (SELECT COUNT(*) FROM docs WHERE docs MATCH 'sqlite') || ':' || " +
+                        "(SELECT COUNT(*) FROM boxes WHERE maxX >= 5.0) || ':' || " +
+                        "CAST(sqrt(81) AS INTEGER) || ':' || " +
+                        "(SELECT COUNT(*) >= 1 FROM dbstat);",
+                ),
+            )
+            assertEquals("1:1:9:1", features.output.trim())
+
+            val loadExtFailure = runNative(
+                listOf("-batch", "-bail", "-list", "-noheader", ":memory:", "SELECT load_extension('nonexistent');"),
+                expectedExitCode = 1,
+            )
+            assertTrue(
+                "SQLite unexpectedly allowed load_extension: ${loadExtFailure.output}",
+                loadExtFailure.output.contains("no such function: load_extension", ignoreCase = true),
+            )
+
+            val interactive = runNative(
+                listOf("-safe", "-interactive", "-list", "-noheader", database.absolutePath),
+                stdinInput = "SELECT 'interactive-ok:' || value FROM records WHERE id = 1;\n.quit\n",
+            )
+            assertTrue(
+                "SQLite interactive SQL did not return expected row: ${interactive.output}",
+                interactive.output.contains("interactive-ok:after"),
+            )
+
+            val safeMode = runNative(
+                listOf("-safe", "-batch", database.absolutePath),
+                expectedExitCode = null,
+                stdinInput = ".shell touch ${shellQuote(sentinel.absolutePath)}\n.quit\n",
+            )
+            assertFalse("SQLite -safe mode allowed .shell execution", sentinel.exists())
+            assertTrue(
+                "SQLite -safe mode did not emit a safe-mode refusal: ${safeMode.output}",
+                safeMode.output.contains("safe", ignoreCase = true),
+            )
+
             val failure = runNative(
                 arguments("sqliteInvalidSqlArguments", database),
                 expectedExitCode = args.getString(ARG_SQLITE_FAILURE_EXIT)?.toIntOrNull() ?: 1,
             )
             assertTrue("SQLite invalid SQL did not provide an error message", failure.output.isNotBlank())
         } finally {
+            sentinel.delete()
             deleteSqliteDatabase(database)
         }
     }
@@ -414,20 +465,29 @@ class CodeFreeRuntimePackDeviceTest {
 
     private fun runNative(
         commandArguments: List<String>,
-        expectedExitCode: Int = 0,
+        expectedExitCode: Int? = 0,
         timeoutSeconds: Long? = null,
         pythonVenv: File? = null,
+        stdinInput: String? = null,
     ): CommandResult {
         val output = File(context.cacheDir, "runtime-device-command-${System.nanoTime()}.log")
         val process = startNative(commandArguments, output, pythonVenv = pythonVenv)
         val commandTimeout = timeoutSeconds ?: nativeCommandTimeoutSeconds
         try {
+            if (stdinInput != null) {
+                process.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                    writer.write(stdinInput)
+                    writer.flush()
+                }
+            }
             assertTrue(
                 "Native runtime command timed out after ${commandTimeout}s: ${commandArguments.firstOrNull()}; output: ${output.take(MAX_OUTPUT_BYTES)}",
                 process.waitFor(commandTimeout, TimeUnit.SECONDS),
             )
             val text = output.take(MAX_OUTPUT_BYTES)
-            assertEquals("Unexpected native runtime exit status: $text", expectedExitCode, process.exitValue())
+            if (expectedExitCode != null) {
+                assertEquals("Unexpected native runtime exit status: $text", expectedExitCode, process.exitValue())
+            }
             return CommandResult(process.exitValue(), text)
         } finally {
             if (process.isAlive) stop(process)
