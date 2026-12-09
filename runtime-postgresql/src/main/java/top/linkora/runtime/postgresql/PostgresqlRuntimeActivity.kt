@@ -729,11 +729,38 @@ class PostgresqlRuntimeActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private data class RuntimePalette(
+        val canvas: Int,
+        val surface: Int,
+        val actionSurface: Int,
+        val textPrimary: Int,
+        val textSecondary: Int,
+        val border: Int,
+        val brand: Int,
+        val brandButton: Int,
+        val onBrandButton: Int,
+        val brandSoft: Int,
+        val brandBorder: Int,
+        val success: Int,
+        val successSoft: Int,
+        val successBorder: Int,
+        val danger: Int,
+        val dangerSoft: Int,
+        val dangerBorder: Int,
+        val consoleBg: Int,
+        val consoleText: Int,
+    )
+
     companion object {
+        private const val PREFS_NAME = "linkora_postgresql_ui"
+        private const val KEY_THEME = "theme_mode"
+        private const val THEME_SYSTEM = "system"
+        private const val THEME_LIGHT = "light"
+        private const val THEME_DARK = "dark"
         private const val STATE_MUTED = 0
         private const val STATE_RUNNING = 1
-        private const val STATE_ACCENT = 2
-        private const val STATE_ERROR = 3
+        private const val STATE_ERROR = 2
+        private const val STATE_ACCENT = 3
 
         private val COLOR_WARM_PAPER = Color.parseColor("#F7F8F6")
         private val COLOR_PAPER_RAISED = Color.parseColor("#FFFFFF")
