@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.Process as AndroidProcess
 import android.os.SystemClock
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -129,6 +130,7 @@ class MariaDbRuntimeService : Service() {
                     bootstrapDatabase(installation.executable, layout, credentials)
                 }
 
+                reclaimStaleOwnedProcess(layout)
                 waitForPortRelease()
                 MariaDbRuntimeStatus.update(
                     MariaDbRuntimePhase.Starting,
@@ -300,6 +302,48 @@ class MariaDbRuntimeService : Service() {
             delay(SERVER_RETRY_MS)
         }
         error("MariaDB did not open port ${MariaDbCredentialStore.PORT} within 20 seconds.")
+    }
+
+    private suspend fun reclaimStaleOwnedProcess(layout: MariaDbLayout) {
+        val pidFile = layout.pidFile
+        if (!pidFile.isFile) return
+        val stalePid = runCatching { pidFile.readText().trim().toIntOrNull() }.getOrNull()
+        if (stalePid == null || stalePid <= 0 || stalePid == AndroidProcess.myPid()) {
+            runCatching { pidFile.delete() }
+            return
+        }
+        val procDir = File("/proc/$stalePid")
+        if (!procDir.exists()) {
+            runCatching { pidFile.delete() }
+            return
+        }
+        val cmdlineArgs = runCatching {
+            File(procDir, "cmdline").readBytes()
+                .toString(Charsets.UTF_8)
+                .split('\u0000')
+                .filter(String::isNotEmpty)
+        }.getOrDefault(emptyList())
+        if (!isOwnedMariaDbCommandLine(cmdlineArgs, layout.data, pidFile)) {
+            Log.w(TAG, "Ignoring stale PID $stalePid because /proc/$stalePid/cmdline does not match this app's MariaDB instance.")
+            return
+        }
+        MariaDbRuntimeStatus.appendLog("Reclaiming previous MariaDB process (PID $stalePid) after app restart...")
+        runCatching { AndroidProcess.sendSignal(stalePid, OsConstants.SIGTERM) }
+        repeat(30) {
+            currentCoroutineContext().ensureActive()
+            if (!procDir.exists()) {
+                runCatching { pidFile.delete() }
+                return
+            }
+            delay(100L)
+        }
+        if (procDir.exists()) {
+            runCatching { AndroidProcess.sendSignal(stalePid, OsConstants.SIGKILL) }
+            delay(200L)
+        }
+        if (!procDir.exists()) {
+            runCatching { pidFile.delete() }
+        }
     }
 
     private suspend fun waitForPortRelease() {
@@ -503,6 +547,19 @@ class MariaDbRuntimeService : Service() {
             context.startService(
                 Intent(context, MariaDbRuntimeService::class.java).setAction(ACTION_STOP),
             )
+        }
+
+        internal fun isOwnedMariaDbCommandLine(
+            args: List<String>,
+            dataDir: File,
+            pidFile: File,
+        ): Boolean {
+            if (args.isEmpty()) return false
+            val exeName = File(args.first()).name.lowercase()
+            if (!exeName.contains("mariadbd") && !exeName.contains("mysqld")) return false
+            val expectedDataDir = "--datadir=${dataDir.absolutePath}"
+            val expectedPidFile = "--pid-file=${pidFile.absolutePath}"
+            return expectedDataDir in args && expectedPidFile in args
         }
 
         private fun send(context: Context, action: String) {
