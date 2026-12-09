@@ -117,7 +117,7 @@
     },
     "python": {
       "version": "3.14.10",
-      "apkVersionCode": 1,
+      "apkVersionCode": 2,
       "packageName": "top.linkora.runtime.python",
       "supportedSeries": "3.14",
       "releasePolicy": {
