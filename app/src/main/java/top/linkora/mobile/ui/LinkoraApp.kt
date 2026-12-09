@@ -4540,7 +4540,258 @@ private fun PcControlSettingsScreen(
                     }
                 }
             }
-            item { Text("Status", style = MaterialTheme.typography.headlineSmall) }
+
+            if (canEnable) {
+                item { SystemSectionLabel("Security") }
+                item {
+                    CleanListGroup {
+                        CleanServiceToggleRow(
+                            icon = Icons.Rounded.Info,
+                            title = "Require browser pairing",
+                            subtitle = if (state.requireBrowserPairing) "One-time code required" else "Open on LAN",
+                            checked = state.requireBrowserPairing,
+                            onCheckedChange = { wantPairing ->
+                                if (wantPairing) onSetRequireBrowserPairing(true) else confirmDisablePairing = true
+                            },
+                            onClick = {
+                                if (!state.requireBrowserPairing) onSetRequireBrowserPairing(true) else confirmDisablePairing = true
+                            },
+                            last = false,
+                        )
+                        CleanServiceToggleRow(
+                            icon = Icons.Rounded.Wifi,
+                            title = "Use HTTPS",
+                            subtitle = if (state.useHttps) "TLS 1.2/1.3 · SHA-256 verified" else "Unencrypted HTTP",
+                            checked = state.useHttps,
+                            onCheckedChange = { wantHttps ->
+                                if (wantHttps) onSetUseHttps(true) else confirmDisableHttps = true
+                            },
+                            onClick = {
+                                if (!state.useHttps) onSetUseHttps(true) else confirmDisableHttps = true
+                            },
+                            last = !(state.enabled && state.useHttps && state.tlsFingerprint != null),
+                        )
+                        val fingerprint = if (state.enabled && state.useHttps) state.tlsFingerprint else null
+                        if (fingerprint != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "TLS SHA-256",
+                                    color = LinkoraTheme.colors.textSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.6.sp,
+                                )
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = LinkoraTheme.colors.canvas,
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                                ) {
+                                    Text(
+                                        text = fingerprint,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                        color = LinkoraTheme.colors.textPrimary,
+                                        modifier = Modifier.padding(9.dp),
+                                    )
+                                }
+                                ActionButton(
+                                    label = "Rotate TLS certificate",
+                                    onClick = onRotateTls,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = ActionStyle.Neutral,
+                                    compact = true,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (state.securityWarnings.isNotEmpty()) {
+                    item {
+                        val summaryParts = buildList {
+                            if (!state.useHttps) add("Unencrypted HTTP")
+                            if (!state.requireBrowserPairing) add("Open on LAN without pairing")
+                        }.ifEmpty { listOf("${state.securityWarnings.size} active notice(s)") }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { securityDetailsExpanded = !securityDetailsExpanded },
+                            color = LinkoraTheme.colors.brandSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, LinkoraTheme.colors.brand.copy(alpha = 0.35f)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Reduced LAN protection",
+                                        color = LinkoraTheme.colors.brand,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = if (securityDetailsExpanded) "Hide details" else "Details",
+                                        color = LinkoraTheme.colors.brand,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Text(
+                                    text = summaryParts.joinToString(" · "),
+                                    color = LinkoraTheme.colors.textPrimary,
+                                    fontSize = 11.5.sp,
+                                )
+                                if (securityDetailsExpanded) {
+                                    state.securityWarnings.forEach { warning ->
+                                        Text(
+                                            text = "• $warning",
+                                            color = LinkoraTheme.colors.textPrimary,
+                                            fontSize = 11.5.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.enabled && canEnable) {
+                item {
+                    SystemSectionLabel(
+                        label = "Browser Pairing",
+                        actionLabel = if (state.panelSessions.isNotEmpty()) "${state.panelSessions.size} active" else null,
+                    )
+                }
+                item {
+                    CleanListGroup {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (!state.requireBrowserPairing) {
+                                Text(
+                                    text = "Pairing disabled · LAN devices connect directly without a code.",
+                                    color = LinkoraTheme.colors.brand,
+                                    fontSize = 12.sp,
+                                )
+                            } else {
+                                val activeCode = state.pairingCode
+                                if (activeCode != null) {
+                                    val formatted = if (activeCode.length == 8) {
+                                        "${activeCode.substring(0, 4)}-${activeCode.substring(4)}"
+                                    } else {
+                                        activeCode
+                                    }
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = LinkoraTheme.colors.canvas,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, LinkoraTheme.colors.brand),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "ONE-TIME CODE",
+                                                    color = LinkoraTheme.colors.brand,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.6.sp,
+                                                )
+                                                Text(
+                                                    text = formatted,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 22.sp,
+                                                    color = LinkoraTheme.colors.textPrimary,
+                                                )
+                                                Text(
+                                                    text = "${state.pairingAttemptsLeft} attempts left · single-use",
+                                                    color = LinkoraTheme.colors.textSecondary,
+                                                    fontSize = 11.sp,
+                                                )
+                                            }
+                                            TextButton(onClick = onClosePairing) {
+                                                Text("Close", color = LinkoraTheme.colors.brand, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    ActionButton(
+                                        label = "Generate pairing code",
+                                        onClick = onOpenPairing,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        style = ActionStyle.Primary,
+                                        compact = true,
+                                    )
+                                }
+
+                                HorizontalDivider(color = LinkoraTheme.colors.border)
+                                if (state.panelSessions.isEmpty()) {
+                                    Text(
+                                        text = "No paired browser sessions",
+                                        color = LinkoraTheme.colors.textSecondary,
+                                        fontSize = 12.sp,
+                                    )
+                                } else {
+                                    state.panelSessions.forEach { session ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = session.clientName,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = LinkoraTheme.colors.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "${session.sessionId.take(8)} · ${session.transportScheme.uppercase()} · ${formatPcControlClock(session.lastSeenAtEpochMs)}",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp,
+                                                    color = LinkoraTheme.colors.textSecondary,
+                                                )
+                                            }
+                                            TextButton(onClick = { onRevokePanelSession(session.sessionId) }) {
+                                                Text("Revoke", color = LinkoraTheme.colors.brand, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                    ActionButton(
+                                        label = "Revoke all sessions",
+                                        onClick = onRevokeAllPanelSessions,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        style = ActionStyle.Destructive,
+                                        compact = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { SystemSectionLabel("Status") }
             item {
                 CleanListGroup {
                     CleanSettingsRow(
