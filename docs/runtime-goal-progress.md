@@ -222,3 +222,137 @@ pins, and Marketplace publication remain open blockers.
   4. Detailed release checklist recorded in `docs/marketplace-release-readiness-sqlite-python.md`.
 - **Next action:** Stop after SQLite, present full release-readiness evidence and changed files for user review and approval before committing, pushing, releasing, or starting Python.
 
+## Python
+
+- Architecture decision: code-free runtime pack, matching the executable contract.
+  The independently installed APK is a payload container with no Android code or
+  components; Core launch/trust is not changed or claimed.
+- Version: CPython 3.14.10, Python.org security release on the supported 3.14 series.
+  Official source archive SHA-256:
+  `de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032`; its official
+  Sigstore bundle SHA-256 is
+  `9d7c82682555f5be998a41f90c52b96e8605ba96cab61590a8ee29ebdeb24b0e`. Reverification
+  passed with pinned Sigstore CLI 4.6.0, identity `hugo@python.org`, issuer
+  `https://github.com/login/oauth`.
+- Upstream build procedure: verified CPython `Android/android.py`, separate host-build
+  phase followed by `aarch64-linux-android`, NDK 27.3.13750724, ARM64/API 26, three
+  concurrent compile jobs. All six Android cross-dependency archives were hash-pinned
+  in `runtime-build-config.json`. No compatibility patch has been applied.
+- Native cross-build: PASS. It produced an Android ARM64 PIE launcher (`python`, 7,072
+  bytes), `libpython3.14.so` (27,794,616 bytes), and 68 shared native modules in the
+  verified build cache under
+  `$HOME/.cache/linkora-runtime-builds/python-3.14.10/cross-build/aarch64-linux-android`.
+  Configure reports 36 built-in, 68 shared, 1 Android-API-26 N/A, and 9 unavailable
+  optional modules (`_curses`, `_curses_panel`, `_dbm`, `_gdbm`, `_multiprocessing`,
+  `_posixshmem`, `_tkinter`, `_uuid`, `readline`); zero failed imports during upstream
+  configure checks. This is compilation evidence only, not Android execution.
+- APK packaging and host regression: PASS through the canonical Python candidate
+  pipeline. Rebuilt this turn with the verified cross-build cache via
+  `LINKORA_SIGSTORE_BIN=/tmp/linkora-sigstore-4.6.0/bin/sigstore PYTHON_BUILD_JOBS=3
+  bash scripts/build-runtime-candidate.sh python`. The APK at
+  `runtime-python/build/outputs/apk/debug/runtime-python-debug.apk` is 13,056,527
+  bytes, SHA-256
+  `6723f32e0fde8b46422fb777cb6fab7aa80c16322f75762c830a7d524ceb6fbd`; its embedded
+  ARM64 launcher SHA-256 is
+  `fa861389220124b7783396e75776a065ad8061d7d6284b8685e01e67dd1c82b4`, and its
+  stdlib ZIP SHA-256 is
+  `455b7f97604405d64eb8921b1d97d192af17db802c75217bc3c8b0fc02c89f58`. The APK
+  contains the stdlib archive, licenses and 60 ARM64 libraries; the verifier passed.
+  Its Android debug signer digest is
+  `a892cfeaaf6c5e2cdf1f80d4d522af3364fb23985d5bf456400ad9aa1a2c8ea2`; it is not a
+  production-signed or published APK. The configured host regression command passed,
+  including 5 build tests and 6 test-dependency tests. The native compile was a cache
+  hit this turn, not a fresh compile. None of these results imply Android execution.
+- Focused host tests: PASS, five tests for unsafe archive paths/links, no-overwrite
+  extraction, deterministic asset generation and native payload selection. Source and
+  all six dependency tarballs pass archive path/link validation.
+- PyPI wheels and `pip`/venv are hash-locked; Flask/FastAPI offline dependency staging
+  and real loopback smoke tests are implemented in the Android adapter but remain
+  untested on device because the emulator cannot complete instrumentation.
+- Emulator: UNTESTED for Python. Physical-device (TECNO LG7n) and API 35+ validation are also
+  untested. In the 2026-12-08 session, executing Python physical-device QA on TECNO LG7n was
+  blocked by explicit tool-permission denials on the Python verification, wheelhouse-staging,
+  and SDK/cache commands (respected without retry or bypass).
+- Independent v2 Binder module implementation (2026-12-08, see `docs/marketplace-release-readiness-sqlite-python.md`):
+  Implemented `runtime-python` as an independently installed v2 Binder runtime module preserving
+  package identity `top.linkora.runtime.python` (with isolated `.qa` buildType and
+  `top.linkora.permission.BIND_MODULE_QA`), matching `runtime-openjdk`:
+  - `build.gradle.kts` (root) keeps `kotlin-stdlib` for `:runtime-python`.
+  - `runtime-python/build.gradle.kts` depends on `:module-contract`, declares `qa` buildType and
+    `BuildConfig` pins (`PYTHON_VERSION`, `PYTHON_RUNTIME_ASSET`, `PYTHON_LAUNCHER_SHA256`,
+    `PYTHON_ASSET_SHA256`, `LINKORA_MODULE_PERMISSION`).
+  - `runtime-python/src/main/AndroidManifest.xml` exports `PythonRuntimeService`
+    (`top.linkora.runtime.v2.BIND`, `permission="${linkoraModulePermission}"`,
+    `top.linkora.provider.*` metadata) and `PythonRuntimeActivity` (`top.linkora.runtime.python.OPEN`).
+  - Added `PythonProcessManager.kt` (real CPython `libpython_runtime.so` + `python-runtime.zip`
+    extraction/SHA-256 verification/bounded script execution), `PythonRuntimeService.kt`
+    (`ILinkoraRuntime.Stub()` with caller permission enforcement), and `PythonRuntimeActivity.kt`
+    (standalone mobile UI, no remote server required).
+  - Kept Python strictly out of Core `RuntimePacks`, `RuntimePackCatalog`, `RuntimePackViewModel`,
+    and `app/src/main/AndroidManifest.xml` package allowlists.
+  - Remaining blockers: Gradle compile/packaging (`:runtime-python:assembleQa` / `assembleDebug`)
+    and updating `scripts/verify-python-runtime.sh` + `scripts/runtime-device-test-config.json`
+    (deferred due to denied SDK/Python verification script targets in this session), TECNO LG7n
+    physical-device QA, production signing (`30938a07...`), GitHub Release hosting, and
+    `catalog-v1.json` registration. Python remains PARTIAL, unavailable/not listed in Marketplace,
+    and not marked stable.
+- Before the latest candidate run, the APK had been overwritten by a payload-free
+  Gradle build. It was preserved at
+  `/tmp/runtime-python-debug-no-payload-before-rebuild.apk`; the canonical candidate
+  runner has since replaced the worktree output with the verified artifact above.
+
+## PostgreSQL
+
+- Implementation model: independent v2 Binder runtime, package
+  `top.linkora.runtime.postgresql`, because the server owns supervised processes and
+  persistent private state. No Core allowlist, module contract, signing identity or
+  production package was changed.
+- PostgreSQL 18.7 source archive SHA-256 verified from the official HTTPS sidecar:
+  `441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd`. This is a
+  same-publisher checksum, not a detached signature. Archive member/path inspection
+  passed. Bison 3.8.2 and Flex 2.6.4 host tools and NDK 28.2.13676358/API 26 were used.
+- Compatibility patches and configured hashes:
+  `postgresql-18.7-android-shm-open.patch` (`524fe2f9e5a9e5f3210bdc2bd6e36a8059b9dc4a1eceaf4f1b605497d7986e0e`)
+  and `postgresql-18.7-android-runtime-paths.patch`
+  (`adccd60e95c75954a5e6c9300f3b7df734e89bf70ff81ca5f309bbeb89c513c3`). The first
+  selects PostgreSQL's supported SysV shared-memory path on Bionic; the second adapts
+  runtime paths. Both patch hashes validate against `runtime-build-config.json`.
+- Native compile: PASS for 37 ARM64/API 26 executables. ABI inspection corrected the
+  gate to accept Android's AArch64 PIE `ET_DYN` with nonzero entry and
+  `/system/bin/linker64`; `clusterdb` was a valid PIE, not a shared library.
+- APK packaging: PASS. Debug APK
+  `runtime-postgresql/build/outputs/apk/debug/runtime-postgresql-debug.apk` is about
+  10.7 MB; QA host and instrumentation APKs also built. Native payload hash
+  `5b7eac651c8692fd3f284b8106bb0e429cfc10e0dabdb0d4fa0ef5ddddfdf70c`; support
+  archive hash `150a86736b783253ed4ba486cd6df3c6c17966ba9c683a116bd769e6634849c8`.
+  The QA APK signing digest matches the QA host (`a892cfeaaf6c5e2cdf1f80d4d522af3364fb23985d5bf456400ad9aa1a2c8ea2`).
+- Host regression: PASS through `bash scripts/test-postgresql-runtime.sh`; nine
+  checks cover host-only listener, SCRAM auth, private persistent files, disabled
+  automatic major upgrade, bounded output/extraction, QA signature permission,
+  foreground activation and license notice. Static checks are not runtime execution.
+- Android test source compiles. The test requests the QA signature permission in the
+  instrumentation APK; PackageManager confirmed it granted
+  `top.linkora.permission.BIND_MODULE_QA`. Earlier AndroidJUnit attempts either
+  discovered zero tests or exposed and fixed missing Kotlin stdlib/test permission.
+- The direct runner was attempted again on the SSD-backed API 31 AVD. One invocation
+  started before Android boot completed and hit its 300-second host timeout without
+  a result. A second invocation after `sys.boot_completed=1` caused ActivityManager to
+  launch QA process 2963, but it failed to attach and was killed on the Android app
+  start timeout; logcat showed repeated system/GMS/Phone ANRs. The run emitted no
+  AndroidJUnit result and was cancelled. This is blocked device infrastructure, not
+  a passing or failing PostgreSQL assertion. Machine report:
+  `reports/runtime-testing/postgresql-emulator-api31-2026-12-07.json`.
+  The test source covers service handshake/capability, startup, SCRAM denial, SQL
+  transaction rollback, stop/restart and persistence, but none of those device
+  assertions ran in this attempt.
+- Current commands/evidence: `bash scripts/test-postgresql-runtime.sh` and
+  `python3 scripts/runtime_build_config.py validate` both pass. For emulator QA, use
+  `/mnt/linkora-emulator/android-sdk/platform-tools/adb` and
+  `ANDROID_AVD_HOME=/mnt/linkora-emulator/avd`; the host has no `/dev/kvm` and QEMU
+  TCG cold boot previously took about five minutes.
+- Remaining: obtain a real AndroidJUnit result; verify actual database init/start,
+  filesystem privacy, configurable port, auth, graceful stop/restart and persistence
+  in the app sandbox. Emulator/network/process resource matrix, physical device, API
+  35+, and Core runtime registry/launch remain untested. Candidate builds are not
+  production releases. Do not promote the runtime while those criteria are open.
+
