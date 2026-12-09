@@ -46,10 +46,14 @@ TEST_NAMES = {
     "nginxRuntimeServesLoopbackAndRejectsPost": "networking",
     "nginxRuntimeProxyLogsAndGracefullyReloads": "networking",
     "corePhpServiceStartsApprovedRuntimePack": "coreExecution",
+    "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable": "coreExecution",
     "sqliteCliBatchSupportsCrudTransactionsAndErrors": "execution",
     "sqliteCliDatabasePersistsAcrossProcessRestarts": "persistence",
     "pythonRuntimeImportsStandardLibraryAndRunsSubprocess": "execution",
     "pythonRuntimeCreatesAndRunsVirtualEnvironment": "execution",
+    "pythonRuntimeImportsStandardLibraryAndRunsUserScript": "execution",
+    "pythonPrivateFilesSurviveRuntimeProcessRestart": "persistence",
+    "pythonRuntimeServesLoopbackHttpFromItsOwnProcess": "networking",
     "valkeyRuntimeAuthenticatesClientsAndServesLoopbackOnly": "networking",
     "valkeyRuntimeAofPersistsDataAfterRestart": "persistence",
     "valkeyRuntimeStopsCleanlyAndStartsAgain": "processLifecycle",
@@ -110,6 +114,13 @@ def load_config(path: Path = DEFAULT_CONFIG) -> dict:
         model = profile.get("model", "binder_module")
         if model not in supported_models:
             raise ValueError(f"Runtime profile {name} uses unsupported model {model!r}.")
+        required_apk_entries = profile.get("requiredApkEntries", [])
+        if not isinstance(required_apk_entries, list) or any(
+            not isinstance(entry, str) or not entry or entry.startswith("/")
+            or ".." in entry.split("/")
+            for entry in required_apk_entries
+        ):
+            raise ValueError(f"Runtime profile {name} has invalid required APK entries.")
         if model == "code_free_runtime_pack" and not all(
             profile.get(key) for key in ("executableName", "adapter")
         ):
@@ -285,6 +296,32 @@ def packaged_asset_bytes(apk: Path, asset_name: str) -> bytes:
             return archive.read(member)
     except (OSError, KeyError, zipfile.BadZipFile) as error:
         raise DeviceTestError(f"Runtime APK does not contain a readable asset at {member}: {error}") from error
+
+
+def validate_required_apk_entries(apk: Path, required_entries: list[str]) -> None:
+    if not required_entries:
+        return
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            members = set(archive.namelist())
+            missing = sorted(set(required_entries) - members)
+            empty = sorted(
+                entry for entry in set(required_entries) & members
+                if archive.getinfo(entry).file_size == 0
+            )
+    except (OSError, zipfile.BadZipFile) as error:
+        raise DeviceTestError(f"Could not inspect required runtime APK contents: {error}") from error
+    if missing or empty:
+        problems = []
+        if missing:
+            problems.append("missing " + ", ".join(missing))
+        if empty:
+            problems.append("empty " + ", ".join(empty))
+        raise DeviceTestError(
+            "Runtime APK is stale or incomplete; required payload entries are "
+            + "; ".join(problems)
+            + ". Build it before device testing."
+        )
 
 
 def _dex_defined_classes(data: bytes) -> set[str]:
@@ -535,16 +572,29 @@ def parse_instrumentation(output: str) -> tuple[dict, str | None]:
             if test_name and status_code in (0, -1, -2, -3, -4):
                 if status_code == 0:
                     status = "passed"
-                elif status_code in (-3, -4):
-                    status = "not_applicable"
+                    skip_kind = None
+                elif status_code == -4:
+                    status = "skipped"
+                    skip_kind = "assumption_failed"
+                elif status_code == -3:
+                    status = "skipped"
+                    skip_kind = "ignored"
                 else:
                     status = "failed"
-                tests[test_name] = {
+                    skip_kind = None
+                entry = {
                     "status": status,
+                    "statusCode": status_code,
                     "class": current.get("class"),
                     "stack": current.get("stack"),
                     "stream": current.get("stream"),
                 }
+                if skip_kind is not None:
+                    entry["skipKind"] = skip_kind
+                    reason = (current.get("stack") or current.get("stream") or "").strip()
+                    if reason:
+                        entry["reason"] = reason
+                tests[test_name] = entry
             current = {}
         elif line.startswith("INSTRUMENTATION_RESULT: shortMsg="):
             fatal = line.split("=", 1)[1]
@@ -869,14 +919,22 @@ def test_statuses(test_results: dict, profile: dict, installation: dict, samples
     checks["apkInstallation"] = installation
     for test_name, result in test_results.items():
         key = TEST_NAMES.get(test_name)
+        status = result.get("status")
         if key:
-            if key == "coreExecution" and result.get("status") == "not_applicable":
-                checks[key] = {
-                    "status": "untested",
-                    "reason": result.get("stream") or
-                        "Core execution was not run because the installed runtime is not an exact catalog-trusted release APK.",
-                }
-            elif test_status_priority(result.get("status")) > test_status_priority(checks[key].get("status")):
+            if key == "coreExecution" and status in {"skipped", "not_applicable"}:
+                if test_status_priority("untested") >= test_status_priority(checks[key].get("status")):
+                    checks[key] = {
+                        "status": "untested",
+                        "reason": result.get("reason") or result.get("stack") or result.get("stream") or
+                            "Core execution was not run because the installed runtime is not an exact catalog-trusted release APK.",
+                    }
+            elif status in {"skipped", "not_applicable"}:
+                if checks[key].get("status") == "not_run":
+                    checks[key] = {
+                        **result,
+                        "status": "skipped" if status == "skipped" else "not_applicable",
+                    }
+            elif test_status_priority(status) > test_status_priority(checks[key].get("status")):
                 checks[key] = result
         elif test_name == "instrumentationInfrastructure":
             checks["instrumentation"] = result
