@@ -290,30 +290,38 @@ class OpenJdkRuntimeActivity : Activity() {
         controlCard.addView(chooseJarButton, fullWidth())
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        runLastButton = styledButton("Run last JAR", primary = false) {
-            startRuntimeService(
-                Intent(this@OpenJdkRuntimeActivity, OpenJdkRuntimeService::class.java)
-                    .setAction(OpenJdkRuntimeService.ACTION_RUN_STORED_JAR),
-            )
-            setBadge("Starting", STATE_ACCENT)
-            messageView.text = "Starting the last imported JAR..."
-            scheduleAutoRefresh()
+        runLastButton = styledButton("Run last", primary = false) {
+            val firstId = storedJars.firstOrNull()?.id
+            val rawArgs = collectArguments()
+            if (firstId != null && rawArgs.isNotEmpty()) {
+                runStoredJar(firstId, storedJars.first().name)
+            } else {
+                lastRunStartedAtMs = System.currentTimeMillis()
+                lastRunDurationMs = null
+                startRuntimeService(
+                    Intent(this@OpenJdkRuntimeActivity, OpenJdkRuntimeService::class.java)
+                        .setAction(OpenJdkRuntimeService.ACTION_RUN_STORED_JAR),
+                )
+                setBadge("Starting", STATE_ACCENT)
+                messageView.text = "Starting last JAR..."
+                scheduleAutoRefresh()
+            }
         }
-        stopButton = styledButton("Stop", primary = false, destructive = true) {
+        stopButton = styledButton("Stop", primary = false, danger = true) {
+            lastRunStartedAtMs = null
             startRuntimeService(
                 Intent(this@OpenJdkRuntimeActivity, OpenJdkRuntimeService::class.java)
                     .setAction(OpenJdkRuntimeService.ACTION_STOP),
             )
             setBadge("Stopping", STATE_ACCENT)
-            messageView.text = "Stopping Java process..."
+            messageView.text = "Stopping..."
             scheduleAutoRefresh()
         }
         refreshButton = styledButton("Refresh", primary = false) { refresh() }
-        row.addView(runLastButton, weighted(1.2f, rightMargin = dp(6)))
-        row.addView(stopButton, weighted(0.9f, rightMargin = dp(6)))
-        row.addView(refreshButton, weighted(0.9f))
-        controlCard.addView(row, fullWidth())
-        body.addView(controlCard, fullWidth(bottomMargin = dp(14)))
+        row.addView(runLastButton, rowButtonParams(0, dp(4)))
+        row.addView(stopButton, rowButtonParams(dp(4), dp(4)))
+        row.addView(refreshButton, rowButtonParams(dp(4), 0))
+        controlCard.addView(row, fullWidth(topMargin = dp(8)))
 
         body.addView(sectionLabel("PROCESS OUTPUT"))
         val logCard = cardContainer()
