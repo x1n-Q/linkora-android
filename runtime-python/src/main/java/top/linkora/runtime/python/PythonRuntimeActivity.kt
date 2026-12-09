@@ -142,10 +142,66 @@ class PythonRuntimeActivity : Activity() {
         scheduleAutoRefresh()
     }
 
-    private fun buildContent(): android.view.View {
-        val root = LinearLayout(this).apply {
+    private fun readThemePreference(): String =
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+
+    private fun cycleThemePreference() {
+        val next = when (themePref) {
+            THEME_SYSTEM -> THEME_DARK
+            THEME_DARK -> THEME_LIGHT
+            else -> THEME_SYSTEM
+        }
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME, next)
+            .apply()
+        recreate()
+    }
+
+    private fun resolveDarkMode(pref: String): Boolean = when (pref) {
+        THEME_DARK -> true
+        THEME_LIGHT -> false
+        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun themeButtonLabel(): String = when (themePref) {
+        THEME_DARK -> "Dark"
+        THEME_LIGHT -> "Light"
+        else -> "Auto"
+    }
+
+    private fun configureSystemBars() {
+        window.statusBarColor = palette.surface
+        window.navigationBarColor = palette.canvas
+        window.decorView.setBackgroundColor(palette.canvas)
+        val decor = window.decorView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            decor.post {
+                runCatching {
+                    val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    window.insetsController?.setSystemBarsAppearance(
+                        if (darkMode) 0 else mask,
+                        mask,
+                    )
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            decor.systemUiVisibility = if (darkMode) {
+                0
+            } else {
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+        }
+    }
+
+    private fun buildContent(): View {
+        val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(16))
+            setBackgroundColor(palette.canvas)
         }
         root.addView(TextView(this).apply {
             text = "Python ${BuildConfig.PYTHON_VERSION}"
