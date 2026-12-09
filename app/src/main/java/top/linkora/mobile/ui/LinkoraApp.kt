@@ -1849,38 +1849,28 @@ private fun CleanInstalledExtensionTile(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                color = if (state.enabled) Color(0xFFE7F3EC) else ActionSurface,
-                contentColor = if (state.enabled) DustyOlive else MutedText,
-                shape = RoundedCornerShape(7.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.DevicesOther,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-            ) {
-                Text("Server Management", fontWeight = FontWeight.Bold)
-                Text(
-                    text = state.summary,
-                    modifier = Modifier.padding(top = 3.dp),
-                    color = MutedText,
-                    fontSize = 12.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Switch(
-                checked = state.enabled,
-                onCheckedChange = onSetEnabled,
+            MarketplaceModuleIcon(
+                iconUrl = extension.iconUrl,
+                fallback = if (extension.type == MarketplaceModuleType.Runtime) {
+                    Icons.Rounded.Code
+                } else {
+                    Icons.Rounded.Extension
+                },
+                modifier = Modifier.size(40.dp),
+                containerColor = LinkoraTheme.colors.actionSurface,
+                tint = LinkoraTheme.colors.textSecondary,
+                contentDescription = extension.name,
+                imagePadding = 9.dp,
+                shape = RoundedCornerShape(9.dp),
+            )
+            Text(
+                compactExtensionTileLabel(extension.name),
+                modifier = Modifier.padding(top = 6.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
             )
         }
     }
