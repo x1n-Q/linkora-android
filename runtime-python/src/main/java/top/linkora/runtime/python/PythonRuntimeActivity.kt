@@ -203,9 +203,70 @@ class PythonRuntimeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(palette.canvas)
         }
-        root.addView(TextView(this).apply {
-            text = "Python ${BuildConfig.PYTHON_VERSION}"
-            textSize = 23f
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(palette.surface)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleBlock.addView(TextView(this).apply {
+            text = "Python"
+            textSize = 19f
+            setTextColor(palette.textPrimary)
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        })
+        titleBlock.addView(TextView(this).apply {
+            text = "v${BuildConfig.PYTHON_VERSION} · sqlite3"
+            textSize = 12f
+            setTextColor(palette.textSecondary)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, 0)
+        })
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        themeButton = TextView(this).apply {
+            text = themeButtonLabel()
+            contentDescription = "Theme: ${themeButtonLabel()}. Tap to switch."
+            textSize = 11.5f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(palette.textSecondary)
+            gravity = Gravity.CENTER
+            minHeight = dp(36)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedDrawable(palette.actionSurface, palette.border, dp(8))
+            setOnClickListener { cycleThemePreference() }
+        }
+        header.addView(themeButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { rightMargin = dp(8) })
+
+        badgeView = TextView(this).apply {
+            text = "Ready"
+            textSize = 11.5f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+        }
+        setBadge("Ready", STATE_MUTED)
+        header.addView(badgeView)
+        shell.addView(header, fullWidth())
+        shell.addView(dividerView())
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+        }
+
+        // Runtime control card
+        body.addView(sectionLabel("RUNTIME"))
+        val controlCard = cardContainer()
+        scriptTitleView = TextView(this).apply {
+            text = "No script selected"
+            textSize = 15.5f
+            setTextColor(palette.textPrimary)
+            typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
         }, fullWidth())
         root.addView(TextView(this).apply {
