@@ -131,11 +131,22 @@ required = {"share/postgres.bki", "share/postgresql.conf.sample", "lib/plpgsql.s
 if not required.issubset(names_in_zip):
     raise SystemExit(f"Missing PostgreSQL runtime support files: {sorted(required - set(names_in_zip))}")
 system_libraries = {"libc.so", "libm.so", "libdl.so"}
+forbidden_sysv_symbols = {"shmget", "shmat", "shmctl", "shmdt", "semget", "semop", "semctl"}
 for name in names:
     binary = payload / "jniLibs/arm64-v8a" / f"lib{name}.so"
     dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True)
     if "(GNU_HASH)" not in dynamic and "(HASH)" not in dynamic:
         raise SystemExit(f"PostgreSQL executable is missing DT_GNU_HASH/DT_HASH: {name}")
+    dynsyms = subprocess.check_output(["readelf", "--dyn-syms", "-W", str(binary)], text=True)
+    found_sysv = sorted(
+        sym for sym in forbidden_sysv_symbols
+        if any(
+            len(parts) >= 8 and parts[6] == "UND" and parts[7].split("@", 1)[0] == sym
+            for parts in (line.split() for line in dynsyms.splitlines())
+        )
+    )
+    if found_sysv:
+        raise SystemExit(f"PostgreSQL executable imports Android-seccomp-blocked SysV IPC symbols ({name}): {found_sysv}")
     needed = [line.split("[", 1)[1].split("]", 1)[0] for line in dynamic.splitlines()
               if "NEEDED" in line and "[" in line]
     missing = {library for library in needed
