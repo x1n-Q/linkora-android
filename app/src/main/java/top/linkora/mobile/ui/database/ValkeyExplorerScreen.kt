@@ -65,3 +65,126 @@ import top.linkora.mobile.valkey.ValkeyKeyDetail
 import top.linkora.mobile.valkey.ValkeyKeyEntry
 import top.linkora.mobile.valkey.ValkeyRuntimeState
 
+@Composable
+fun ValkeyExplorerScreen(
+    runtimeState: ValkeyRuntimeState,
+    state: ValkeyExplorerState,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onSetMode: (ValkeyExplorerMode) -> Unit,
+    onInspectKey: (String) -> Unit,
+    onClearSelection: () -> Unit,
+    onSetKey: (key: String, value: String, ttlSeconds: Long?) -> Unit,
+    onDeleteKey: (String) -> Unit,
+    onUpdateCommand: (String) -> Unit,
+    onRunCommand: (String?) -> Unit,
+) {
+    BackHandler {
+        if (state.selectedKey != null) onClearSelection() else onBack()
+    }
+    val context = LocalContext.current
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showAddForm by rememberSaveable { mutableStateOf(false) }
+    var newKey by rememberSaveable { mutableStateOf("") }
+    var newValue by rememberSaveable { mutableStateOf("") }
+    var newTtl by rememberSaveable { mutableStateOf("") }
+
+    fun copyText(label: String, text: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+
+    val filteredKeys = state.keys.filter {
+        searchQuery.isBlank() || it.key.contains(searchQuery.trim(), ignoreCase = true)
+    }
+
+    Scaffold(
+        containerColor = LinkoraTheme.colors.canvas,
+        topBar = {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.surface,
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .height(58.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { if (state.selectedKey != null) onClearSelection() else onBack() }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                    Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                        Text(
+                            text = "Valkey ${ValkeyBinary.VERSION}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = runtimeState.endpoint,
+                            color = LinkoraTheme.colors.textSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    IconButton(onClick = onRefresh, enabled = !state.isLoading) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                    }
+                }
+            }
+        },
+    ) { scaffoldPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(scaffoldPadding)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
+            if (state.isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = LinkoraTheme.colors.brand,
+                    trackColor = LinkoraTheme.colors.actionSurface,
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    ValkeyMetricsCard(runtimeState = runtimeState, state = state)
+                }
+
+                item {
+                    ValkeyModeSwitch(
+                        mode = state.mode,
+                        onSelect = onSetMode,
+                    )
+                }
+
+                state.error?.let { err ->
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = LinkoraTheme.colors.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, LinkoraTheme.colors.brand),
+                        ) {
+                            Text(
+                                text = err,
+                                modifier = Modifier.padding(12.dp),
+                                color = LinkoraTheme.colors.brand,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+
