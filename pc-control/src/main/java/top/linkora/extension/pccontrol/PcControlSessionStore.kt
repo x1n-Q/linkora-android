@@ -25,6 +25,13 @@ class PcControlSessionStore(context: Context) {
 
     fun isActivated(): Boolean = preferences.getBoolean(KEY_ACTIVATED, false)
 
+    fun setUseHttps(useHttps: Boolean) {
+        preferences.edit().putBoolean(KEY_USE_HTTPS, useHttps).commit()
+    }
+
+    /** Defaults to true (HTTPS enabled) unless the user explicitly disables it. */
+    fun isUseHttps(): Boolean = preferences.getBoolean(KEY_USE_HTTPS, true)
+
     fun save(session: PcControlSession) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
@@ -75,6 +82,7 @@ class PcControlSessionStore(context: Context) {
     private companion object {
         const val PREFERENCES = "pc_control_extension"
         const val KEY_ACTIVATED = "activated"
+        const val KEY_USE_HTTPS = "use_https"
         const val KEY_TOKEN = "token"
         const val KEY_IV = "iv"
         const val KEY_EXPIRES_AT = "expires_at"
