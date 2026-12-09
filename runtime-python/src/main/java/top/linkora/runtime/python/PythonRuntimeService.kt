@@ -56,39 +56,60 @@ class PythonRuntimeService : Service() {
                     "status" -> LinkoraModuleWire.encode(manager.status())
                     "logs" -> LinkoraModuleWire.encode(manager.logs())
                     "list" -> LinkoraModuleWire.encode(manager.listScripts())
+                    "importUri" -> {
+                        val uri = android.net.Uri.parse(fields.required("uri"))
+                        require(uri.scheme == "content") { "Only content URIs are supported." }
+                        runCatching { foreground("Importing Python script") }
+                        worker.execute {
+                            val result = runCatching { manager.importAndStart(uri) }
+                            result.exceptionOrNull()?.let {
+                                manager.reportFailure(it.message ?: "Python script could not start.")
+                            }
+                            runCatching {
+                                updateNotification(
+                                    if (result.isSuccess) "Python script is running" else "Python script could not start",
+                                )
+                            }
+                        }
+                        LinkoraModuleWire.encode(mapOf("status" to "starting"))
+                    }
                     "run" -> {
                         val scriptId = fields.required("scriptId")
                         val arguments = fields["arguments"].orEmpty()
                             .split('\n').filter(String::isNotBlank).take(MAX_ARGUMENTS)
-                        foreground("Starting Python script")
+                        runCatching { foreground("Starting Python script") }
                         worker.execute {
                             val result = runCatching { manager.startStoredScript(scriptId, arguments) }
                             result.exceptionOrNull()?.let {
                                 manager.reportFailure(it.message ?: "Python script failed.")
                             }
-                            updateNotification(
-                                if (result.isSuccess) "Python script started" else "Python script failed",
-                            )
+                            runCatching {
+                                updateNotification(
+                                    if (result.isSuccess) "Python script started" else "Python script failed",
+                                )
+                            }
                         }
                         LinkoraModuleWire.encode(mapOf("status" to "starting", "scriptId" to scriptId))
                     }
                     "runLast" -> {
                         val scriptId = manager.lastStoredScriptId()
-                        foreground("Starting Python script")
+                        runCatching { foreground("Starting Python script") }
                         worker.execute {
                             val result = runCatching { manager.startStoredScript(scriptId, emptyList()) }
                             result.exceptionOrNull()?.let {
                                 manager.reportFailure(it.message ?: "Python script failed.")
                             }
-                            updateNotification(
-                                if (result.isSuccess) "Python script started" else "Python script failed",
-                            )
+                            runCatching {
+                                updateNotification(
+                                    if (result.isSuccess) "Python script started" else "Python script failed",
+                                )
+                            }
                         }
                         LinkoraModuleWire.encode(mapOf("status" to "starting", "scriptId" to scriptId))
                     }
                     "stop" -> {
                         val result = manager.stop()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                         LinkoraModuleWire.encode(result)
                     }
                     else -> error("Unsupported Python action.")
@@ -168,6 +189,7 @@ class PythonRuntimeService : Service() {
     }
 
     private fun authorizeCaller() {
+        if (android.os.Binder.getCallingUid() == android.os.Process.myUid()) return
         check(checkCallingPermission(BuildConfig.LINKORA_MODULE_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
             "The caller is not authorized to use the Python runtime."
         }
