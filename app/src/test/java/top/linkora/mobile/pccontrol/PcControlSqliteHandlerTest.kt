@@ -117,3 +117,128 @@ class PcControlSqliteHandlerTest {
         assertEquals(200, created.status)
         assertFalse(created.body.contains(projectRoot.absolutePath))
 
+        // Write query rejected by default (read-only)
+        val defaultWrite = handler.handle(
+            PcControlPaths.PANEL_SQLITE_QUERY,
+            """{"kind":"php","database":"app.db","sql":"CREATE TABLE t(id INTEGER, body TEXT);"}""",
+        )
+        assertEquals(403, defaultWrite.status)
+
+        // allowWrite=true without writeConfirmed=true rejected (403)
+        val unconfirmedWrite = handler.handle(
+            PcControlPaths.PANEL_SQLITE_QUERY,
+            """{"kind":"php","database":"app.db","sql":"CREATE TABLE t(id INTEGER, body TEXT);","allowWrite":true}""",
+        )
+        assertEquals(403, unconfirmedWrite.status)
+
+        // allowWrite=true + writeConfirmed=true succeeds
+        val confirmedWrite = handler.handle(
+            PcControlPaths.PANEL_SQLITE_QUERY,
+            """{"kind":"php","database":"app.db","sql":"BEGIN; CREATE TABLE t(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO t(body) VALUES ('hello'), ('world'); COMMIT;","allowWrite":true,"writeConfirmed":true}""",
+        )
+        assertEquals(200, confirmedWrite.status)
+
+        // List tables and preview rows
+        val tablesRes = handler.handle(
+            PcControlPaths.PANEL_SQLITE_TABLES,
+            """{"kind":"php","database":"app.db"}""",
+        )
+        assertEquals(200, tablesRes.status)
+        assertEquals("t", JSONObject(tablesRes.body).getJSONArray("tables").getJSONObject(0).getString("name"))
+
+        val previewRes = handler.handle(
+            PcControlPaths.PANEL_SQLITE_TABLE,
+            """{"kind":"php","database":"app.db","table":"t"}""",
+        )
+        assertEquals(200, previewRes.status)
+        assertEquals(2, JSONObject(previewRes.body).getJSONArray("rows").length())
+
+        // Path traversal rejected (400)
+        val traversal = handler.handle(
+            PcControlPaths.PANEL_SQLITE_TABLES,
+            """{"kind":"php","database":"../other.db"}""",
+        )
+        assertEquals(400, traversal.status)
+        assertEquals("panel_sqlite_path", JSONObject(traversal.body).getString("error"))
+    }
+
+    @Test
+    fun enforcesRemoteResponsePayloadSizeCap() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("payload-project")
+        val handler = handlerWithPack(
+            inspection = RuntimePackInspection(
+                spec = RuntimePacks.Sqlite,
+                state = RuntimePackState.Ready,
+                message = "SQLite ready",
+            ),
+            projectRoot = projectRoot,
+            executable = sqlite3,
+        )
+
+        assertEquals(
+            200,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_CREATE,
+                """{"kind":"static","name":"big.db","confirmCreate":true}""",
+            ).status,
+        )
+        val setupSql = buildString {
+            append("BEGIN; CREATE TABLE big(a TEXT, b TEXT, c TEXT, d TEXT); ")
+            append("WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM cnt WHERE x<100) ")
+            append("INSERT INTO big SELECT printf('%0160d', x), printf('%0160d', x), printf('%0160d', x), printf('%0160d', x) FROM cnt; COMMIT;")
+        }
+        assertEquals(
+            200,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("database", "big.db")
+                    .put("sql", setupSql)
+                    .put("allowWrite", true)
+                    .put("writeConfirmed", true)
+                    .toString(),
+            ).status,
+        )
+
+        val preview = handler.handle(
+            PcControlPaths.PANEL_SQLITE_TABLE,
+            """{"kind":"static","database":"big.db","table":"big"}""",
+        )
+        assertEquals(200, preview.status)
+        assertTrue(
+            "Serialized response must stay safely below PcControlTransport.MAX_RESPONSE_BYTES",
+            preview.body.toByteArray(Charsets.UTF_8).size <= PcControlSqliteHandler.MAX_RESPONSE_PAYLOAD_BYTES + 2_048,
+        )
+        assertTrue(JSONObject(preview.body).getBoolean("truncated"))
+    }
+
+    @Test
+    fun supportsConfirmedChunkedRemoteSqlImportWithReplaceAndRejectsUnconfirmed() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("import-remote-project")
+        val importTmpDir = tempFolder.newFolder("tmp-import")
+        val repository = SqliteRepository(
+            inspectPackProvider = {
+                RuntimePackInspection(
+                    spec = RuntimePacks.Sqlite,
+                    state = RuntimePackState.Ready,
+                    message = "SQLite ready",
+                )
+            },
+            projectRootProvider = { projectRoot },
+            projectNameProvider = { "Demo" },
+            tempDirProvider = { importTmpDir },
+            executor = SqliteCliExecutor(),
+            executableProvider = { sqlite3 },
+        )
+        val handler = PcControlSqliteHandler(
+            repository = repository,
+            importer = PcControlSqliteImporter(repository, tempFolder.newFolder("chunk-dir")),
+        )
+
