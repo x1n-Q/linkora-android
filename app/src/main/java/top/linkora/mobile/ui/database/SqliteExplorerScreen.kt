@@ -113,3 +113,102 @@ fun SqliteExplorerScreen(
         )
     }
 
+    state.pendingImport?.let { pending ->
+        AlertDialog(
+            onDismissRequest = onDismissSqlImport,
+            title = {
+                Text(
+                    if (pending.isBinaryFile) {
+                        if (pending.willOverwriteExisting) "Overwrite SQLite database?" else "Import SQLite database?"
+                    } else {
+                        "Import SQL dump?"
+                    },
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (pending.isBinaryFile) {
+                        Text(
+                            "Validate and import ${pending.fileName} into this project using SQLite's " +
+                                "online backup engine.",
+                        )
+                        OutlinedTextField(
+                            value = pending.targetDatabaseName,
+                            onValueChange = onUpdateImportTargetName,
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Target database (e.g. app.db)") },
+                        )
+                        if (pending.willOverwriteExisting) {
+                            Text(
+                                text = "An existing database has this name. Linkora will create and verify " +
+                                    "a recoverable SQLite backup before overwriting it.",
+                                color = LinkoraTheme.colors.brand,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Import ${pending.fileName} into ${state.selectedDatabase ?: "this database"}? " +
+                                "The import runs inside a single transaction so any error rolls back cleanly.",
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSetImportReplace(!pending.replaceExisting) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = pending.replaceExisting,
+                                onCheckedChange = onSetImportReplace,
+                            )
+                            Text(
+                                text = "Replace existing tables (saves a verified backup first)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = onConfirmSqlImport,
+                    enabled = !pending.isBinaryFile || pending.targetDatabaseName.isNotBlank(),
+                ) {
+                    Text(
+                        if (pending.isBinaryFile && pending.willOverwriteExisting) "Backup & overwrite" else "Import",
+                        color = LinkoraTheme.colors.brand,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSqlImport) {
+                    Text("Cancel", color = LinkoraTheme.colors.textPrimary)
+                }
+            },
+        )
+    }
+
+    state.pendingRestoreBackup?.let { backup ->
+        AlertDialog(
+            onDismissRequest = onDismissRestoreBackup,
+            title = { Text("Restore verified backup?") },
+            text = {
+                Text(
+                    "Restore ${backup.name} into ${state.selectedDatabase ?: "this database"}? " +
+                        "SQLite will verify backup integrity first and restore safely through its online backup engine.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmRestoreBackup) {
+                    Text("Restore", color = LinkoraTheme.colors.brand)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRestoreBackup) {
+                    Text("Cancel", color = LinkoraTheme.colors.textPrimary)
+                }
+            },
+        )
+    }
+
