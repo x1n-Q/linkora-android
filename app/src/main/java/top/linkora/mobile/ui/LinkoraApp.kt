@@ -2616,7 +2616,80 @@ private fun CleanSettingsScreen(
                 }
             }
         }
-        item { Text("Linkora account", style = MaterialTheme.typography.headlineSmall) }
+        if (installedV1Runtimes.isNotEmpty() || v2Runtimes.isNotEmpty()) {
+            item {
+                SystemSectionLabel(
+                    label = "Runtimes",
+                    actionLabel = "Manage ›",
+                    onAction = onOpenRuntimes,
+                )
+            }
+            item {
+                CleanListGroup {
+                    installedV1Runtimes.forEachIndexed { index, (name, icon, inspection) ->
+                        CleanSettingsRow(
+                            icon = icon,
+                            title = name,
+                            subtitle = if (inspection.state == RuntimePackState.Ready) {
+                                "${inspection.spec.runtimeVersion} · arm64-v8a"
+                            } else {
+                                inspection.message
+                            },
+                            value = runtimeLabel(inspection.state),
+                            onClick = onOpenRuntimes,
+                            last = index == installedV1Runtimes.lastIndex && v2Runtimes.isEmpty(),
+                        )
+                    }
+                    v2Runtimes.forEachIndexed { index, provider ->
+                        CleanSettingsRow(
+                            icon = Icons.Rounded.Code,
+                            title = provider.name,
+                            subtitle = "${provider.version.ifBlank { "v2" }} · ${provider.packageName}",
+                            value = if (provider.openAction != null) "Open" else "Ready",
+                            onClick = if (provider.openAction != null) {
+                                { onOpenProvider(provider) }
+                            } else {
+                                null
+                            },
+                            last = index == v2Runtimes.lastIndex,
+                        )
+                    }
+                }
+            }
+        }
+        if (hasServerMgmt || v2Extensions.isNotEmpty()) {
+            item { SystemSectionLabel("Extensions") }
+            item {
+                CleanListGroup {
+                    if (hasServerMgmt) {
+                        CleanSettingsRow(
+                            icon = Icons.Rounded.DevicesOther,
+                            title = "Server Management",
+                            subtitle = pcControlState.lanAddress?.let { "$it:${pcControlState.lanPort}" }
+                                ?: pcControlState.statusLabel,
+                            value = pcControlState.statusLabel,
+                            onClick = onOpenPcControl,
+                            last = v2Extensions.isEmpty(),
+                        )
+                    }
+                    v2Extensions.forEachIndexed { index, provider ->
+                        CleanSettingsRow(
+                            icon = Icons.Rounded.Extension,
+                            title = provider.name,
+                            subtitle = "${provider.version.ifBlank { "v2" }} · ${provider.packageName}",
+                            value = if (provider.openAction != null) "Open" else "Ready",
+                            onClick = if (provider.openAction != null) {
+                                { onOpenProvider(provider) }
+                            } else {
+                                null
+                            },
+                            last = index == v2Extensions.lastIndex,
+                        )
+                    }
+                }
+            }
+        }
+        item { SystemSectionLabel("Account") }
         item {
             val signedIn = authState as? AuthUiState.SignedIn
             CleanListGroup {
