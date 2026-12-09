@@ -3322,9 +3322,9 @@ private fun CleanSettingsRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(value, color = MutedText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(value, color = LinkoraTheme.colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
-        if (!last) HorizontalDivider(color = PaleStone)
+        if (!last) HorizontalDivider(color = LinkoraTheme.colors.border)
     }
 }
 
@@ -3354,19 +3354,19 @@ private fun CleanActionRow(
                 Text(
                     subtitle,
                     modifier = Modifier.padding(top = 2.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (value == null) {
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MutedText)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = LinkoraTheme.colors.textSecondary)
             } else {
                 Surface(
-                    color = PaperRaised,
+                    color = LinkoraTheme.colors.surface,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, StrongBorder),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.borderStrong),
                 ) {
                     Text(
                         value,
@@ -3377,7 +3377,7 @@ private fun CleanActionRow(
                 }
             }
         }
-        if (!last) HorizontalDivider(color = PaleStone)
+        if (!last) HorizontalDivider(color = LinkoraTheme.colors.border)
     }
 }
 
@@ -3385,8 +3385,8 @@ private fun CleanActionRow(
 private fun CleanRowIcon(icon: ImageVector) {
     Surface(
         modifier = Modifier.size(40.dp),
-        color = OxbloodSoft,
-        contentColor = Oxblood,
+        color = LinkoraTheme.colors.brandSoft,
+        contentColor = LinkoraTheme.colors.brand,
         shape = RoundedCornerShape(7.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -3402,9 +3402,9 @@ private fun CleanProjectTabs(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = DisabledSurface,
+        color = LinkoraTheme.colors.disabledSurface,
         shape = RoundedCornerShape(7.dp),
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Row(modifier = Modifier.padding(3.dp)) {
             ProjectSection.entries.forEach { section ->
@@ -3413,14 +3413,14 @@ private fun CleanProjectTabs(
                         .weight(1f)
                         .height(42.dp)
                         .clickable { onSelect(section) },
-                    color = if (selected == section) PaperRaised else Color.Transparent,
+                    color = if (selected == section) LinkoraTheme.colors.surface else Color.Transparent,
                     shape = RoundedCornerShape(5.dp),
                     shadowElevation = if (selected == section) 1.dp else 0.dp,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             section.name,
-                            color = if (selected == section) Charcoal else MutedText,
+                            color = if (selected == section) LinkoraTheme.colors.textPrimary else LinkoraTheme.colors.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -3445,38 +3445,36 @@ private fun CleanRuntimeBand(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFF22352C),
-        contentColor = Color(0xFFF5FFF8),
-        shape = RoundedCornerShape(8.dp),
+        color = LinkoraTheme.colors.surface,
+        contentColor = LinkoraTheme.colors.textPrimary,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val bandContext = LocalContext.current
+            val displayUrl = when {
+                busy -> "Starting..."
+                running && hostingAccess == HostingAccess.LocalNetwork ->
+                    (localNetworkUrl ?: workspace.localUrl)
+                running || runtimeReady -> workspace.localUrl
+                else -> "Runtime not installed"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = when {
-                            busy -> "Working..."
-                            running -> "Project is running"
-                            runtimeReady -> "Project is stopped"
-                            else -> "Runtime required"
-                        },
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                    )
-                    Text(
-                        text = when {
-                            running && hostingAccess == HostingAccess.LocalNetwork ->
-                                localNetworkUrl ?: workspace.localUrl
-                            running -> workspace.localUrl
-                            else -> "Ready to start"
-                        },
-                        modifier = Modifier.padding(top = 4.dp),
-                        color = Color(0xFFBFD1C5),
+                        text = displayUrl.removePrefix("http://"),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 CleanStatusBadge(if (running) "Online" else "Offline", running)
