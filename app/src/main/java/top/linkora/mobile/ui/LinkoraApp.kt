@@ -898,6 +898,20 @@ fun LinkoraApp(
                                 pcControlState = pcControlState,
                                 onOpenRuntimes = { openRuntimeManager(CleanRoute.Main) },
                                 onOpenPcControl = { openPcControl(CleanRoute.Main) },
+                                onOpenProvider = { provider ->
+                                    onOpenInstalledProvider(
+                                        MarketplaceInstalledItem(
+                                            id = provider.id,
+                                            name = provider.name,
+                                            packageName = provider.packageName,
+                                            version = provider.version,
+                                            type = provider.type,
+                                            status = "Installed",
+                                            openAction = provider.openAction,
+                                            summary = provider.summary,
+                                        ),
+                                    )
+                                },
                                 onSignIn = {
                                     signInForPublishing = false
                                     onSelectAppMode(AppMode.LinkoraManaged)
@@ -967,12 +981,20 @@ fun LinkoraApp(
                                 nodeRuntimeState = nodeRuntimeState,
                                 phpRuntimeState = phpRuntimeState,
                                 mariaDbRuntimeState = mariaDbRuntimeState,
+                                valkeyRuntimeState = valkeyRuntimeState,
                                 projectRuntimePackState = when (it.kind) {
                                     ProjectKind.Static -> RuntimePackState.Ready
                                     ProjectKind.Node -> runtimePackState.node.state
                                     ProjectKind.Php -> runtimePackState.php.state
                                 },
                                 mariaDbPackState = runtimePackState.mariaDb.state,
+                                valkeyPackState = runtimePackState.valkey.state,
+                                sqlitePackState = runtimePackState.sqlite.state,
+                                dynamicDatabaseProviders = databaseHubSnapshot.readyProviders.filter { provider ->
+                                    provider.id != DatabaseProviderHub.PROVIDER_SQLITE &&
+                                        provider.id != DatabaseProviderHub.PROVIDER_MARIADB &&
+                                        provider.id != DatabaseProviderHub.PROVIDER_VALKEY
+                                },
                                 onSectionChange = { projectSection = it },
                                 onPreview = { route = CleanRoute.Preview },
                                 onOpenFiles = onOpenFiles,
@@ -1002,9 +1024,35 @@ fun LinkoraApp(
                                 onStartMariaDb = onStartMariaDb,
                                 onRestartMariaDb = onRestartMariaDb,
                                 onStopMariaDb = onStopMariaDb,
+                                onStartValkey = onStartValkey,
+                                onOpenValkeyExplorer = {
+                                    explorerReturnRoute = CleanRoute.Project
+                                    onRefreshValkeyExplorer()
+                                    route = CleanRoute.ValkeyExplorer
+                                },
                                 onOpenDatabaseExplorer = {
+                                    explorerReturnRoute = CleanRoute.Project
                                     onRefreshDatabaseExplorer()
                                     route = CleanRoute.DatabaseExplorer
+                                },
+                                onOpenSqliteExplorer = {
+                                    explorerReturnRoute = CleanRoute.Project
+                                    onOpenSqliteExplorer(it.kind)
+                                    route = CleanRoute.SqliteExplorer
+                                },
+                                onOpenExternalDatabaseProvider = { provider ->
+                                    onOpenInstalledProvider(
+                                        MarketplaceInstalledItem(
+                                            id = provider.id,
+                                            name = provider.displayName,
+                                            packageName = provider.packageName,
+                                            version = provider.version,
+                                            type = MarketplaceModuleType.Runtime,
+                                            status = "Ready",
+                                            openAction = provider.openAction,
+                                            summary = provider.statusSummary,
+                                        ),
+                                    )
                                 },
                                 onManageRuntimes = { openRuntimeManager(CleanRoute.Project) },
                             )
@@ -1034,26 +1082,12 @@ private fun marketplaceInstalledItems(
     marketplaceState: MarketplaceUiState,
     runtimePackState: RuntimePackUiState,
 ): List<MarketplaceInstalledItem> {
-    val legacyRuntimes = listOf(
-        runtimePackState.node,
-        runtimePackState.php,
-        runtimePackState.mariaDb,
-        runtimePackState.sqlite,
-        runtimePackState.connector,
-    ).filter { it.state == RuntimePackState.Ready }.map { inspection ->
-        MarketplaceInstalledItem(
-            id = inspection.spec.packageName,
-            name = inspection.spec.displayName.removeSuffix(" Runtime Pack").removeSuffix(" Pack"),
-            packageName = inspection.spec.packageName,
-            version = inspection.spec.runtimeVersion,
-            type = MarketplaceModuleType.Runtime,
-            status = "Ready",
-        )
-    }
+    val legacyRuntimes = MarketplaceRuntimeBridge.installedRuntimePackItems(runtimePackState)
     val legacyModules = runtimePackState.modules.map { inspection ->
         val descriptor = inspection.descriptor
+        val moduleId = descriptor?.id ?: inspection.packageName
         MarketplaceInstalledItem(
-            id = descriptor?.id ?: inspection.packageName,
+            id = moduleId,
             name = descriptor?.name ?: inspection.packageName,
             packageName = inspection.packageName,
             version = descriptor?.version.orEmpty(),
@@ -1063,6 +1097,11 @@ private fun marketplaceInstalledItems(
                 MarketplaceModuleType.Extension
             },
             status = inspection.state.name,
+            openAction = if (moduleId == KnownLinkoraModules.SERVER_MANAGEMENT) {
+                "linkora.internal.pc_control"
+            } else {
+                null
+            },
         )
     }
     val v2Providers = (marketplaceState as? MarketplaceUiState.Ready)
