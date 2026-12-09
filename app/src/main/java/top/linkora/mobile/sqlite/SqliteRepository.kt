@@ -234,3 +234,121 @@ class SqliteRepository(
             }
         }
 
+        return SqliteTablePreview(
+            databasePath = resolved.relativePath,
+            tableName = cleanName,
+            columns = visibleColumns,
+            rows = mappedRows,
+            truncated = columnsTruncated,
+            durationMs = rowsRaw.durationMs,
+        )
+    }
+
+    fun runQuery(
+        kind: ProjectKind,
+        relativePath: String,
+        rawSql: String,
+        mode: SqliteAccessMode = SqliteAccessMode.ReadOnly,
+        limits: SqliteExecutionLimits = SqliteExecutionLimits.LOCAL,
+    ): SqliteQueryResult {
+        val executable = requireExecutable()
+        val resolved = SqlitePathGuard.resolveExistingDatabase(projectRootProvider(kind), relativePath)
+        val validatedSql = SqliteQueryPolicy.validate(rawSql, mode)
+        val raw = executor.execute(
+            executable = executable,
+            databaseFile = resolved.file,
+            sql = validatedSql,
+            mode = mode,
+            tempDirectory = tempDirProvider(),
+            limits = limits,
+        )
+        val message = when {
+            raw.rows.isNotEmpty() && raw.truncated ->
+                "Showing the first ${raw.rows.size} rows (${raw.durationMs} ms)."
+            raw.rows.isNotEmpty() ->
+                "Returned ${raw.rows.size} row${if (raw.rows.size == 1) "" else "s"} (${raw.durationMs} ms)."
+            mode == SqliteAccessMode.ReadWrite ->
+                "Statement executed (${raw.durationMs} ms)."
+            else ->
+                "Query returned no rows (${raw.durationMs} ms)."
+        }
+        return SqliteQueryResult(
+            databasePath = resolved.relativePath,
+            columns = raw.columns,
+            rows = raw.rows,
+            truncated = raw.truncated,
+            durationMs = raw.durationMs,
+            readOnly = mode == SqliteAccessMode.ReadOnly,
+            message = message,
+        )
+    }
+
+    fun listBackups(kind: ProjectKind): List<SqliteBackupEntry> =
+        SqlitePathGuard.listBackups(projectRootProvider(kind))
+
+    fun createVerifiedBackup(
+        kind: ProjectKind,
+        relativePath: String,
+        timeoutMs: Long = SqliteCliExecutor.DEFAULT_IMPORT_TIMEOUT_MS,
+    ): SqliteBackupEntry {
+        val executable = requireExecutable()
+        val projectRoot = projectRootProvider(kind)
+        val resolved = SqlitePathGuard.resolveExistingDatabase(projectRoot, relativePath)
+        val tempDir = tempDirProvider()
+        val backupFile = SqlitePathGuard.prepareBackupFile(projectRoot, resolved.relativePath)
+        try {
+            executor.backupDatabase(
+                executable = executable,
+                sourceDatabase = resolved.file,
+                destinationBackup = backupFile,
+                tempDirectory = tempDir,
+                timeoutMs = timeoutMs,
+            )
+            executor.checkIntegrity(
+                executable = executable,
+                databaseFile = backupFile,
+                tempDirectory = tempDir,
+            )
+            return SqliteBackupEntry(
+                name = backupFile.name,
+                sizeBytes = backupFile.length(),
+                createdAtEpochMs = backupFile.lastModified(),
+            )
+        } catch (error: Throwable) {
+            backupFile.delete()
+            throw error
+        }
+    }
+
+    fun restoreVerifiedBackup(
+        kind: ProjectKind,
+        relativePath: String,
+        backupName: String,
+        timeoutMs: Long = SqliteCliExecutor.DEFAULT_IMPORT_TIMEOUT_MS,
+    ): Long {
+        val executable = requireExecutable()
+        val projectRoot = projectRootProvider(kind)
+        val resolved = SqlitePathGuard.resolveExistingDatabase(projectRoot, relativePath)
+        val backupFile = SqlitePathGuard.resolveExistingBackup(projectRoot, backupName)
+        val tempDir = tempDirProvider()
+        // Validate backup integrity before modifying the active database.
+        executor.checkIntegrity(
+            executable = executable,
+            databaseFile = backupFile,
+            tempDirectory = tempDir,
+        )
+        val durationMs = executor.restoreDatabase(
+            executable = executable,
+            targetDatabase = resolved.file,
+            sourceBackupOrStaged = backupFile,
+            tempDirectory = tempDir,
+            timeoutMs = timeoutMs,
+        )
+        executor.checkIntegrity(
+            executable = executable,
+            databaseFile = resolved.file,
+            tempDirectory = tempDir,
+        )
+        return durationMs
+    }
+
