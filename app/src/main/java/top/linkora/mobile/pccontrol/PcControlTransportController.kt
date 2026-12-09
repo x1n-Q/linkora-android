@@ -1249,6 +1249,16 @@ class PcControlTransportController(context: Context) {
         private val PANEL_HOSTNAME_LABEL =
             Regex("^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$")
 
+        private val PANEL_SQLITE_ROUTES = setOf(
+            PcControlPaths.PANEL_SQLITE_DATABASES,
+            PcControlPaths.PANEL_SQLITE_CREATE,
+            PcControlPaths.PANEL_SQLITE_TABLES,
+            PcControlPaths.PANEL_SQLITE_TABLE,
+            PcControlPaths.PANEL_SQLITE_QUERY,
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            PcControlPaths.PANEL_SQLITE_BACKUPS,
+        )
+
         @Volatile
         private var instance: PcControlTransportController? = null
 
