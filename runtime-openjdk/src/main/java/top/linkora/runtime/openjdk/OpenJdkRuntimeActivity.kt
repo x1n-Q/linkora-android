@@ -394,12 +394,20 @@ class OpenJdkRuntimeActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             minLines = 10
         }
-        logCard.addView(logView, fullWidth())
+        logScrollView = ScrollView(this).apply {
+            background = roundedDrawable(palette.consoleBg, palette.border, dp(10))
+            isNestedScrollingEnabled = true
+            addView(logView, fullWidth())
+        }
+        logCard.addView(logScrollView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(320),
+        ))
         body.addView(logCard, fullWidth())
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            addView(body, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(body, fullWidth())
         }
         shell.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         updateControlStates()
