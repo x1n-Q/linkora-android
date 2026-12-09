@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Linkora Runtime Status</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #292928;
+      --muted: #696864;
+      --paper: #f7f6f2;
+      --surface: #fff;
+      --line: #dedbd3;
+      --red: #a53d49;
+      --red-soft: #f5e9e8;
+      --green: #286a50;
+      --green-soft: #e7f2ec;
+      --amber: #875a14;
+      --amber-soft: #f8efd9;
+      --blue: #365d7d;
+      --blue-soft: #e9f0f5;
+      --gray-soft: #efeee9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main { max-width: 1320px; margin: 0 auto; padding: 36px 28px 56px; }
+    .topline { display: flex; align-items: center; gap: 10px; color: var(--red); font-size: 12px; font-weight: 750; text-transform: uppercase; }
+    .mark { width: 9px; height: 9px; border-radius: 2px; background: var(--red); }
+    h1 { margin: 10px 0 4px; font-size: 30px; line-height: 1.15; font-weight: 720; }
+    .subtitle { color: var(--muted); margin: 0; }
+    .asof { margin-top: 16px; color: var(--muted); font-size: 12px; }
+    .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 26px 0; border: 1px solid var(--line); background: var(--line); }
+    .summary > div { background: var(--surface); padding: 15px 18px; }
+    .summary strong { display: block; font-size: 24px; line-height: 1.1; font-weight: 720; }
+    .summary span { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .notice { margin: 0 0 24px; padding: 14px 16px; background: var(--red-soft); border-left: 3px solid var(--red); }
+    .notice strong { display: block; margin-bottom: 3px; }
+    .notice p { margin: 0; color: #524544; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 20px 0 10px; }
+    .filters { display: flex; gap: 5px; flex-wrap: wrap; }
+    button, input { font: inherit; }
+    .filter { border: 1px solid transparent; background: transparent; color: var(--muted); padding: 7px 11px; cursor: pointer; border-radius: 4px; }
+    .filter[aria-pressed="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); font-weight: 650; }
+    .search { min-width: min(100%, 260px); border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 8px 10px; border-radius: 4px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+    table { width: 100%; min-width: 1050px; border-collapse: collapse; text-align: left; }
+    th { padding: 10px 13px; background: #f0efeb; color: #5b5954; font-size: 11px; font-weight: 720; letter-spacing: 0; text-transform: uppercase; }
+    td { padding: 13px; vertical-align: top; border-top: 1px solid var(--line); }
+    tbody tr:hover { background: #fbfaf7; }
+    .runtime { font-weight: 700; font-size: 14px; }
+    .version { margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .package, .sub { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .pill { display: inline-block; padding: 3px 7px; border-radius: 3px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .pill.listed, .pill.pass { color: var(--green); background: var(--green-soft); }
+    .pill.candidate, .pill.partial { color: var(--amber); background: var(--amber-soft); }
+    .pill.none, .pill.untested { color: #565550; background: var(--gray-soft); }
+    .pill.blocked { color: #8b3941; background: var(--red-soft); }
+    .pill.research { color: var(--blue); background: var(--blue-soft); }
+    .cell-copy { max-width: 285px; }
+    a { color: #81404a; text-underline-offset: 2px; }
+    .next { color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 0; color: var(--muted); font-size: 11px; }
+    .source { margin-top: 24px; padding-top: 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .source p { margin: 5px 0; }
+    .empty { display: none; padding: 24px; text-align: center; color: var(--muted); }
+    @media (max-width: 680px) {
+      main { padding: 24px 14px 40px; }
+      h1 { font-size: 25px; }
+      .summary { grid-template-columns: 1fr; }
+      .summary > div { display: flex; align-items: baseline; gap: 12px; }
+      .summary span { margin: 0; }
+      .controls { align-items: stretch; }
+      .search { width: 100%; }
+    }
+    @media print {
+      body { background: white; }
+      main { max-width: none; padding: 0; }
+      .controls { display: none; }
+      .table-wrap { overflow: visible; }
+      table { min-width: 0; font-size: 10px; }
+      th, td { padding: 6px; }
+      .cell-copy { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="topline"><span class="mark" aria-hidden="true"></span> Linkora · Runtime program</div>
+    <h1>Runtime status board</h1>
+    <p class="subtitle">Marketplace availability, candidate builds, and Android validation in one place.</p>
+    <div class="asof">Progress snapshot: 9 Dec 2026 · Linkora Mobile v0.7.1 and SQLite/Python runtimes released · <span id="liveState">Watching for updates</span></div>
+  </header>
+
+  <section class="summary" aria-label="Runtime summary">
+    <div><strong>12</strong><span>runtimes tracked</span></div>
+    <div><strong>5</strong><span>official runtimes marked published in the worktree catalog</span></div>
+    <div><strong>2</strong><span>new official stable runtime APKs released and included in Linkora Mobile 0.7.1</span></div>
+  </section>
+
+  <aside class="notice">
+    <strong>Python 3.14.10-1 is an official stable runtime release.</strong>
+    <p>The independent v2 Binder APK is available in GitHub release <code>runtime-packs-v0.7.1</code>; Linkora Mobile <a href="https://github.com/x1n-Q/linkora-android/releases/tag/v0.7.1">v0.7.1</a> includes its Marketplace listing. Package, payload and production signer are verified; TECNO LG7n / Android 12 / API 31 device tests passed <strong>7/7</strong>, and Marketplace download/install was verified on TECNO. The phone still has a debug-signed v0.7.0 app, so it was not overwritten; the QA host's different signature permission does not establish a production Binder handshake. Emulator and Android API 35+ remain untested. The Marketplace integration is merged; automation PR <a href="https://github.com/x1n-Q/linkora-android/pull/1">#1</a> remains open.</p>
+  </aside>
+
+  <aside class="notice">
+    <strong>SQLite 3.54.1-1 is an official stable runtime release.</strong>
+    <p>The code-free Core runtime pack is available in GitHub release <code>runtime-packs-v0.7.1</code>, and its Marketplace listing is included in Linkora Mobile <a href="https://github.com/x1n-Q/linkora-android/releases/tag/v0.7.1">v0.7.1</a>. The production APK identity, executable hash and release signer were verified. On TECNO LG7n / Android 12 / API 31, the focused device suite passed <strong>14/14</strong>; the sample-project/catalog profile passed 10 tests, skipped 5 unrelated profile tests, and had 0 failures. Emulator and Android API 35+ remain untested.</p>
+  </aside>
+
+  <div class="controls">
+    <div class="filters" role="group" aria-label="Filter runtimes">
+      <button class="filter" type="button" data-filter="all" aria-pressed="true">All</button>
+      <button class="filter" type="button" data-filter="listed" aria-pressed="false">Marketplace</button>
+      <button class="filter" type="button" data-filter="candidate" aria-pressed="false">Candidates</button>
+      <button class="filter" type="button" data-filter="research" aria-pressed="false">Research</button>
+    </div>
+    <label><span class="sub" style="display:inline;margin:0 8px 0 0">Find</span><input id="search" class="search" type="search" placeholder="Runtime, version, or package" autocomplete="off"></label>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th scope="col">Runtime</th>
+        <th scope="col">Marketplace</th>
+        <th scope="col">Build &amp; host QA</th>
+        <th scope="col">Android validation</th>
+        <th scope="col">Automation / next step</th>
+      </tr></thead>
+      <tbody id="runtimeRows">
+        <tr data-status="listed">
+          <td><span class="runtime">PHP</span><span class="version">8.4.27</span><span class="package">top.linkora.runtime.php · code-free pack</span></td>
+          <td><span class="pill listed">Published · official</span><span class="sub"><a href="https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0/linkora-runtime-php-arm64-v8a.apk">Marketplace APK</a></span></td>
+          <td class="cell-copy">Published APK in catalog. Runtime backlog marks the supported build policy as validated.</td>
+          <td class="cell-copy">No fresh device result recorded in this runtime-backlog snapshot.</td>
+          <td class="cell-copy next">PHP 8.4 patch policy remains enabled. Safe monitor dry-run detected security release 8.4.28 and verified official archive SHA-256 <code>0c8ec360…daecd72</code>; no PR or config change was made. GitHub scheduled monitoring still requires PR #1 on the default branch.</td>
+        </tr>
+        <tr data-status="listed">
+          <td><span class="runtime">Node.js</span><span class="version">24.22.1</span><span class="package">top.linkora.runtime.node · code-free pack</span></td>
+          <td><span class="pill listed">Published · official</span><span class="sub"><a href="https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0/linkora-runtime-node-arm64-v8a.apk">Marketplace APK</a></span></td>
+          <td class="cell-copy">Published APK in catalog; full candidate CI passed (native build, APK packaging and verification, regression and policy tests). Scheduled monitoring is enabled for Node 24 LTS; physical-device validation remains untested.</td>
+          <td class="cell-copy">No fresh device result recorded in this runtime-backlog snapshot.</td>
+          <td class="cell-copy next">Signed-monitor dry run verified upstream Node <strong>24.23.0</strong> SHA-256 <code>762120ef…e14b404e</code> without changing pins. After PR #1 merges, the schedule can open a review-only update PR; each proposed version returns to unvalidated until its isolated candidate build passes. No automatic merge or release.</td>
+        </tr>
+        <tr data-status="listed">
+          <td><span class="runtime">MariaDB</span><span class="version">13.0.2</span><span class="package">top.linkora.runtime.mariadb · existing runtime APK</span></td>
+          <td><span class="pill listed">Published · official</span><span class="sub"><a href="https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0/linkora-runtime-mariadb-arm64-v8a.apk">Marketplace APK</a></span></td>
+          <td class="cell-copy">Existing listing. Runtime updates remain manual: current recipe depends on version-pinned Termux Android packages.</td>
+          <td class="cell-copy">No fresh device result recorded in this runtime-backlog snapshot.</td>
+          <td class="cell-copy next">Resolve reproducible, trusted build inputs before automating updates.</td>
+        </tr>
+        <tr data-status="listed">
+          <td><span class="runtime">SQLite</span><span class="version">3.54.1-1</span><span class="package">top.linkora.runtime.sqlite · code-free pack</span></td>
+          <td><span class="pill listed">Released · official</span><span class="sub"><a href="https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.1/linkora-runtime-sqlite-arm64-v8a.apk">Stable APK</a></span></td>
+          <td class="cell-copy">Production-signed code-free runtime APK in the stable GitHub release <code>runtime-packs-v0.7.1</code>. APK identity, executable hash and release signer verified.</td>
+          <td class="cell-copy"><span class="pill pass">TECNO · pass</span><span class="sub">TECNO LG7n / Android 12 / API 31: focused suite <strong>14/14</strong>. Sample-project/catalog profile: 10 passed, 5 unrelated tests skipped, 0 failed. <a href="runtime-testing/sqlite-tecno-api31-marketplace-runtimeqa-filtered-2026-12-08.json">Machine report</a>. Emulator/API 35+ untested.</span></td>
+          <td class="cell-copy next">Stable runtime and Marketplace listing are live in Linkora Mobile 0.7.1. Runtime patch policy is restricted to 3.54; automated updates await automation PR #1.</td>
+        </tr>
+        <tr data-status="listed">
+          <td><span class="runtime">Python</span><span class="version">3.14.10-1</span><span class="package">top.linkora.runtime.python · independent Binder module</span></td>
+          <td><span class="pill listed">Released · official</span><span class="sub"><a href="https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.1/linkora-runtime-python-arm64-v8a.apk">Stable APK</a></span></td>
+          <td class="cell-copy">CPython 3.14.10 native payload built from Sigstore-verified upstream source; APK package/contents and production signer verified. Independent Binder runtime, not a Core pack.</td>
+          <td class="cell-copy"><span class="pill pass">TECNO · pass</span><span class="sub">TECNO LG7n / Android 12 / API 31: <strong>7/7</strong> tests, including handshake, execution, filesystem isolation, process rebind, stdlib/subprocess, persistence, loopback and resource sampling. Emulator/API 35+ untested.</span></td>
+          <td class="cell-copy next">Stable runtime and Marketplace listing are live in Linkora Mobile 0.7.1; TECNO full-build Binder suite passed <strong>7/7</strong>, and Marketplace install package/version/signer were verified. The installed phone app remains debug-signed, so a production-host Binder handshake was not tested. <a href="runtime-testing/linkora-app-0.7.1-signed-candidate-2026-12-08.json">release app evidence</a> · <a href="runtime-testing/python-tecno-api31-marketplace-install-2026-12-08.json">install smoke report</a> · <a href="runtime-testing/python-tecno-api31-full-build-qa-2026-12-08.json">runtime test report</a>. Emulator/API 35+ untested. Update automation awaits PR #1.</td>
+        </tr>
+        <tr data-status="candidate">
+          <td><span class="runtime">PostgreSQL</span><span class="version">18.7</span><span class="package">top.linkora.runtime.postgresql · Binder module</span></td>
+          <td><span class="pill none">Not listed</span></td>
+          <td class="cell-copy">Run 48063765450: native compilation passed; APK packaging failed. The original report omitted the end of the oversized build log; report-tail fix is pushed in PR #1. Packaging root cause still needs a rerun with corrected diagnostics.</td>
+          <td class="cell-copy"><span class="pill blocked">Emulator blocked</span><span class="sub">API 31 TCG system ANRs prevented test attachment; no assertions ran. See the runtime progress report. Physical device untested.</span></td>
+          <td class="cell-copy next">Obtain an emulator/device run; candidate is not a production release.</td>
+        </tr>
+        <tr data-status="candidate">
+          <td><span class="runtime">Nginx</span><span class="version">1.30.8</span><span class="package">top.linkora.runtime.nginx · code-free pack</span></td>
+          <td><span class="pill none">Not listed</span></td>
+          <td class="cell-copy">ARM64/API 26 build, APK verification, and host proxy/lifecycle regressions: pass.</td>
+          <td class="cell-copy"><span class="pill untested">Untested</span><span class="sub">AndroidTest source compiles; device tests have not run.</span></td>
+          <td class="cell-copy next">Run Android validation; scheduled updates remain off.</td>
+        </tr>
+        <tr data-status="candidate">
+          <td><span class="runtime">Valkey</span><span class="version">9.2.1</span><span class="package">top.linkora.runtime.valkey · code-free pack</span></td>
+          <td><span class="pill none">Not listed</span></td>
+          <td class="cell-copy">ARM64/API 26 build, APK verification, host regression, and device-test adapter compile: pass.</td>
+          <td class="cell-copy"><span class="pill untested">Untested</span><span class="sub">Emulator TCG blocked; physical device untested.</span></td>
+          <td class="cell-copy next">Complete device execution and Core trust checks; updates remain off.</td>
+        </tr>
+        <tr data-status="candidate">
+          <td><span class="runtime">Go</span><span class="version">1.27.4</span><span class="package">top.linkora.runtime.go · fixed code-free sample</span></td>
+          <td><span class="pill none">Not listed</span></td>
+          <td class="cell-copy">ARM64/API 26 candidate build, package verification, and host lifecycle/network regression: pass. Not an on-device Go compiler.</td>
+          <td class="cell-copy"><span class="pill untested">Untested</span><span class="sub">Android execution and Core trust/launch.</span></td>
+          <td class="cell-copy next">Run the Android adapter; keep scheduled monitoring off.</td>
+        </tr>
+        <tr data-status="candidate">
+          <td><span class="runtime">OpenJDK</span><span class="version">17.0.21.1</span><span class="package">top.linkora.runtime.openjdk · Binder module</span></td>
+          <td><span class="pill none">Not listed</span></td>
+          <td class="cell-copy">Run 48063765450 exposed host glibc headers leaking into the FreeType Android cross-build. Scoped fix and regression test are pushed in PR #1. Run 48100067583 failed during hosted SDK/NDK/dependency setup before compilation; fresh candidate run <a href="https://github.com/x1n-Q/linkora-android/actions/runs/48101028367">48101028367</a> is running.</td>
+          <td class="cell-copy"><span class="pill partial">Partial</span><span class="sub">TECNO Binder checks and resource samples passed; stale test APK prevented full suite. See runtime progress report; rerun pending. Emulator untested.</span></td>
+          <td class="cell-copy next">Restore the isolated QA host and rerun the rebuilt instrumentation package.</td>
+        </tr>
+        <tr data-status="candidate">
+          <td><span class="runtime">Bun</span><span class="version">1.4.5</span><span class="package">top.linkora.runtime.bun · code-free pack candidate</span></td>
+          <td><span class="pill none">Not listed</span></td>
+          <td class="cell-copy">Verified upstream artifact packaged; APK/host regressions pass. Native source compilation was not performed.</td>
+          <td class="cell-copy"><span class="pill partial">Partial</span><span class="sub">API 31 emulator: 7 focused tests passed. See runtime progress report. Core trust/launch and physical device untested.</span></td>
+          <td class="cell-copy next">Resolve release/licensing gates and validate Core installation/launch.</td>
+        </tr>
+        <tr data-status="research">
+          <td><span class="runtime">Deno</span><span class="version">2.9.8 · tentative</span><span class="package">No package or candidate implemented</span></td>
+          <td><span class="pill none">Not listed</span></td>
+          <td class="cell-copy">Feasibility research only. No source build, APK, or runtime regression.</td>
+          <td class="cell-copy"><span class="pill untested">Untested</span></td>
+          <td class="cell-copy next">Assess V8 source-build resources and Android feasibility before implementation.</td>
+        </tr>
+      </tbody>
+    </table>
+    <div id="empty" class="empty">No runtimes match that filter.</div>
+  </div>
+
+  <div class="legend" aria-label="Status meanings">
+    <span><span class="pill listed">Published · official</span> catalog says published and official</span>
+    <span><span class="pill candidate">Candidate</span> local build; not yet a runtime release</span>
+    <span><span class="pill partial">Partial</span> some tests passed, full device validation not complete</span>
+    <span><span class="pill blocked">Blocked</span> infrastructure prevented a test result, not a product failure</span>
+  </div>
+
+  <footer class="source">
+    <p><strong>Sources:</strong> <a href="https://github.com/x1n-Q/linkora-runtime-packs/releases/tag/runtime-packs-v0.7.1">official runtime release v0.7.1</a>, <a href="https://github.com/x1n-Q/linkora-android/releases/tag/v0.7.1">Linkora Mobile v0.7.1</a>, <a href="https://github.com/x1n-Q/linkora-android/pull/1">runtime automation PR #1</a>, <a href="../runtime-build-config.json">runtime build configuration</a>, <a href="../docs/runtime-goal-progress.md">runtime QA progress and evidence</a>, Python's <a href="runtime-testing/python-tecno-api31-full-build-qa-2026-12-08.json">full-build TECNO report</a> and <a href="runtime-testing/python-tecno-api31-marketplace-install-2026-12-08.json">Marketplace install report</a>, SQLite's <a href="runtime-testing/sqlite-tecno-api31-marketplace-runtimeqa-filtered-2026-12-08.json">Marketplace/Core TECNO report</a>, and the <a href="runtime-testing/linkora-app-0.7.1-signed-candidate-2026-12-08.json">signed app release evidence</a>.</p>
+    <p>This is a local progress snapshot, not a live GitHub query. SQLite and Python are official stable runtime releases, and Linkora Mobile 0.7.1 containing both Marketplace listings is published. Runtime update automation PR #1 remains open. Candidate run 48063765450 passed PHP, Node, Bun, Go, Nginx, Python, SQLite and Valkey; OpenJDK and PostgreSQL failed. The OpenJDK fix and improved oversized-log diagnostics are pushed; run 48101028367 is the fresh OpenJDK candidate. PostgreSQL needs a rerun to expose its real APK packaging error. TECNO LG7n / Android 12 / API 31 is the only validated physical device; the installed app is debug-signed, preventing a safe in-place production-host handshake check. Emulator and API 35+ remain untested. Package identities and the code-free-versus-Binder architecture are preserved.</p>
+  </footer>
+</main>
+<script>
+  const rows = [...document.querySelectorAll("#runtimeRows tr")];
+  const buttons = [...document.querySelectorAll(".filter")];
+  const search = document.querySelector("#search");
+  const empty = document.querySelector("#empty");
+  let selected = "all";
+  function updateRows() {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    rows.forEach((row) => {
+      const matchesFilter = selected === "all" || row.dataset.status === selected;
+      const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
+      row.hidden = !(matchesFilter && matchesQuery);
+      if (!row.hidden) visible += 1;
+    });
+    empty.style.display = visible ? "none" : "block";
+  }
+  buttons.forEach((button) => button.addEventListener("click", () => {
+    selected = button.dataset.filter;
+    buttons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+    updateRows();
+  }));
+  search.addEventListener("input", updateRows);
+
+  let lastPageSource = "";
+  async function checkForFileUpdate() {
+    try {
+      const response = await fetch(`${location.pathname}?_=${Date.now()}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const source = await response.text();
+      if (lastPageSource && source !== lastPageSource) {
+        document.querySelector("#liveState").textContent = "Update found; refreshing";
+        location.reload();
+        return;
+      }
+      lastPageSource = source;
+    } catch {
+      document.querySelector("#liveState").textContent = "Live refresh unavailable";
+    }
+  }
+  checkForFileUpdate();
+  setInterval(checkForFileUpdate, 10000);
+</script>
+</body>
+</html>
