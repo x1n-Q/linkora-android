@@ -2113,6 +2113,432 @@ td small {
   }
 }
 
+.sqlite-engine-switch {
+  margin-top: 2px;
+}
+
+.sqlite-toolbar {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.sqlite-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.sqlite-create-row .field {
+  flex: 1 1 180px;
+}
+
+.sqlite-db-list {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.sqlite-inline-notice {
+  margin-top: 12px;
+}
+
+.sqlite-query-panel {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 12px;
+}
+
+.sqlite-sql-input {
+  width: 100%;
+  min-height: 112px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font: 500 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  resize: vertical;
+}
+
+@media (max-width: 780px) {
+  .sqlite-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 3-state theme switcher (Auto / Light / Dark) */
+.theme-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--sidebar-line);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .04);
+}
+
+.theme-segmented button {
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sidebar-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.theme-segmented button:hover {
+  color: var(--sidebar-text);
+  background: rgba(255, 255, 255, .06);
+}
+
+.theme-segmented button[aria-pressed="true"] {
+  background: var(--sidebar-raised);
+  border-color: var(--sidebar-line);
+  color: var(--sidebar-text);
+}
+
+/* Consolidated persistent security & connection status bar */
+.security-bar {
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+
+.security-bar.is-warn {
+  border-color: var(--warning-line);
+  background: var(--warning-soft);
+  color: var(--text);
+}
+
+.security-bar.is-danger {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--text);
+}
+
+.security-bar-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+}
+
+.security-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.security-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-strong);
+  color: var(--text-strong);
+}
+
+.security-bar.is-danger .security-pill {
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+.security-bar.is-warn .security-pill {
+  border-color: var(--warning-line);
+  color: var(--warning);
+}
+
+.security-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.security-bar-details {
+  padding: 0 12px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.security-bar-details ul {
+  margin: 8px 0 6px 18px;
+  padding: 0;
+}
+
+.security-bar-details li {
+  margin-bottom: 4px;
+}
+
+.security-remediation {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Compact expandable runtime rows */
+.runtime-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+details.runtime-row {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+details.runtime-row > summary {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+}
+
+details.runtime-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.runtime-row > summary:hover {
+  background: var(--surface-hover);
+}
+
+.runtime-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.runtime-row-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.runtime-row-title strong {
+  color: var(--text-strong);
+  font-size: 13.5px;
+}
+
+.runtime-row-title small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.runtime-row-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.runtime-row-body {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Console action bar */
+.console-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.console-toolbar .button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.console-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 6px;
+}
+
+/* Filter bar, search inputs, pills, collapsible panels, stale banner, sort headers, inline copy */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.filter-search,
+.filter-select {
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.filter-search {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.filter-search:focus,
+.filter-select:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-pill {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-pill.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.collapsible-panel {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.collapsible-panel > summary {
+  padding: 11px 14px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-strong);
+  cursor: pointer;
+  user-select: none;
+}
+
+.collapsible-panel > summary:hover {
+  background: var(--surface-muted);
+}
+
+.collapsible-panel[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.collapsible-panel > .database-import-inline,
+.collapsible-panel > .database-layout {
+  margin-top: 0;
+  padding: 12px 14px;
+  border: 0;
+}
+
+.stale-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 7px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.stale-banner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stale-banner span {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.sort-th {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.sort-th.active,
+.sort-th:hover {
+  color: var(--brand);
+}
+
+.inline-copy-btn {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.inline-copy-btn:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
