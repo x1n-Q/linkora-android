@@ -470,3 +470,127 @@ open class SqliteCliExecutor(
         }
     }
 
+    private fun destroyProcess(process: Process) {
+        if (process.isAlive) {
+            runCatching { process.destroy() }
+            runCatching {
+                if (!process.waitFor(150, TimeUnit.MILLISECONDS) && process.isAlive) {
+                    process.destroyForcibly()
+                    process.waitFor(250, TimeUnit.MILLISECONDS)
+                }
+            }
+        }
+    }
+
+    private fun mapExecutionError(
+        stderr: String,
+        exitCode: Int,
+        mode: SqliteAccessMode,
+    ): SqliteException {
+        val lower = stderr.lowercase()
+        val clean = sanitizeStderr(stderr)
+        return when {
+            "database is locked" in lower ||
+                "database table is locked" in lower ||
+                "sqlite_busy" in lower ->
+                SqliteBusyException("The SQLite database is busy or locked. Try again shortly.")
+            "attempt to write a readonly database" in lower ->
+                SqlitePolicyException(
+                    if (mode == SqliteAccessMode.ReadOnly) {
+                        "Read-only mode blocked a write operation. Enable writes explicitly to modify this database."
+                    } else {
+                        "This SQLite database file is read-only."
+                    },
+                )
+            "not a database" in lower || "file is not a database" in lower ->
+                SqliteQueryException("The selected file is not a valid SQLite database.")
+            "cannot run attach in safe mode" in lower ->
+                SqlitePolicyException("ATTACH and VACUUM are disabled in SQLite safe mode.")
+            clean.isNotEmpty() ->
+                SqliteQueryException(clean)
+            else ->
+                SqliteQueryException("SQLite exited with code $exitCode.")
+        }
+    }
+
+    private fun sanitizeStderr(stderr: String): String = stderr
+        .lineSequence()
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .joinToString(" ")
+        .replace(Regex("\\s+"), " ")
+        .take(300)
+
+    private class BoundedStreamCapture(private val maxBytes: Int) {
+        private val buffer = ByteArrayOutputStream()
+        @Volatile var overflowed: Boolean = false
+            private set
+
+        fun drain(input: InputStream, onOverflow: () -> Unit) {
+            val chunk = ByteArray(4_096)
+            var total = 0
+            try {
+                input.use { stream ->
+                    while (true) {
+                        val read = stream.read(chunk)
+                        if (read <= 0) break
+                        val remaining = maxBytes - total
+                        if (remaining > 0) {
+                            val keep = minOf(read, remaining)
+                            buffer.write(chunk, 0, keep)
+                            total += keep
+                        }
+                        if (read > remaining) {
+                            overflowed = true
+                            onOverflow()
+                            break
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Stream closed when subprocess terminated.
+            }
+        }
+
+        fun text(): String = buffer.toString(Charsets.UTF_8.name())
+    }
+
+    companion object {
+        const val DEFAULT_MAX_CONCURRENT_JOBS = 2
+        const val DEFAULT_IMPORT_TIMEOUT_MS = 30_000L
+        private const val DEFAULT_ACQUIRE_WAIT_MS = 250L
+
+        internal fun parseJsonResultSets(
+            stdout: String,
+            limits: SqliteExecutionLimits,
+            durationMs: Long,
+        ): SqliteRawResult {
+            val trimmed = stdout.trim()
+            if (trimmed.isEmpty()) {
+                return SqliteRawResult(
+                    columns = emptyList(),
+                    rows = emptyList(),
+                    truncated = false,
+                    durationMs = durationMs,
+                )
+            }
+            val parser = OrderedJsonParser(trimmed)
+            val resultSets = parser.parseTopLevelArrays()
+            val selected = resultSets.lastOrNull { it.isNotEmpty() } ?: resultSets.lastOrNull().orEmpty()
+            if (selected.isEmpty()) {
+                return SqliteRawResult(
+                    columns = emptyList(),
+                    rows = emptyList(),
+                    truncated = false,
+                    durationMs = durationMs,
+                )
+            }
+
+            val allColumns = LinkedHashSet<String>()
+            for (rowObject in selected) {
+                allColumns.addAll(rowObject.keys)
+                if (allColumns.size > limits.maxColumns) break
+            }
+            var truncated = allColumns.size > limits.maxColumns
+            val columns = allColumns.take(limits.maxColumns)
+
