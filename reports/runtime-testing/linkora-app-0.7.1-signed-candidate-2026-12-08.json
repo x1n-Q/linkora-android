@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-08T15:02:37+00:00",
+  "framework": "Linkora Marketplace Release Candidate Verification",
+  "overallStatus": "built_not_shipped",
+  "application": {
+    "package": "top.linkora.mobile",
+    "versionName": "0.7.1",
+    "versionCode": 12,
+    "apkPath": "app/build/outputs/apk/release/app-release.apk",
+    "apkSizeBytes": 2375164,
+    "apkSha256": "c2564e7ac6e58f3b082fa6c406b6400bd05df6529eaf2a24965890e567bbf59d",
+    "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d"
+  },
+  "marketplaceEntries": [
+    {"id": "top.linkora.runtime.sqlite", "model": "code_free_runtime_pack", "artifactRelease": "runtime-packs-v0.7.1"},
+    {"id": "top.linkora.runtime.python", "model": "independent_binder_runtime", "artifactRelease": "runtime-packs-v0.7.1"}
+  ],
+  "checks": {
+    "qaUnitTests": {"status": "passed", "tests": 70, "failures": 0, "errors": 0, "skipped": 0},
+    "qaPackaging": {"status": "passed", "tasks": [":app:assembleQa", ":app:assembleQaAndroidTest"]},
+    "signedReleaseBuild": {"status": "passed", "command": "./scripts/build-signed-release.sh"},
+    "packageAndVersion": {"status": "passed", "package": "top.linkora.mobile", "versionName": "0.7.1", "versionCode": 12, "installedDeviceVersionCode": 11},
+    "runtimeSignerMatch": {
+      "status": "passed",
+      "appSignerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+      "pythonSignerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d"
+    },
+    "productionSignaturePermission": {"status": "passed", "permission": "top.linkora.permission.BIND_MODULE"},
+    "embeddedMarketplaceCatalog": {"status": "passed", "entries": ["top.linkora.runtime.sqlite", "top.linkora.runtime.python"]},
+    "productionDeviceInstallAndHandshake": {
+      "status": "untested",
+      "reason": "The installed top.linkora.mobile is debug-signed; replacing it with the release-signed APK would fail signer compatibility. Uninstalling could erase app data, so it was not attempted."
+    },
+    "publication": {
+      "status": "not_published",
+      "reason": "PR #2 remains open; prerequisite PR #1 has a Node candidate job in progress."
+    }
+  },
+  "pullRequests": {
+    "marketplaceIntegration": "https://github.com/x1n-Q/linkora-android/pull/2",
+    "marketplaceHeadCommit": "378ae40",
+    "runtimeAutomation": "https://github.com/x1n-Q/linkora-android/pull/1",
+    "nodeCandidateRun": "https://github.com/x1n-Q/linkora-android/actions/runs/48063765450"
+  }
+}
