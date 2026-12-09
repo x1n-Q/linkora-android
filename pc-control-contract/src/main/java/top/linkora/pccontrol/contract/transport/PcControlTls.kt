@@ -129,3 +129,129 @@ object PcControlTls {
         }.getOrNull()
     }
 
+    /**
+     * Builds a client [SSLContext] that accepts ONLY a server presenting the
+     * exact SHA-256 certificate fingerprint [expectedFingerprintHex] (used by
+     * tests and pinned clients).
+     */
+    fun pinnedClientSslContext(expectedFingerprintHex: String): SSLContext {
+        require(isValidFingerprint(expectedFingerprintHex)) { "Invalid expected TLS fingerprint." }
+        val trustManager = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
+                throw java.security.cert.CertificateException("Client certs not supported.")
+            }
+
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                val leaf = chain.firstOrNull()
+                    ?: throw java.security.cert.CertificateException("Empty server certificate chain.")
+                val actual = sha256Fingerprint(leaf)
+                if (!PcControlCrypto.constantTimeEquals(actual, expectedFingerprintHex)) {
+                    throw java.security.cert.CertificateException(
+                        "Server TLS fingerprint mismatch: expected=$expectedFingerprintHex actual=$actual",
+                    )
+                }
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        return SSLContext.getInstance("TLS").apply {
+            init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+        }
+    }
+
+    private fun buildMaterial(
+        privateKey: PrivateKey,
+        certificate: X509Certificate,
+        ipAddress: Inet4Address,
+    ): PcControlTlsMaterial {
+        val ephemeralPassword = PcControlCrypto.randomToken(SecureRandom(), 16).toCharArray()
+        val keyStore = KeyStore.getInstance("PKCS12").apply {
+            load(null, ephemeralPassword)
+            setKeyEntry(KEYSTORE_ALIAS, privateKey, ephemeralPassword, arrayOf(certificate))
+        }
+        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+            init(keyStore, ephemeralPassword)
+        }
+        val sslContext = SSLContext.getInstance("TLS").apply {
+            init(kmf.keyManagers, null, SecureRandom())
+        }
+        ephemeralPassword.fill('\u0000')
+        val fingerprint = sha256Fingerprint(certificate)
+        return PcControlTlsMaterial(
+            privateKey = privateKey,
+            certificate = certificate,
+            sslContext = sslContext,
+            sha256FingerprintHex = fingerprint,
+            formattedFingerprint = formatFingerprint(fingerprint),
+            ipAddress = ipAddress.hostAddress.orEmpty(),
+            notAfterEpochMs = certificate.notAfter.time,
+        )
+    }
+
+    private fun hasMatchingIpSan(cert: X509Certificate, expectedIp: String): Boolean {
+        val sans = cert.subjectAlternativeNames ?: return false
+        return sans.any { entry ->
+            entry.size >= 2 && (entry[0] as? Int) == 7 && (entry[1] as? String) == expectedIp
+        }
+    }
+
+    // --------------------------------------------------------- RFC 5280 DER X.509 v3
+
+    private fun buildSignedX509Certificate(
+        keyPair: KeyPair,
+        ipAddress: Inet4Address,
+        notBefore: Date,
+        notAfter: Date,
+        random: SecureRandom,
+    ): X509Certificate {
+        // Positive 128-bit serial number
+        val serialBytes = ByteArray(16).also(random::nextBytes)
+        serialBytes[0] = (serialBytes[0].toInt() and 0x7F).toByte()
+        if (serialBytes.all { it == 0.toByte() }) serialBytes[15] = 1
+        val serial = BigInteger(1, serialBytes)
+
+        val sigAlgId = derSequence(derOid(intArrayOf(1, 2, 840, 10045, 4, 3, 2))) // ecdsa-with-SHA256
+        val name = derSequence(
+            derSet(
+                derSequence(
+                    derOid(intArrayOf(2, 5, 4, 10)), // organizationName
+                    derUtf8String("Linkora"),
+                ),
+            ),
+            derSet(
+                derSequence(
+                    derOid(intArrayOf(2, 5, 4, 3)), // commonName
+                    derUtf8String("Linkora Server Management"),
+                ),
+            ),
+        )
+        val validity = derSequence(derTime(notBefore), derTime(notAfter))
+        val spki = keyPair.public.encoded
+
+        // Extensions: BasicConstraints (CA=false), KeyUsage (digitalSignature), EKU (serverAuth), SAN (IPv4)
+        val basicConstraintsExt = derExtension(
+            oid = intArrayOf(2, 5, 29, 19),
+            critical = true,
+            value = derSequence(),
+        )
+        // digitalSignature = bit 0 -> unusedBits=7, byte=0x80
+        val keyUsageExt = derExtension(
+            oid = intArrayOf(2, 5, 29, 15),
+            critical = true,
+            value = derBitString(byteArrayOf(0x80.toByte()), unusedBits = 7),
+        )
+        val extKeyUsageExt = derExtension(
+            oid = intArrayOf(2, 5, 29, 37),
+            critical = false,
+            value = derSequence(derOid(intArrayOf(1, 3, 6, 1, 5, 5, 7, 3, 1))), // id-kp-serverAuth
+        )
+        val sanExt = derExtension(
+            oid = intArrayOf(2, 5, 29, 17),
+            critical = false,
+            value = derSequence(derContextPrimitive(7, ipAddress.address)), // iPAddress [7] IMPLICIT OCTET STRING
+        )
+        val extensions = derExplicitTag(
+            3,
+            derSequence(basicConstraintsExt, keyUsageExt, extKeyUsageExt, sanExt),
+        )
+
