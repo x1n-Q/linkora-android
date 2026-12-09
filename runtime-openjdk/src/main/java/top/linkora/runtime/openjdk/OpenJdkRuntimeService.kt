@@ -57,31 +57,48 @@ class OpenJdkRuntimeService : Service() {
                     "status" -> LinkoraModuleWire.encode(manager.status())
                     "logs" -> LinkoraModuleWire.encode(manager.logs())
                     "list" -> LinkoraModuleWire.encode(manager.listJars())
+                    "importUri" -> {
+                        val uri = android.net.Uri.parse(fields.required("uri"))
+                        require(uri.scheme == "content") { "Only content URIs are supported." }
+                        runCatching { foreground("Importing Java application") }
+                        worker.execute {
+                            val result = runCatching { manager.importAndStart(uri) }
+                            result.exceptionOrNull()?.let { manager.reportFailure(it.message ?: "JAR could not start.") }
+                            runCatching {
+                                updateNotification(if (result.isSuccess) "Java application is running" else "JAR could not start")
+                            }
+                        }
+                        LinkoraModuleWire.encode(mapOf("status" to "starting"))
+                    }
                     "run" -> {
                         val jarId = fields.required("jarId")
                         val arguments = fields["arguments"].orEmpty()
                             .split('\n').filter(String::isNotBlank).take(MAX_ARGUMENTS)
-                        foreground("Starting Java application")
+                        runCatching { foreground("Starting Java application") }
                         worker.execute {
                             val result = runCatching { manager.startStoredJar(jarId, arguments) }
                             result.exceptionOrNull()?.let { manager.reportFailure(it.message ?: "Java application failed.") }
-                            updateNotification(if (result.isSuccess) "Java application started" else "Java application failed")
+                            runCatching {
+                                updateNotification(if (result.isSuccess) "Java application started" else "Java application failed")
+                            }
                         }
                         LinkoraModuleWire.encode(mapOf("status" to "starting", "jarId" to jarId))
                     }
                     "runLast" -> {
                         val jarId = manager.lastStoredJarId()
-                        foreground("Starting Java application")
+                        runCatching { foreground("Starting Java application") }
                         worker.execute {
                             val result = runCatching { manager.startStoredJar(jarId, emptyList()) }
                             result.exceptionOrNull()?.let { manager.reportFailure(it.message ?: "Java application failed.") }
-                            updateNotification(if (result.isSuccess) "Java application started" else "Java application failed")
+                            runCatching {
+                                updateNotification(if (result.isSuccess) "Java application started" else "Java application failed")
+                            }
                         }
                         LinkoraModuleWire.encode(mapOf("status" to "starting", "jarId" to jarId))
                     }
                     "stop" -> {
                         val result = manager.stop()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                         LinkoraModuleWire.encode(result)
                     }
                     else -> error("Unsupported OpenJDK action.")
