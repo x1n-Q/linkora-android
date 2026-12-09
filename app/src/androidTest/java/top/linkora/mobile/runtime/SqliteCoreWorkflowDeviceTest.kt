@@ -966,3 +966,125 @@ class SqliteCoreWorkflowDeviceTest {
             assertEquals(1, statusJson2.getJSONArray("warnings").length())
             assertTrue(statusJson2.getJSONArray("warnings").getString(0).contains("same local network", ignoreCase = true))
 
+            // Database and project routes accessible over HTTPS without token, while explicit confirmations & traversal still enforced
+            val (dbNoPairStatus, _) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(200, dbNoPairStatus)
+            val (projNoPairStatus, _) = callPanelRaw(
+                PcControlPaths.PANEL_SNAPSHOT,
+                method = "GET",
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(200, projNoPairStatus)
+            val (unconfirmedCreate, _) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_CREATE,
+                JSONObject().put("kind", "static").put("name", "denied_unconfirmed.db"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(403, unconfirmedCreate)
+            val (traversalDenied, _) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_TABLES,
+                JSONObject().put("kind", "static").put("database", "../escape.db"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(400, traversalDenied)
+
+            // Re-enabling pairing revokes/blocks token1 immediately
+            assertTrue(controller.setRequireBrowserPairing(true))
+            val (oldTokenAfterToggle, oldTokenJson) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, token1),
+            )
+            assertEquals(401, oldTokenAfterToggle)
+            assertEquals("panel_session_revoked", oldTokenJson.getString("error"))
+
+            // Combination 3: HTTPS OFF + Pairing ON
+            assertTrue(controller.setUseHttps(false))
+            val httpPolicyReply = controller.handleListenerState(
+                PcControlRelay.encodeListenerState(
+                    PcControlRelay.ListenerState(
+                        state = "listening",
+                        address = "192.168.100.69",
+                        reason = "",
+                        tlsFingerprint = "",
+                        transportScheme = "http",
+                    ),
+                ),
+            )
+            assertEquals(false, PcControlRelay.decodeTransportPolicy(httpPolicyReply)?.useHttps)
+            assertEquals("", controller.listener().tlsFingerprint)
+            assertEquals(false, top.linkora.mobile.pccontrol.PcControlTransportStore(context).panelSecurityConfig().useHttps)
+
+            val (status3, statusJson3) = callPanelRaw(
+                PcControlPaths.PANEL_AUTH_STATUS,
+                method = "GET",
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(200, status3)
+            assertFalse(statusJson3.getBoolean("httpsEnabled"))
+            assertTrue(statusJson3.getBoolean("pairingRequired"))
+            assertEquals("", statusJson3.getString("tlsFingerprint"))
+            assertEquals(1, statusJson3.getJSONArray("warnings").length())
+            assertTrue(statusJson3.getJSONArray("warnings").getString(0).contains("session tokens", ignoreCase = true))
+
+            // Unauthenticated DB & project routes rejected over HTTP when pairing is ON
+            val (httpUnauthDb, _) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(401, httpUnauthDb)
+
+            // Pair over explicit HTTP -> succeeds, unlocks routes, and is revoked when HTTPS is re-enabled
+            val win3 = controller.openPairingWindow(allowManagement = true)
+            val (pair3Status, pair3Json) = callPanelRaw(
+                PcControlPaths.PANEL_AUTH_PAIR,
+                JSONObject().put("code", win3.code).put("clientName", "HttpPaired"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(200, pair3Status)
+            assertEquals("", pair3Json.getString("tlsFingerprint"))
+            val httpToken = pair3Json.getString("sessionToken")
+
+            val (httpAuthedDb, _) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(httpToken),
+            )
+            assertEquals(200, httpAuthedDb)
+
+            // Combination 4: HTTPS OFF + Pairing OFF
+            assertTrue(controller.setRequireBrowserPairing(false))
+            val (status4, statusJson4) = callPanelRaw(
+                PcControlPaths.PANEL_AUTH_STATUS,
+                method = "GET",
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(200, status4)
+            assertTrue(statusJson4.getBoolean("authenticated"))
+            assertFalse(statusJson4.getBoolean("httpsEnabled"))
+            assertFalse(statusJson4.getBoolean("pairingRequired"))
+            assertEquals("", statusJson4.getString("tlsFingerprint"))
+            assertEquals(2, statusJson4.getJSONArray("warnings").length())
+
+            val (combo4DbStatus, _) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(200, combo4DbStatus)
+
+            // Phone-side Server Management switch OFF still denies access even when both HTTP & unpaired are active
+            sessionStore.setEnabled(false)
+            val (disabledStatus, disabledJson) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(403, disabledStatus)
+            assertEquals("panel_disabled", disabledJson.getString("error"))
+
