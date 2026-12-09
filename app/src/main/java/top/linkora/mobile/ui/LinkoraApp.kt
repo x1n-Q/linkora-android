@@ -2572,55 +2572,47 @@ private fun CleanSettingsScreen(
     ) {
         item { SystemSectionLabel("Appearance") }
         item {
-            Text("Settings", style = MaterialTheme.typography.headlineLarge)
-            Text("App, runtime, and account options.", modifier = Modifier.padding(top = 5.dp), color = MutedText)
-        }
-        item { Text("Runtimes", style = MaterialTheme.typography.headlineSmall) }
-        item {
-            CleanListGroup {
-                CleanSettingsRow(
-                    icon = Icons.Rounded.Code,
-                    title = "Node.js",
-                    subtitle = runtimePackState.node.message,
-                    value = runtimeLabel(runtimePackState.node.state),
-                    onClick = onOpenRuntimes,
-                )
-                CleanSettingsRow(
-                    icon = Icons.Rounded.Terminal,
-                    title = "PHP",
-                    subtitle = runtimePackState.php.message,
-                    value = runtimeLabel(runtimePackState.php.state),
-                    onClick = onOpenRuntimes,
-                )
-                CleanSettingsRow(
-                    icon = Icons.Rounded.Storage,
-                    title = "MariaDB",
-                    subtitle = "Optional local database",
-                    value = runtimeLabel(runtimePackState.mariaDb.state),
-                    onClick = onOpenRuntimes,
-                )
-                CleanSettingsRow(
-                    icon = Icons.Rounded.Storage,
-                    title = "SQLite",
-                    subtitle = runtimePackState.sqlite.message,
-                    value = runtimeLabel(runtimePackState.sqlite.state),
-                    onClick = onOpenRuntimes,
-                    last = true,
-                )
-            }
-        }
-        if (runtimePackState.modules.hasReadyModule(KnownLinkoraModules.SERVER_MANAGEMENT)) {
-            item { Text("Extensions", style = MaterialTheme.typography.headlineSmall) }
-            item {
-                CleanListGroup {
-                    CleanSettingsRow(
-                        icon = Icons.Rounded.DevicesOther,
-                        title = "Server Management",
-                        subtitle = pcControlState.summary,
-                        value = pcControlState.statusLabel,
-                        onClick = onOpenPcControl,
-                        last = true,
-                    )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp)
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ThemeMode.entries.forEach { option ->
+                        val selected = option == themeMode
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectThemeMode(option) },
+                                ),
+                            color = if (selected) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.actionSurface,
+                            contentColor = if (selected) LinkoraTheme.colors.brandOnSoft else LinkoraTheme.colors.textPrimary,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border,
+                            ),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = option.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
