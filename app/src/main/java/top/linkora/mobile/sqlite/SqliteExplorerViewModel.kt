@@ -310,3 +310,118 @@ class SqliteExplorerViewModel(application: Application) : AndroidViewModel(appli
         )
     }
 
+    fun runQuery() {
+        val state = _uiState.value
+        val dbPath = state.selectedDatabase
+        if (dbPath == null) {
+            _uiState.value = state.copy(error = "Select or create a SQLite database first.")
+            return
+        }
+        val mode = if (state.allowWrites) SqliteAccessMode.ReadWrite else SqliteAccessMode.ReadOnly
+        cancelActiveJob()
+        activeJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isLoading = true,
+                error = null,
+                message = null,
+            )
+            runCatching {
+                runInterruptible(Dispatchers.IO) {
+                    val result = repository.runQuery(
+                        kind = state.projectKind,
+                        relativePath = dbPath,
+                        rawSql = state.query,
+                        mode = mode,
+                    )
+                    val refreshedTables = if (mode == SqliteAccessMode.ReadWrite) {
+                        runCatching { repository.listTables(state.projectKind, dbPath) }.getOrNull()
+                    } else {
+                        null
+                    }
+                    result to refreshedTables
+                }
+            }.onSuccess { (result, refreshedTables) ->
+                _uiState.value = _uiState.value.copy(
+                    queryResult = result,
+                    tables = refreshedTables?.tables ?: _uiState.value.tables,
+                    tablesLimited = refreshedTables?.limited ?: _uiState.value.tablesLimited,
+                    isLoading = false,
+                    message = result.message,
+                )
+            }.onFailure { error ->
+                if (error is CancellationException) return@onFailure
+                handleFailure(error)
+            }
+        }
+    }
+
+    fun stageSqlImport(uri: Uri) {
+        val state = _uiState.value
+        val fileName = resolveDisplayName(uri)
+        val lower = fileName.lowercase(Locale.US)
+        val isSql = lower.endsWith(".sql")
+        val isBinary = lower.endsWith(".db") || lower.endsWith(".sqlite") || lower.endsWith(".sqlite3")
+        if (!isSql && !isBinary) {
+            _uiState.value = state.copy(error = "Choose a SQLite .sql, .db, .sqlite, or .sqlite3 file.")
+            return
+        }
+        if (isSql) {
+            val selected = state.selectedDatabase
+            if (selected == null) {
+                _uiState.value = state.copy(
+                    error = "Select or create a SQLite database before importing a .sql dump.",
+                )
+                return
+            }
+            _uiState.value = state.copy(
+                pendingImport = PendingSqliteImport(
+                    uri = uri,
+                    fileName = fileName,
+                    isBinaryFile = false,
+                    targetDatabaseName = selected,
+                ),
+                error = null,
+            )
+            return
+        }
+
+        val defaultTarget = state.selectedDatabase
+            ?: runCatching {
+                SqlitePathGuard.normalizeRelativePath(fileName, appendDefaultExtension = true)
+            }.getOrDefault("imported.db")
+        val willOverwrite = matchesExistingDatabase(state.databases, defaultTarget)
+        _uiState.value = state.copy(
+            pendingImport = PendingSqliteImport(
+                uri = uri,
+                fileName = fileName,
+                isBinaryFile = true,
+                targetDatabaseName = defaultTarget,
+                willOverwriteExisting = willOverwrite,
+            ),
+            error = null,
+        )
+    }
+
+    fun updateImportTargetName(value: String) {
+        val state = _uiState.value
+        val current = state.pendingImport ?: return
+        if (!current.isBinaryFile) return
+        _uiState.value = state.copy(
+            pendingImport = current.copy(
+                targetDatabaseName = value,
+                willOverwriteExisting = matchesExistingDatabase(state.databases, value),
+            ),
+        )
+    }
+
+    fun setImportReplace(replace: Boolean) {
+        val current = _uiState.value.pendingImport ?: return
+        _uiState.value = _uiState.value.copy(
+            pendingImport = current.copy(replaceExisting = replace),
+        )
+    }
+
+    fun dismissSqlImport() {
+        _uiState.value = _uiState.value.copy(pendingImport = null)
+    }
+
