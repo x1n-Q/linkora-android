@@ -242,3 +242,127 @@ class PcControlSqliteHandlerTest {
             importer = PcControlSqliteImporter(repository, tempFolder.newFolder("chunk-dir")),
         )
 
+        assertEquals(
+            200,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_CREATE,
+                """{"kind":"node","name":"shop.db","confirmCreate":true}""",
+            ).status,
+        )
+
+        val sqlBytes = """
+            BEGIN TRANSACTION;
+            CREATE TABLE products(id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+            INSERT INTO products(title) VALUES ('Coffee'), ('Tea');
+            COMMIT;
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        // Unconfirmed begin rejected (403)
+        val unconfirmed = handler.handle(
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            JSONObject()
+                .put("action", "begin")
+                .put("kind", "node")
+                .put("database", "shop.db")
+                .put("fileName", "seed.sql")
+                .put("totalBytes", sqlBytes.size)
+                .toString(),
+        )
+        assertEquals(403, unconfirmed.status)
+
+        // Traversal path rejected (400)
+        val traversal = handler.handle(
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            JSONObject()
+                .put("action", "begin")
+                .put("kind", "node")
+                .put("database", "../escape.db")
+                .put("fileName", "seed.sql")
+                .put("totalBytes", sqlBytes.size)
+                .put("confirmImport", true)
+                .toString(),
+        )
+        assertEquals(400, traversal.status)
+
+        // Confirmed begin + two chunks + finish succeeds
+        val begin = handler.handle(
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            JSONObject()
+                .put("action", "begin")
+                .put("kind", "node")
+                .put("database", "shop.db")
+                .put("fileName", "seed.sql")
+                .put("totalBytes", sqlBytes.size)
+                .put("replace", true)
+                .put("confirmImport", true)
+                .toString(),
+        )
+        assertEquals(200, begin.status)
+        val uploadId = JSONObject(begin.body).getString("uploadId")
+
+        val split = sqlBytes.size / 2
+        val chunk1 = sqlBytes.copyOfRange(0, split)
+        val chunk2 = sqlBytes.copyOfRange(split, sqlBytes.size)
+
+        assertEquals(
+            200,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "chunk")
+                    .put("uploadId", uploadId)
+                    .put("offset", 0)
+                    .put("encoding", "base64")
+                    .put("content", java.util.Base64.getEncoder().encodeToString(chunk1))
+                    .toString(),
+            ).status,
+        )
+        // Out-of-order offset rejected (400)
+        assertEquals(
+            400,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "chunk")
+                    .put("uploadId", uploadId)
+                    .put("offset", 0)
+                    .put("encoding", "base64")
+                    .put("content", java.util.Base64.getEncoder().encodeToString(chunk2))
+                    .toString(),
+            ).status,
+        )
+        assertEquals(
+            200,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "chunk")
+                    .put("uploadId", uploadId)
+                    .put("offset", split)
+                    .put("encoding", "base64")
+                    .put("content", java.util.Base64.getEncoder().encodeToString(chunk2))
+                    .toString(),
+            ).status,
+        )
+
+        val finished = handler.handle(
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            JSONObject()
+                .put("action", "finish")
+                .put("uploadId", uploadId)
+                .toString(),
+        )
+        assertEquals(200, finished.status)
+        val finishedJson = JSONObject(finished.body)
+        assertTrue(finishedJson.getBoolean("accepted"))
+        assertEquals(1, finishedJson.getInt("tableCount"))
+        assertFalse(finished.body.contains(projectRoot.absolutePath))
+
+        val preview = handler.handle(
+            PcControlPaths.PANEL_SQLITE_TABLE,
+            """{"kind":"node","database":"shop.db","table":"products"}""",
+        )
+        assertEquals(200, preview.status)
+        assertEquals(2, JSONObject(preview.body).getJSONArray("rows").length())
+    }
+
