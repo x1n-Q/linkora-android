@@ -367,3 +367,71 @@ object SqliteSqlImporter {
         emit()
     }
 
+    private data class WordToken(val text: String, val followedByParen: Boolean)
+
+    private fun extractWordsAndCalls(sql: String): List<WordToken> {
+        val tokens = mutableListOf<WordToken>()
+        var i = 0
+        val n = sql.length
+        while (i < n) {
+            val c = sql[i]
+            when {
+                c.isWhitespace() -> i += 1
+                c == '\'' || c == '"' || c == '`' -> {
+                    val q = c
+                    i += 1
+                    while (i < n) {
+                        if (sql[i] == q) {
+                            if (i + 1 < n && sql[i + 1] == q) i += 2 else {
+                                i += 1
+                                break
+                            }
+                        } else {
+                            i += 1
+                        }
+                    }
+                }
+                c == '[' -> {
+                    i += 1
+                    while (i < n && sql[i] != ']') i += 1
+                    if (i < n) i += 1
+                }
+                c.isLetter() || c == '_' -> {
+                    val start = i
+                    while (i < n && (sql[i].isLetterOrDigit() || sql[i] == '_')) i += 1
+                    val word = sql.substring(start, i)
+                    var lookahead = i
+                    while (lookahead < n && sql[lookahead].isWhitespace()) lookahead += 1
+                    val followedByParen = lookahead < n && sql[lookahead] == '('
+                    tokens += WordToken(word, followedByParen)
+                }
+                else -> i += 1
+            }
+        }
+        return tokens
+    }
+
+    internal fun writeScriptToTempFile(
+        sourceFile: File,
+        tempDir: File,
+        dropStatements: List<String>,
+    ): Pair<File, SqlitePreparedImportStats> {
+        if (!tempDir.isDirectory) {
+            check(tempDir.mkdirs() || tempDir.isDirectory) {
+                "Temporary SQLite import directory could not be created."
+            }
+        }
+        val preparedFile = File.createTempFile("sqlite-import-", ".sql", tempDir)
+        return try {
+            val stats = sourceFile.bufferedReader(Charsets.UTF_8).use { reader ->
+                BufferedWriter(preparedFile.writer(Charsets.UTF_8)).use { writer ->
+                    prepareSanitizedScript(reader, writer, dropStatements)
+                }
+            }
+            preparedFile to stats
+        } catch (error: Throwable) {
+            preparedFile.delete()
+            throw error
+        }
+    }
+}
