@@ -4796,72 +4796,53 @@ private fun PcControlSettingsScreen(
                 CleanListGroup {
                     CleanSettingsRow(
                         icon = Icons.Rounded.DevicesOther,
-                        title = state.statusLabel,
-                        subtitle = state.summary,
-                        value = state.installedVersion ?: "Extension",
+                        title = "Extension",
+                        subtitle = state.installedVersion ?: "Not installed",
+                        value = state.statusLabel,
                         onClick = null,
                     )
                     CleanSettingsRow(
                         icon = Icons.Rounded.Info,
-                        title = "Extension session",
-                        subtitle = if (state.sessionExpiresAtEpochMs != null) {
-                            "Authenticated locally between the Linkora app and extension."
-                        } else {
-                            "No active credential is available."
-                        },
+                        title = "Broker session",
+                        subtitle = if (state.sessionExpiresAtEpochMs != null) "Local Binder auth" else "Inactive",
                         value = if (state.sessionExpiresAtEpochMs != null) "Active" else "None",
                         onClick = null,
-                        last = true,
+                        last = !(state.enabled && canEnable),
                     )
-                }
-            }
-            if (state.enabled && canEnable) {
-                item { Text("Background reliability", style = MaterialTheme.typography.headlineSmall) }
-                item {
-                    CleanListGroup {
+                    if (state.enabled && canEnable) {
                         CleanSettingsRow(
                             icon = Icons.Rounded.Notifications,
-                            title = "Service notifications",
-                            subtitle = "Required for Android to keep both foreground services active.",
+                            title = "Notifications",
+                            subtitle = "Foreground keep-alive",
                             value = if (
                                 state.mainNotificationsAllowed && state.extensionNotificationsAllowed
-                            ) "Allowed" else "Action needed",
-                            onClick = null,
+                            ) "Allowed" else "Fix",
+                            onClick = if (!state.persistenceReady) onConfigurePersistence else null,
                         )
                         CleanSettingsRow(
                             icon = Icons.Rounded.Settings,
-                            title = "Battery optimization",
-                            subtitle = if (state.mainBatteryExempt && state.extensionBatteryExempt) {
-                                "Linkora and its extension may continue while the screen is off."
-                            } else {
-                                "Allow Linkora and the extension to run without battery restrictions."
-                            },
+                            title = "Battery",
+                            subtitle = "Background execution",
                             value = if (state.mainBatteryExempt && state.extensionBatteryExempt) {
                                 "Unrestricted"
                             } else {
-                                "Action needed"
+                                "Fix"
                             },
                             onClick = onConfigurePersistence,
                             last = true,
                         )
                     }
                 }
-                if (!state.persistenceReady) {
-                    item {
-                        ActionButton(
-                            label = "Configure Android persistence",
-                            onClick = onConfigurePersistence,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = ActionStyle.Primary,
-                        )
-                    }
-                    item {
-                        Text(
-                            "On TECNO devices, also enable Auto-start and background activity for Linkora and Linkora Server Management in Phone Master or Battery Lab.",
-                            color = MutedText,
-                            fontSize = 12.sp,
-                        )
-                    }
+            }
+            if (state.enabled && canEnable && !state.persistenceReady) {
+                item {
+                    ActionButton(
+                        label = "Allow background execution",
+                        onClick = onConfigurePersistence,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = ActionStyle.Primary,
+                        compact = true,
+                    )
                 }
             }
             if (state.enabled && canEnable) {
