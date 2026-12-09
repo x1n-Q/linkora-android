@@ -3575,8 +3575,94 @@ private fun CleanMetricRow(uptime: Long?, memory: Long?, runtime: String) {
 
 @Composable
 private fun CleanLogsPanel(logs: List<String>) {
-    Column {
-        Text("Runtime logs", style = MaterialTheme.typography.headlineSmall)
+    val context = LocalContext.current
+    var search by rememberSaveable { mutableStateOf("") }
+    var follow by rememberSaveable { mutableStateOf(true) }
+    var pausedSnapshot by remember { mutableStateOf<List<String>>(emptyList()) }
+    var clearedAtCount by rememberSaveable { mutableStateOf(0) }
+
+    val effectiveSource = if (follow) logs else pausedSnapshot
+    val safeOffset = if (clearedAtCount > effectiveSource.size) 0 else clearedAtCount
+    val visibleLines = effectiveSource.drop(safeOffset).takeLast(150).let { lines ->
+        val q = search.trim()
+        if (q.isEmpty()) lines else lines.filter { it.contains(q, ignoreCase = true) }
+    }
+    val outputText = when {
+        effectiveSource.isEmpty() -> "No output"
+        safeOffset >= effectiveSource.size && search.isBlank() -> "View cleared (stored logs preserved). Tap Restore to show all."
+        visibleLines.isEmpty() -> "No lines match \"${search.trim()}\"."
+        else -> visibleLines.joinToString("\n")
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SystemSectionLabel(
+            label = "Console (${visibleLines.size}/${effectiveSource.size})",
+            actionLabel = if (visibleLines.isEmpty()) null else "Copy",
+            onAction = if (visibleLines.isEmpty()) null else {
+                {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as? android.content.ClipboardManager
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Linkora logs", outputText))
+                    android.widget.Toast.makeText(context, "Copied logs", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Search logs", fontSize = 13.sp) },
+            shape = RoundedCornerShape(9.dp),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 38.dp)
+                    .clickable {
+                        if (follow) {
+                            pausedSnapshot = logs
+                            follow = false
+                        } else {
+                            follow = true
+                        }
+                    },
+                color = if (follow) LinkoraTheme.colors.successSoft else LinkoraTheme.colors.surface,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, if (follow) LinkoraTheme.colors.success else LinkoraTheme.colors.border),
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (follow) "Following" else "Paused · Resume",
+                        color = if (follow) LinkoraTheme.colors.success else LinkoraTheme.colors.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 38.dp)
+                    .clickable {
+                        clearedAtCount = if (safeOffset > 0) 0 else effectiveSource.size
+                    },
+                color = LinkoraTheme.colors.surface,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (safeOffset > 0) "Restore view" else "Clear view",
+                        color = LinkoraTheme.colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
