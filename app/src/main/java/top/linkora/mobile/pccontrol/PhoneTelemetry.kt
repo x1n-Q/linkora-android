@@ -115,6 +115,7 @@ object PhoneProcParser {
         val lowerName = name.lowercase()
         return when {
             "mariadbd" in lowerCmd || "mysqld" in lowerCmd || lowerName.startsWith("mariadb") -> "mariadb"
+            "valkey" in lowerCmd || lowerName.startsWith("valkey") -> "valkey"
             "cloudflared" in lowerCmd || lowerName.startsWith("cloudflare") -> "tunnel-connector"
             lowerName == "node" || Regex("(^|/|\\s)node(\\s|$)").containsMatchIn(lowerCmd) -> "node-runtime"
             lowerName.startsWith("php") || Regex("(^|/|\\s)php(\\s|$)").containsMatchIn(lowerCmd) -> "php-runtime"
@@ -257,6 +258,17 @@ class PhoneTelemetryCollector(private val context: Context) {
                 }
             }
         }
+        listOf(
+            File(appContext.filesDir, "valkey/valkey.pid"),
+            File(appContext.filesDir, "mariadb/mariadb.pid"),
+        ).forEach { pidFile ->
+            if (discovered.size < PcControlTransport.MAX_PROCESSES && pidFile.isFile) {
+                val pid = runCatching { pidFile.readText().trim().toIntOrNull() }.getOrNull()
+                if (pid != null && pid > 0 && File("/proc/$pid/status").isFile) {
+                    discovered += pid
+                }
+            }
+        }
         discovered.mapNotNull { pid ->
             val statusText = runCatching { File("/proc/$pid/status").readText() }.getOrNull()
                 ?: return@mapNotNull null
@@ -288,6 +300,8 @@ class PhoneTelemetryCollector(private val context: Context) {
         listenerState: String,
         listenerAddress: String,
         tunnelState: TunnelConnectorState,
+        valkeyInstalled: Boolean = false,
+        valkeyRunning: Boolean = false,
     ): PcControlNetwork {
         val interfaces = runCatching {
             NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
