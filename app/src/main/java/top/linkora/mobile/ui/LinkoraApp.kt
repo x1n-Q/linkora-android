@@ -1132,56 +1132,34 @@ private fun marketplaceInstalledItems(
 private fun marketplaceInstallableIds(
     marketplaceState: MarketplaceUiState,
     runtimePackState: RuntimePackUiState,
-): Set<String> = (marketplaceState as? MarketplaceUiState.Ready)
-    ?.catalog
-    ?.modules
-    .orEmpty()
-    .mapNotNull { listing ->
-        listing.id.takeIf {
-            marketplaceRuntimeId(listing, runtimePackState) != null ||
-                (listing.published && listing.packageName != null && listing.distribution != null)
-        }
-    }
-    .toSet()
+): Set<String> = MarketplaceRuntimeBridge.installableIds(
+    marketplaceState = marketplaceState,
+    runtimePackState = runtimePackState,
+)
 
 /**
- * Temporary compatibility bridge for the existing signed runtime-pack installer.
+ * Compatibility bridge for the existing signed runtime-pack installer.
  * Marketplace metadata must exactly match the release already trusted by that path.
  */
 private fun marketplaceRuntimeId(
     listing: MarketplaceListing,
     runtimePackState: RuntimePackUiState,
-): String? {
-    if (listing.type != MarketplaceModuleType.Runtime || !listing.published) return null
-    val inspection = listOf(
-        runtimePackState.node,
-        runtimePackState.php,
-        runtimePackState.mariaDb,
-        runtimePackState.sqlite,
-        runtimePackState.connector,
-    ).firstOrNull { it.spec.packageName == listing.id } ?: return null
-    val artifact = RuntimePackCatalog.resolve(inspection.spec.id) ?: return null
-    val distribution = listing.distribution ?: return null
-    return inspection.spec.id.takeIf {
-        listing.version == inspection.spec.runtimeVersion &&
-            listing.contractVersion == inspection.spec.protocolVersion &&
-            artifact.abi in listing.architectures &&
-            distribution.url == artifact.downloadUrl &&
-            distribution.sha256 == artifact.archiveSha256 &&
-            distribution.signerSha256 in inspection.spec.trustedSignerSha256
-    }
-}
+): String? = MarketplaceRuntimeBridge.resolveRuntimeId(
+    listing = listing,
+    runtimePackState = runtimePackState,
+)
 
 @Composable
 private fun CleanAppBar(
     route: CleanRoute,
     destination: MainDestination,
     onBack: () -> Unit,
+    onOpenDatabases: () -> Unit,
     onAddProject: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shadowElevation = 0.dp,
     ) {
         Row(
@@ -1196,10 +1174,14 @@ private fun CleanAppBar(
                 Image(
                     painter = painterResource(R.drawable.ic_linkora_wordmark),
                     contentDescription = "Linkora",
+                    colorFilter = ColorFilter.tint(LinkoraTheme.colors.textPrimary),
                     modifier = Modifier.size(width = 112.dp, height = 34.dp),
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                if (destination == MainDestination.Projects) {
+                if (destination == MainDestination.Projects || destination == MainDestination.Activity) {
+                    IconButton(onClick = onOpenDatabases) {
+                        Icon(Icons.Rounded.Storage, contentDescription = "Databases")
+                    }
                     IconButton(onClick = onAddProject) {
                         Icon(Icons.Rounded.Add, contentDescription = "New project")
                     }
@@ -1230,39 +1212,39 @@ private fun CleanBottomNavigation(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
-        border = BorderStroke(1.dp, PaleStone),
+        color = LinkoraTheme.colors.surface,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .height(68.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .height(62.dp)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
         ) {
             CleanNavigationItem(
-                label = "Projects",
+                label = "Server",
                 icon = Icons.Rounded.HomeWork,
                 selected = selected == MainDestination.Projects,
                 onClick = { onSelect(MainDestination.Projects) },
                 modifier = Modifier.weight(1f),
             )
             CleanNavigationItem(
-                label = "Marketplace",
+                label = "Projects",
+                icon = Icons.Rounded.Code,
+                selected = selected == MainDestination.Activity,
+                onClick = { onSelect(MainDestination.Activity) },
+                modifier = Modifier.weight(1f),
+            )
+            CleanNavigationItem(
+                label = "Modules",
                 icon = Icons.Rounded.Storefront,
                 selected = selected == MainDestination.Marketplace,
                 onClick = { onSelect(MainDestination.Marketplace) },
                 modifier = Modifier.weight(1f),
             )
             CleanNavigationItem(
-                label = "Activity",
-                icon = Icons.Rounded.Timeline,
-                selected = selected == MainDestination.Activity,
-                onClick = { onSelect(MainDestination.Activity) },
-                modifier = Modifier.weight(1f),
-            )
-            CleanNavigationItem(
-                label = "Settings",
+                label = "System",
                 icon = Icons.Rounded.Settings,
                 selected = selected == MainDestination.Settings,
                 onClick = { onSelect(MainDestination.Settings) },
@@ -1282,7 +1264,7 @@ private fun CleanNavigationItem(
 ) {
     Surface(
         modifier = modifier
-            .height(56.dp)
+            .height(50.dp)
             .clickable(onClick = onClick),
         color = if (selected) OxbloodSoft else Color.Transparent,
         contentColor = if (selected) Oxblood else MutedText,
