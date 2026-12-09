@@ -129,3 +129,132 @@ object SqlitePathGuard {
         return ResolvedSqliteDatabase(relativePath = normalized, file = canonicalTarget)
     }
 
+    fun prepareNewDatabase(
+        projectRoot: File,
+        rawRelativePath: String,
+    ): ResolvedSqliteDatabase {
+        val normalized = normalizeRelativePath(rawRelativePath, appendDefaultExtension = true)
+        ensureNoSymlinkAncestors(projectRoot)
+        if (projectRoot.exists() && !projectRoot.isDirectory) {
+            throw SqlitePathException("Project storage path is not a folder.")
+        }
+        val canonicalRoot = projectRoot.canonicalFile
+        val segments = normalized.split('/')
+        var current = canonicalRoot
+        for (index in 0 until segments.lastIndex) {
+            current = File(current, segments[index])
+            val currentPath = current.toPath()
+            if (Files.isSymbolicLink(currentPath)) {
+                throw SqlitePathException("Symbolic links are not permitted in project storage.")
+            }
+            if (Files.exists(currentPath, LinkOption.NOFOLLOW_LINKS) &&
+                !Files.isDirectory(currentPath, LinkOption.NOFOLLOW_LINKS)
+            ) {
+                throw SqlitePathException("A file already exists at that folder path.")
+            }
+            requireContained(canonicalRoot, current.canonicalFile)
+        }
+        val target = File(current, segments.last())
+        val targetPath = target.toPath()
+        if (Files.isSymbolicLink(targetPath) || Files.exists(targetPath, LinkOption.NOFOLLOW_LINKS)) {
+            throw SqlitePathException("A database named $normalized already exists in this project.")
+        }
+        val canonicalTarget = target.canonicalFile
+        requireContained(canonicalRoot, canonicalTarget)
+        return ResolvedSqliteDatabase(relativePath = normalized, file = canonicalTarget)
+    }
+
+    fun listDatabases(projectRoot: File): List<SqliteDatabaseEntry> {
+        val rootPath = projectRoot.toPath()
+        if (Files.isSymbolicLink(rootPath) || !projectRoot.isDirectory) {
+            return emptyList()
+        }
+        val canonicalRoot = projectRoot.canonicalFile
+        val found = mutableListOf<SqliteDatabaseEntry>()
+        var visited = 0
+
+        fun walk(directory: File, relativePrefix: String, depth: Int) {
+            if (depth > MAX_DEPTH || visited >= MAX_WALK_ENTRIES || found.size >= MAX_LISTED_DATABASES) {
+                return
+            }
+            val children = directory.listFiles()?.sortedBy { it.name.lowercase() } ?: return
+            for (child in children) {
+                if (visited >= MAX_WALK_ENTRIES || found.size >= MAX_LISTED_DATABASES) {
+                    return
+                }
+                visited += 1
+                val childPath = child.toPath()
+                if (Files.isSymbolicLink(childPath)) continue
+                val name = child.name
+                if (name.startsWith(".")) continue
+                val relativePath = if (relativePrefix.isEmpty()) name else "$relativePrefix/$name"
+                if (Files.isDirectory(childPath, LinkOption.NOFOLLOW_LINKS)) {
+                    if (name.lowercase() in IGNORED_DIRECTORIES) continue
+                    val canonicalChild = runCatching { child.canonicalFile }.getOrNull() ?: continue
+                    if (!isContained(canonicalRoot, canonicalChild)) continue
+                    walk(canonicalChild, relativePath, depth + 1)
+                } else if (Files.isRegularFile(childPath, LinkOption.NOFOLLOW_LINKS)) {
+                    val normalized = runCatching {
+                        normalizeRelativePath(relativePath, appendDefaultExtension = false)
+                    }.getOrNull() ?: continue
+                    val canonicalChild = runCatching { child.canonicalFile }.getOrNull() ?: continue
+                    if (!isContained(canonicalRoot, canonicalChild)) continue
+                    found += SqliteDatabaseEntry(
+                        relativePath = normalized,
+                        name = name,
+                        sizeBytes = canonicalChild.length(),
+                        lastModifiedEpochMs = canonicalChild.lastModified(),
+                    )
+                }
+            }
+        }
+
+        walk(canonicalRoot, "", 1)
+        return found.sortedBy { it.relativePath.lowercase() }
+    }
+
+    fun resolveBackupDirectory(projectRoot: File): File {
+        ensureNoSymlinkAncestors(projectRoot)
+        if (projectRoot.exists() && !projectRoot.isDirectory) {
+            throw SqlitePathException("Project storage path is not a folder.")
+        }
+        val canonicalRoot = projectRoot.canonicalFile
+        val linkoraDir = File(canonicalRoot, ".linkora")
+        if (Files.isSymbolicLink(linkoraDir.toPath())) {
+            throw SqlitePathException("Symbolic links are not permitted in project metadata.")
+        }
+        val backupDir = File(linkoraDir, "sqlite-backups")
+        if (Files.isSymbolicLink(backupDir.toPath())) {
+            throw SqlitePathException("Symbolic links are not permitted for SQLite backups.")
+        }
+        requireContained(canonicalRoot, backupDir.canonicalFile)
+        return backupDir
+    }
+
+    fun prepareBackupFile(projectRoot: File, normalizedRelativeDbPath: String): File {
+        val backupDir = resolveBackupDirectory(projectRoot)
+        if (!backupDir.isDirectory) {
+            check(backupDir.mkdirs() || backupDir.isDirectory) {
+                "The project SQLite backup folder could not be created."
+            }
+        }
+        if (Files.isSymbolicLink(backupDir.toPath())) {
+            throw SqlitePathException("Symbolic links are not permitted for SQLite backups.")
+        }
+        val safeStem = normalizedRelativeDbPath
+            .replace('/', '_')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(80)
+        val baseName = "$safeStem.${System.currentTimeMillis()}.bak.db"
+        var candidate = File(backupDir, baseName)
+        var counter = 1
+        while (Files.exists(candidate.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            candidate = File(backupDir, "$safeStem.${System.currentTimeMillis()}_$counter.bak.db")
+            counter += 1
+        }
+        val canonicalBackupDir = backupDir.canonicalFile
+        val canonicalCandidate = candidate.canonicalFile
+        requireContained(canonicalBackupDir, canonicalCandidate)
+        return canonicalCandidate
+    }
+
