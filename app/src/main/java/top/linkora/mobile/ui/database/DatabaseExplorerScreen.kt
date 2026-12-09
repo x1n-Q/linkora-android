@@ -208,14 +208,34 @@ fun DatabaseExplorerScreen(
                             state.tables.filter { it.name.contains(tableSearch.trim(), ignoreCase = true) }
                         }
                         item {
-                            Text("Tables", style = MaterialTheme.typography.titleLarge)
+                            val subtitle = if (tableSearch.isBlank()) {
+                                "Tables (${state.tables.size})"
+                            } else {
+                                "Tables (${filteredTables.size}/${state.tables.size})"
+                            }
+                            Text(subtitle, style = MaterialTheme.typography.titleLarge)
                         }
-                        if (!state.isLoading && state.tables.isEmpty()) {
+                        if (state.tables.isNotEmpty()) {
                             item {
-                                EmptyDatabase()
+                                OutlinedTextField(
+                                    value = tableSearch,
+                                    onValueChange = { tableSearch = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    placeholder = { Text("Search tables") },
+                                )
                             }
                         }
-                        items(state.tables, key = DatabaseTable::name) { table ->
+                        if (!state.isLoading && filteredTables.isEmpty()) {
+                            item {
+                                if (tableSearch.isNotBlank() && state.tables.isNotEmpty()) {
+                                    ExplorerNotice("No tables match \"${tableSearch.trim()}\".", error = false)
+                                } else {
+                                    EmptyDatabase()
+                                }
+                            }
+                        }
+                        items(filteredTables, key = DatabaseTable::name) { table ->
                             TableRow(table = table, onClick = { onSelectTable(table.name) })
                         }
                     } else {
@@ -234,7 +254,7 @@ fun DatabaseExplorerScreen(
                                     )
                                     Text(
                                         text = "Read-only preview",
-                                        color = MutedText,
+                                        color = LinkoraTheme.colors.textSecondary,
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -253,7 +273,7 @@ fun DatabaseExplorerScreen(
                         Text(
                             text = "SELECT, SHOW, DESCRIBE, DESC, and EXPLAIN are supported.",
                             modifier = Modifier.padding(top = 3.dp),
-                            color = MutedText,
+                            color = LinkoraTheme.colors.textSecondary,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -294,9 +314,9 @@ private fun TableRow(table: DatabaseTable, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
@@ -312,7 +332,7 @@ private fun TableRow(table: DatabaseTable, onClick: () -> Unit) {
             )
             Text(
                 text = table.estimatedRows?.let { "~$it rows" } ?: "Open",
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -323,9 +343,9 @@ private fun TableRow(table: DatabaseTable, onClick: () -> Unit) {
 private fun ResultGrid(result: DatabaseQueryResult) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         if (result.columns.isEmpty()) {
             Text("The query returned no columns.", modifier = Modifier.padding(16.dp))
@@ -337,15 +357,15 @@ private fun ResultGrid(result: DatabaseQueryResult) {
             ) {
                 ResultRow(values = result.columns, header = true)
                 result.rows.forEach { row ->
-                    HorizontalDivider(color = PaleStone)
+                    HorizontalDivider(color = LinkoraTheme.colors.border)
                     ResultRow(values = row, header = false)
                 }
                 if (result.rows.isEmpty()) {
-                    HorizontalDivider(color = PaleStone)
+                    HorizontalDivider(color = LinkoraTheme.colors.border)
                     Text(
                         text = "No rows",
                         modifier = Modifier.padding(14.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                     )
                 }
             }
@@ -362,7 +382,7 @@ private fun ResultRow(values: List<String>, header: Boolean) {
                 modifier = Modifier
                     .width(148.dp)
                     .padding(horizontal = 10.dp, vertical = 11.dp),
-                color = if (header) Oxblood else Charcoal,
+                color = if (header) LinkoraTheme.colors.brand else LinkoraTheme.colors.textPrimary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
@@ -377,16 +397,16 @@ private fun ResultRow(values: List<String>, header: Boolean) {
 private fun EmptyDatabase() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, PaleStone),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text("No tables yet", style = MaterialTheme.typography.titleMedium)
             Text(
                 text = "Start your project once so it can create its database tables, then refresh.",
                 modifier = Modifier.padding(top = 5.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -397,14 +417,14 @@ private fun EmptyDatabase() {
 private fun ExplorerNotice(text: String, error: Boolean) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = if (error) Oxblood.copy(alpha = 0.07f) else PaperRaised,
+        color = if (error) LinkoraTheme.colors.brand.copy(alpha = 0.07f) else LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, if (error) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (error) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
     ) {
         Text(
             text = text,
             modifier = Modifier.padding(12.dp),
-            color = if (error) Oxblood else MutedText,
+            color = if (error) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -421,15 +441,15 @@ private fun ExplorerButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 44.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = MaterialTheme.shapes.small,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) Oxblood else PaperRaised,
-            contentColor = if (primary) PaperRaised else Charcoal,
-            disabledContainerColor = DisabledSurface,
-            disabledContentColor = DisabledText,
+            containerColor = if (primary) LinkoraTheme.colors.brandButton else LinkoraTheme.colors.surface,
+            contentColor = if (primary) LinkoraTheme.colors.onBrandButton else LinkoraTheme.colors.textPrimary,
+            disabledContainerColor = LinkoraTheme.colors.disabledSurface,
+            disabledContentColor = LinkoraTheme.colors.disabledText,
         ),
-        border = if (primary) null else BorderStroke(1.dp, PaleStone),
+        border = if (primary) null else BorderStroke(1.dp, LinkoraTheme.colors.border),
         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
