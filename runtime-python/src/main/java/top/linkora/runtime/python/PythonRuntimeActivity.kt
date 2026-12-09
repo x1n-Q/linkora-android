@@ -408,8 +408,20 @@ class PythonRuntimeActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             minLines = 10
         }
+        logScrollView = ScrollView(this).apply {
+            background = roundedDrawable(palette.consoleBg, palette.border, dp(10))
+            isNestedScrollingEnabled = true
+            addView(logView, fullWidth())
+        }
+        logCard.addView(logScrollView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(320),
+        ))
+        body.addView(logCard, fullWidth())
+
         val scroll = ScrollView(this).apply {
-            addView(logView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            isFillViewport = true
+            addView(body, fullWidth())
         }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
