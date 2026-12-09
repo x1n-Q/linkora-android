@@ -1,0 +1,5 @@
+Linkora Mobile 0.8.0
+- Redesigned workspace, Databases Hub, and Runtime Manager with Light, Dark, and System themes
+- Official Server Management LAN web panel with HTTPS/pairing, file uploads, live telemetry, and offline guards
+- Added Valkey 9.2.1 (Redis-compatible key-value server), PostgreSQL 18.7, OpenJDK 17, Python 3.14, and SQLite 3.54 Marketplace modules
+- Added safe orphan daemon recovery for MariaDB and Valkey after app updates
