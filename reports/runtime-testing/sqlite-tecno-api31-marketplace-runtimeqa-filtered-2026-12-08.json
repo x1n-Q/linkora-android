@@ -1,0 +1,276 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-08T14:08:26+00:00",
+  "framework": "Linkora Runtime Device Tests",
+  "build": {
+    "status": "not_run",
+    "reason": "--no-build selected; using existing artifacts."
+  },
+  "profile": "sqlite",
+  "runtimeModel": "code_free_runtime_pack",
+  "devices": [
+    {
+      "serial": "adb-0899237324000471-YlFOjM._adb-tls-connect._tcp",
+      "type": "physical",
+      "manufacturer": "TECNO",
+      "model": "TECNO LG7n",
+      "device": "TECNO-LG7n",
+      "androidRelease": "12",
+      "apiLevel": 31,
+      "status": "passed",
+      "readiness": {
+        "status": "passed",
+        "bootCompleted": true,
+        "packageManagerService": "ready"
+      },
+      "checks": {
+        "apkInstallation": {
+          "status": "passed",
+          "hostAction": "fresh_install",
+          "runtimeAction": "already_installed",
+          "runtimePackage": "top.linkora.runtime.sqlite",
+          "runtimeVersionCode": 1,
+          "runtimeVersionName": "3.54.1-1"
+        },
+        "upgrade": {
+          "status": "not_applicable",
+          "reason": "A version upgrade is only exercised when replacing a different installed runtime with a higher versionCode.",
+          "previousVersionCode": null,
+          "candidateVersionCode": null
+        },
+        "discoveryAndHandshake": {
+          "status": "not_applicable",
+          "reason": "Code-free packs do not export a Binder service or perform a Binder handshake."
+        },
+        "packDiscoveryAndIntegrity": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "officialPackTrust": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "coreExecution": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "execution": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "processLifecycle": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "filesystemIsolation": {
+          "status": "not_applicable",
+          "reason": "The native executable runs under the Linkora host UID and intentionally shares host storage access."
+        },
+        "filesystemAccess": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "networking": {
+          "status": "not_applicable",
+          "reason": "This runtime profile has no network scenario."
+        },
+        "persistence": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "resourceConsumption": {
+          "status": "passed",
+          "pssStatus": "passed",
+          "cpuStatus": "passed",
+          "cpuReason": null,
+          "sampleCount": 2,
+          "peakPssKb": 1751,
+          "minimumPssKb": 1751,
+          "cpuTimeTicksDelta": 0,
+          "cpuTimeTicksDeltaByPid": {
+            "28758": 0
+          },
+          "cpuTimeDeltaScope": "Observed intervals per PID across the complete instrumentation run, not operation-only CPU time.",
+          "processScope": "native runtime child process",
+          "samples": [
+            {
+              "pid": 28758,
+              "processRole": "runtime_child",
+              "pssKb": 1751,
+              "cpuTicks": 1,
+              "sampledAt": "2026-12-08T14:08:49+00:00"
+            },
+            {
+              "pid": 28758,
+              "processRole": "runtime_child",
+              "pssKb": 1751,
+              "cpuTicks": 1,
+              "sampledAt": "2026-12-08T14:08:54+00:00"
+            }
+          ]
+        },
+        "instrumentation": {
+          "status": "passed",
+          "totalTestCount": 10,
+          "completedTestCount": 10,
+          "passedTestCount": 10,
+          "skippedTestCount": 0,
+          "failedTestCount": 0,
+          "passedTests": [
+            "codeFreeRuntimePackIsDiscoveredAndIntegrityVerified",
+            "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable",
+            "nativeRuntimeCanReadAndWriteCorePrivateFilesystem",
+            "nativeRuntimeDataPersistsAcrossChildProcessRestarts",
+            "nativeRuntimeExecutesConfiguredVersionProbe",
+            "nativeRuntimeProcessCanBeStoppedAndRestarted",
+            "officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled",
+            "samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd",
+            "sqliteCliBatchSupportsCrudTransactionsAndErrors",
+            "sqliteCliDatabasePersistsAcrossProcessRestarts"
+          ],
+          "skippedTests": [],
+          "failedTests": [],
+          "testResults": {
+            "codeFreeRuntimePackIsDiscoveredAndIntegrityVerified": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            },
+            "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest",
+              "statusCode": 0
+            },
+            "nativeRuntimeCanReadAndWriteCorePrivateFilesystem": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            },
+            "nativeRuntimeDataPersistsAcrossChildProcessRestarts": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            },
+            "nativeRuntimeExecutesConfiguredVersionProbe": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            },
+            "nativeRuntimeProcessCanBeStoppedAndRestarted": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            },
+            "officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            },
+            "samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest",
+              "statusCode": 0
+            },
+            "sqliteCliBatchSupportsCrudTransactionsAndErrors": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            },
+            "sqliteCliDatabasePersistsAcrossProcessRestarts": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+              "statusCode": 0
+            }
+          }
+        }
+      },
+      "logs": {
+        "instrumentation": "INSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\ntop.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest:\nINSTRUMENTATION_STATUS: test=nativeRuntimeCanReadAndWriteCorePrivateFilesystem\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeCanReadAndWriteCorePrivateFilesystem\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=sqliteCliDatabasePersistsAcrossProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=sqliteCliDatabasePersistsAcrossProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeProcessCanBeStoppedAndRestarted\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeProcessCanBeStoppedAndRestarted\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeExecutesConfiguredVersionProbe\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeExecutesConfiguredVersionProbe\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=sqliteCliBatchSupportsCrudTransactionsAndErrors\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=sqliteCliBatchSupportsCrudTransactionsAndErrors\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=codeFreeRuntimePackIsDiscoveredAndIntegrityVerified\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=codeFreeRuntimePackIsDiscoveredAndIntegrityVerified\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=8\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=nativeRuntimeDataPersistsAcrossChildProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest\nINSTRUMENTATION_STATUS: current=8\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=nativeRuntimeDataPersistsAcrossChildProcessRestarts\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest\nINSTRUMENTATION_STATUS: current=9\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\ntop.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest:\nINSTRUMENTATION_STATUS: test=coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest\nINSTRUMENTATION_STATUS: current=9\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest\nINSTRUMENTATION_STATUS: current=10\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest\nINSTRUMENTATION_STATUS: current=10\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=10\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_RESULT: stream=\n\nTime: 16.14\n\nOK (10 tests)\n\n\nINSTRUMENTATION_CODE: -1\n"
+      },
+      "runtimeArtifact": {
+        "packageName": "top.linkora.runtime.sqlite",
+        "versionCode": 1,
+        "versionName": "3.54.1-1",
+        "sha256": "ade2f57750b7000e14ab1076b1c5eb6aa7200dfec90d96a733a27e8f4179ab41",
+        "path": "/home/xinq/Projects/linkora-runtime-qa/runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk",
+        "bytes": 1989651
+      },
+      "hostArtifact": {
+        "packageName": "top.linkora.mobile.runtimeqa",
+        "versionCode": 12,
+        "versionName": "0.7.1-runtime-qa",
+        "sha256": "4e896e006a673b90c7cb65ef5dcd65e7c76683f7844156dae6cb94219e437190",
+        "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/runtimeQa/app-runtimeQa.apk",
+        "bytes": 20556316
+      },
+      "runtimeModel": "code_free_runtime_pack",
+      "executionBoundary": "The runtime is a code-free APK package; Core launches its native executable as a child under the host UID.",
+      "failureCount": 0,
+      "incompleteChecks": [],
+      "failures": [],
+      "cleanup": {
+        "top.linkora.mobile.runtimeqa.test": "removed_fresh_test_install",
+        "top.linkora.runtime.sqlite": "left_unchanged",
+        "top.linkora.mobile.runtimeqa": "removed_fresh_test_install"
+      }
+    }
+  ],
+  "untestedMatrixTargets": [],
+  "summary": {
+    "passedDevices": 1,
+    "failedDevices": 0,
+    "partialDevices": 0,
+    "untestedDevices": 0
+  },
+  "policy": {
+    "productionPackagesAreNeverUninstalled": true,
+    "differentInstalledRuntimeIsNotReplacedWithoutOptIn": true,
+    "originalApksAreRestoredAfterOptInReplacement": true,
+    "devicePassRequiresActualInstrumentation": true
+  },
+  "architectureBoundary": "Independent APK and UID for the installed pack; Core launches the pack's native executable under the host UID.",
+  "instrumentationArtifact": {
+    "status": "passed",
+    "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/androidTest/runtimeQa/app-runtimeQa-androidTest.apk",
+    "sha256": "50ec170941edbc2b93052f6a61fffb881206d85bf8ca94c2b559ed54e71920c8",
+    "verifiedClasses": [
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#codeFreeRuntimePackIsDiscoveredAndIntegrityVerified",
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled",
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#nativeRuntimeExecutesConfiguredVersionProbe",
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#nativeRuntimeProcessCanBeStoppedAndRestarted",
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#nativeRuntimeCanReadAndWriteCorePrivateFilesystem",
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#nativeRuntimeDataPersistsAcrossChildProcessRestarts",
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#sqliteCliBatchSupportsCrudTransactionsAndErrors",
+      "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#sqliteCliDatabasePersistsAcrossProcessRestarts",
+      "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest#coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable",
+      "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest#samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd"
+    ]
+  },
+  "adb": {
+    "path": "/home/xinq/Android/Sdk/platform-tools/adb",
+    "onlineDeviceCount": 1
+  },
+  "overall": "passed",
+  "deviceValidation": "performed"
+}
