@@ -628,24 +628,14 @@ class OpenJdkRuntimeActivity : Activity() {
 
     private fun setBadge(label: String, state: Int) {
         statusBadgeView.text = label
-        when (state) {
-            STATE_RUNNING -> {
-                statusBadgeView.background = pillDrawable(COLOR_GOOD_SOFT, COLOR_GOOD_LINE)
-                statusBadgeView.setTextColor(COLOR_DUSTY_OLIVE)
-            }
-            STATE_ACCENT -> {
-                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE)
-                statusBadgeView.setTextColor(COLOR_OXBLOOD)
-            }
-            STATE_ERROR -> {
-                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD)
-                statusBadgeView.setTextColor(COLOR_OXBLOOD)
-            }
-            else -> {
-                statusBadgeView.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
-                statusBadgeView.setTextColor(COLOR_MUTED)
-            }
+        val (bg, border, fg) = when (state) {
+            STATE_RUNNING -> Triple(palette.successSoft, palette.successBorder, palette.success)
+            STATE_ERROR -> Triple(palette.dangerSoft, palette.dangerBorder, palette.danger)
+            STATE_ACCENT -> Triple(palette.brandSoft, palette.brandBorder, palette.brand)
+            else -> Triple(palette.actionSurface, palette.border, palette.textSecondary)
         }
+        statusBadgeView.setTextColor(fg)
+        statusBadgeView.background = roundedDrawable(bg, border, dp(999))
     }
 
     private fun startRuntimeService(intent: Intent) {
@@ -655,42 +645,54 @@ class OpenJdkRuntimeActivity : Activity() {
 
     private fun sectionLabel(label: String): TextView = TextView(this).apply {
         text = label
-        textSize = 10.5f
+        textSize = 11f
         letterSpacing = 0.08f
-        setTextColor(COLOR_MUTED)
+        setTextColor(palette.textSecondary)
         setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
         setPadding(dp(2), 0, 0, dp(6))
     }
 
     private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = pillDrawable(COLOR_PAPER_RAISED, COLOR_PALE_STONE, radiusDp = 10)
-        setPadding(dp(14), dp(14), dp(14), dp(14))
+        background = roundedDrawable(palette.surface, palette.border, dp(12))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
     }
 
     private fun styledButton(
         label: String,
         primary: Boolean,
-        destructive: Boolean = false,
+        danger: Boolean = false,
         onClick: () -> Unit,
     ): Button = Button(this).apply {
         text = label
         isAllCaps = false
-        textSize = 13f
+        textSize = 13.5f
         setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
-        minHeight = dp(42)
-        minimumHeight = dp(42)
-        setPadding(dp(10), dp(8), dp(10), dp(8))
         stateListAnimator = null
-        applyButtonAppearance(this, primary, destructive)
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        when {
+            primary -> {
+                setTextColor(palette.onBrandButton)
+                background = roundedDrawable(palette.brandButton, palette.brandButton, dp(10))
+            }
+            danger -> {
+                setTextColor(palette.danger)
+                background = roundedDrawable(palette.dangerSoft, palette.dangerBorder, dp(10))
+            }
+            else -> {
+                setTextColor(palette.textPrimary)
+                background = roundedDrawable(palette.actionSurface, palette.border, dp(10))
+            }
+        }
         setOnClickListener { onClick() }
     }
 
-    private fun applyButtonAppearance(button: Button, primary: Boolean, destructive: Boolean) {
-        if (!button.isEnabled) {
-            button.background = pillDrawable(COLOR_DISABLED_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
-            button.setTextColor(COLOR_DISABLED_TEXT)
-            return
+    private fun rowButtonParams(left: Int, right: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = left
+            rightMargin = right
         }
         when {
             primary -> {
