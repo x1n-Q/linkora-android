@@ -386,6 +386,193 @@ class PcControlTransportController(context: Context) {
         }
     }
 
+    private fun authenticatePanelToken(
+        rawToken: String?,
+        tlsFingerprint: String,
+        transportScheme: String,
+        nowMs: Long,
+    ): PanelSessionValidation =
+        PcControlPanelSessionAuthenticator.authenticate(
+            rawToken = rawToken,
+            currentTransportId = store.transportId(createIfMissing = false),
+            currentTlsFingerprint = tlsFingerprint,
+            lookupByHash = store::findPanelSessionByTokenHash,
+            nowMs = nowMs,
+            currentTransportScheme = transportScheme,
+            touchSession = store::touchPanelSession,
+        )
+
+    private fun handlePanelAuthStatus(
+        rawToken: String?,
+        tlsFingerprint: String,
+        config: PcControlPanelSecurityConfig,
+        nowMs: Long,
+    ): String {
+        val formattedFingerprint = if (config.useHttps) PcControlTls.formatFingerprint(tlsFingerprint) else ""
+        val warningsJson = PcControlJson.array(config.activeWarnings().map(PcControlJson::string))
+        if (!config.requirePairing) {
+            return panelResponse(
+                200,
+                PcControlJson.obj(
+                    "authenticated" to PcControlJson.bool(true),
+                    "pairingRequired" to PcControlJson.bool(false),
+                    "pairingOpen" to PcControlJson.bool(false),
+                    "httpsEnabled" to PcControlJson.bool(config.useHttps),
+                    "tlsRequired" to PcControlJson.bool(config.useHttps),
+                    "transportScheme" to PcControlJson.string(config.transportScheme),
+                    "tlsFingerprint" to PcControlJson.string(formattedFingerprint),
+                    "warnings" to warningsJson,
+                ),
+            )
+        }
+        val pairingOpen = store.activePairingCode(nowMs) != null
+        return when (val validation = authenticatePanelToken(rawToken, tlsFingerprint, config.transportScheme, nowMs)) {
+            is PanelSessionValidation.Valid -> panelResponse(
+                200,
+                PcControlJson.obj(
+                    "authenticated" to PcControlJson.bool(true),
+                    "pairingRequired" to PcControlJson.bool(true),
+                    "pairingOpen" to PcControlJson.bool(pairingOpen),
+                    "httpsEnabled" to PcControlJson.bool(config.useHttps),
+                    "tlsRequired" to PcControlJson.bool(config.useHttps),
+                    "transportScheme" to PcControlJson.string(config.transportScheme),
+                    "tlsFingerprint" to PcControlJson.string(formattedFingerprint),
+                    "warnings" to warningsJson,
+                    "sessionId" to PcControlJson.string(validation.session.sessionId),
+                    "clientName" to PcControlJson.string(validation.session.clientName),
+                    "expiresAtEpochMs" to PcControlJson.num(validation.session.expiresAtEpochMs),
+                ),
+            )
+            else -> {
+                val fields = mutableListOf(
+                    "authenticated" to PcControlJson.bool(false),
+                    "pairingRequired" to PcControlJson.bool(true),
+                    "pairingOpen" to PcControlJson.bool(pairingOpen),
+                    "httpsEnabled" to PcControlJson.bool(config.useHttps),
+                    "tlsRequired" to PcControlJson.bool(config.useHttps),
+                    "transportScheme" to PcControlJson.string(config.transportScheme),
+                    "tlsFingerprint" to PcControlJson.string(formattedFingerprint),
+                    "warnings" to warningsJson,
+                )
+                if (validation !is PanelSessionValidation.Missing) {
+                    fields.add("error" to PcControlJson.string(validation.errorCode))
+                    fields.add("message" to PcControlJson.string(validation.errorMessage))
+                }
+                panelResponse(200, PcControlJson.obj(*fields.toTypedArray()))
+            }
+        }
+    }
+
+    private fun handlePanelAuthPair(
+        body: String,
+        tlsFingerprint: String,
+        config: PcControlPanelSecurityConfig,
+        nowMs: Long,
+    ): String {
+        if (!config.requirePairing) {
+            return panelResponse(
+                409,
+                panelError(
+                    "panel_pairing_disabled",
+                    "Browser pairing is currently disabled on the phone.",
+                ),
+            )
+        }
+        val json = runCatching { JSONObject(body) }.getOrElse {
+            return panelResponse(400, panelError("panel_malformed", "Pairing request body must be JSON."))
+        }
+        val code = json.optString("code")
+        val clientName = json.optString("clientName")
+        val outcome = store.redeemPanelPairingCode(
+            rawCode = code,
+            rawClientName = clientName,
+            tlsFingerprint = if (config.useHttps) tlsFingerprint else "",
+            nowMs = nowMs,
+            transportScheme = config.transportScheme,
+        )
+        return when (outcome) {
+            is PanelPairOutcome.Paired -> {
+                store.audit(
+                    event(
+                        PcControlAuditTypes.PAIRING_SUCCEEDED,
+                        PcControlAuditOutcomes.OK,
+                        "panel:${outcome.session.clientName}:${config.transportScheme}",
+                    ),
+                )
+                panelResponse(
+                    200,
+                    PcControlJson.obj(
+                        "authenticated" to PcControlJson.bool(true),
+                        "sessionToken" to PcControlJson.string(outcome.sessionToken),
+                        "sessionId" to PcControlJson.string(outcome.session.sessionId),
+                        "clientName" to PcControlJson.string(outcome.session.clientName),
+                        "httpsEnabled" to PcControlJson.bool(config.useHttps),
+                        "transportScheme" to PcControlJson.string(config.transportScheme),
+                        "tlsFingerprint" to PcControlJson.string(
+                            if (config.useHttps) PcControlTls.formatFingerprint(tlsFingerprint) else "",
+                        ),
+                        "warnings" to PcControlJson.array(config.activeWarnings().map(PcControlJson::string)),
+                        "expiresAtEpochMs" to PcControlJson.num(outcome.session.expiresAtEpochMs),
+                        "message" to PcControlJson.string(
+                            if (config.useHttps) {
+                                "Browser paired with this phone over HTTPS."
+                            } else {
+                                "Browser paired with this phone over unencrypted HTTP."
+                            },
+                        ),
+                    ),
+                )
+            }
+            is PanelPairOutcome.Rejected -> {
+                store.audit(
+                    event(
+                        PcControlAuditTypes.PAIRING_REJECTED,
+                        PcControlAuditOutcomes.DENIED,
+                        outcome.auditSubject,
+                    ),
+                )
+                panelResponse(outcome.status, panelError(outcome.errorCode, outcome.message))
+            }
+        }
+    }
+
+    private fun handlePanelAuthLogout(
+        rawToken: String?,
+        tlsFingerprint: String,
+        config: PcControlPanelSecurityConfig,
+        nowMs: Long,
+    ): String {
+        if (!config.requirePairing) {
+            return panelResponse(
+                200,
+                PcControlJson.obj(
+                    "loggedOut" to PcControlJson.bool(false),
+                    "message" to PcControlJson.string("Browser pairing is disabled on the phone."),
+                ),
+            )
+        }
+        return when (val validation = authenticatePanelToken(rawToken, tlsFingerprint, config.transportScheme, nowMs)) {
+            is PanelSessionValidation.Valid -> {
+                store.revokePanelSession(validation.session.sessionId)
+                store.audit(
+                    event(
+                        PcControlAuditTypes.REVOKED,
+                        PcControlAuditOutcomes.OK,
+                        "panel_logout:${validation.session.sessionId.take(8)}",
+                    ),
+                )
+                panelResponse(
+                    200,
+                    PcControlJson.obj(
+                        "loggedOut" to PcControlJson.bool(true),
+                        "message" to PcControlJson.string("Panel session revoked."),
+                    ),
+                )
+            }
+            else -> panelResponse(401, panelError(validation.errorCode, validation.errorMessage))
+        }
+    }
+
     private fun handlePanelFileUpload(body: String, nowMs: Long): String {
         val result = runCatching {
             val json = JSONObject(body)
