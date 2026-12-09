@@ -566,3 +566,116 @@ private fun SqlitePackStatusCard(
     }
 }
 
+@Composable
+private fun SqliteDatabaseSelectorCard(
+    databases: List<SqliteDatabaseEntry>,
+    selectedDatabase: String?,
+    newDatabaseName: String,
+    isLoading: Boolean,
+    onSelectDatabase: (String) -> Unit,
+    onUpdateNewDatabaseName: (String) -> Unit,
+    onCreateDatabase: () -> Unit,
+    onChooseImport: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Project databases",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                SqliteActionButton(
+                    label = "Import",
+                    onClick = onChooseImport,
+                    enabled = !isLoading,
+                    primary = false,
+                )
+                SqliteActionButton(
+                    label = "Refresh",
+                    onClick = onRefresh,
+                    enabled = !isLoading,
+                    primary = false,
+                )
+            }
+
+            if (databases.isEmpty()) {
+                Text(
+                    text = "No SQLite databases in this project yet. Create one below or import a .db/.sqlite file.",
+                    color = LinkoraTheme.colors.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    databases.forEach { db ->
+                        val selected = db.relativePath == selectedDatabase
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isLoading) { onSelectDatabase(db.relativePath) },
+                            color = if (selected) LinkoraTheme.colors.brand.copy(alpha = 0.08f) else LinkoraTheme.colors.surface,
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = db.relativePath,
+                                    modifier = Modifier.weight(1f),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = formatSqliteBytes(db.sizeBytes),
+                                    color = LinkoraTheme.colors.textSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = LinkoraTheme.colors.border)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = newDatabaseName,
+                    onValueChange = onUpdateNewDatabaseName,
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("New database (e.g. app.db)") },
+                    enabled = !isLoading,
+                )
+                SqliteActionButton(
+                    label = "Create",
+                    onClick = onCreateDatabase,
+                    enabled = !isLoading && newDatabaseName.isNotBlank(),
+                    primary = true,
+                )
+            }
+        }
+    }
+}
+
