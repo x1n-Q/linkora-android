@@ -562,3 +562,123 @@ pins, and Marketplace publication remain open blockers.
   publication occurred. Do not describe this candidate as source-compiled or
   production-ready.
 
+## Deno
+
+- Status: IN_PROGRESS, feasibility gate only. No Deno package, build configuration,
+  compatibility patch or candidate artifact has been added. Proposed model is a
+  code-free runtime pack; Core, module contract and Marketplace/UI changes remain
+  out of scope.
+- Backlog version is Deno 2.9.8. The signed upstream commit
+  `fe7ed012d92c642fd8e5607ac5a45d517538b5c5` and tree
+  `ad29daf52a8c383f8f6d564979d2056c760471a5` were locally verified with GPG
+  against GitHub web-flow primary fingerprint
+  `968479A1AFF927E37D1A566BB5690EEEBB952194`; fetched key SHA-256 is
+  `6e8af687f60cf3f403151c8fb1b26e95e6f9e424ca60cc8f3787bd4466a3ef84`.
+  `Cargo.lock` SHA-256 is
+  `36aab78913808a9fb2e5a3a3a27a74a1a1045011133f28beaac6eabf57fc9895`.
+  The pinned `rust-toolchain.toml` selects Rust 1.95.0; Cargo.lock pins V8 crate
+  150.4.0 (V8 15.0.245.2). Rust 1.95.0 and the `aarch64-linux-android` Rust
+  standard library are installed without changing the user's default toolchain.
+- Upstream supports Rust's `aarch64-linux-android` target and rusty_v8 150.4.0
+  documents cross-building Android ARM64 with `V8_FROM_SOURCE=1`; its signed
+  official release assets contain no Android prebuilt V8 archive. Deno release
+  installation targets do not list Android, so a complete Deno CLI build and
+  runtime behavior are not upstream-supported claims. The Deno source archive
+  lists Linux/macOS/Windows builds only. The Deno tag also pins gitlinks for test
+  suites and `tools/lzld`; these must remain pinned if included in a build.
+- Constraints on this host: 4 CPU cores, 13 GiB physical RAM (8.6 GiB available at
+  inspection). `/mnt/Storage` had 31 GiB free before it became unavailable; the
+  system filesystem now has only about 6.2 GiB free. The pinned Rust toolchain is
+  installed and the accessible Android NDK is 27.1.12297006. The upstream
+  `rusty_v8` Android build path provisions NDK r26c and builds V8 from source.
+  Deno's contributor guidance recommends at least 16 GiB for WSL builds. No Deno or
+  V8 compile has been started; avoid risking disk exhaustion or displacing existing
+  runtime caches.
+- Key unproven points: Deno CLI cross-compilation/snapshot generation, API 26
+  compatibility, Bionic dependencies, V8 JIT execution under app sandbox rules,
+  permission semantics, network/filesystem behavior, and a full license/notice
+  inventory. Determine whether a bounded rusty_v8-only source-build probe is safe
+  before attempting the full CLI. Do not use community prebuilt Termux artifacts or
+  introduce a Termux dependency.
+- Upstream references: [Deno 2.9.8 release](https://github.com/denoland/deno/releases/tag/v2.9.8),
+  [pinned Deno Rust toolchain](https://github.com/denoland/deno/blob/v2.9.8/rust-toolchain.toml),
+  [Deno source build requirements](https://github.com/denoland/deno/blob/v2.9.8/.github/CONTRIBUTING.md),
+  [rusty_v8 Android source-build instructions](https://github.com/denoland/rusty_v8/tree/v150.4.0),
+  [rusty_v8 v150.4.0 release assets](https://github.com/denoland/rusty_v8/releases/tag/v150.4.0),
+  and [Rust Android targets](https://doc.rust-lang.org/nightly/rustc/platform-support/android.html).
+  The read-only research subagent made no file changes.
+- Next: restore a healthy read/write mount at `/mnt/Storage` before any large Deno
+  source build; do not place V8/Cargo build output on the nearly-full system disk.
+  Then estimate the bounded V8-source footprint, attempt an ARM64/API 26 V8 smoke
+  build if storage and memory permit, and continue to the Deno CLI/package/regression
+  stages through the shared pipeline. Until then, keep Deno unvalidated.
+
+## Change Log
+
+- Updated goal read completely on 2026-12-07; the ordered source is
+  `/home/xinq/Downloads/Instruction for codex/LINKORA_RUNTIME_GOAL (2).md`.
+- SSD state as confirmed by the user: `/dev/sdc2` NTFS metadata repaired, stale
+  `dirty` flag cleared, mounted read/write at `/mnt/Storage`, existing files intact.
+  SDK and read-only AVD are on this mount.
+- PostgreSQL API 31 AndroidJUnit remains unvalidated; TCG booted, but ActivityManager
+  could not attach the QA package process. No KVM/VMX/SVM is exposed by this host.
+- Current QA is emulator-only at the user's direction because the TECNO is
+  unavailable. Do not touch the phone or change its sleep/power settings.
+- OpenJDK 17.0.21.1 passed native image, production/QA APK packaging and verification,
+  and four host regression tests. TECNO instrumentation validated Binder discovery,
+  execution, lifecycle rebind, filesystem isolation and resource sampling, but one
+  configured test class was absent from a stale cached test APK. Added a pre-install
+  DEX class check, rebuilt the test APK and verified the configured classes; rerun is
+  pending manual Play Protect approval to restore the original QA host APK. The first
+  attempt's report is retained and accurately records the failed instrumentation and
+  incomplete cleanup.
+- Valkey 9.2.1 passed the shared ARM64/API26 candidate pipeline, APK verification,
+  host regression and AndroidTest source compilation. Device tests and Core release
+  trust remain unvalidated; candidate remains PARTIAL and unpublished.
+- Go was the most recently completed P1 candidate before OpenJDK. Initial audit found a standalone candidate but no
+  central manifest entry, shared-runner support, CI choice, or Android test profile.
+  Those integrations are now in place. The fixed sample is not an on-device
+  development toolchain; device execution, package discovery, Core trust, API 35+
+  and low-memory behavior remain unvalidated. The stock Go linker has no
+  `-androidversion` option; API 26 describes the APK minimum and build target, not
+  a linker flag. OpenJDK is now in candidate implementation; its build stages are
+  still pending.
+- Preserved all unrelated dirty and untracked files; no reset/clean/checkout was used.
+- No production signing, release, push, merge or deployment performed.
+- Bun 1.4.5: signed/checksummed upstream artifact verification, code-free APK package,
+  host tests and 7 focused API 31 emulator checks passed. Source compilation was
+  not performed; the framework report remains partial because official Core trust
+  and actual Core launch were not tested. Machine report:
+  `reports/runtime-testing/bun-emulator-api31-focused-2026-12-07.json`.
+- Deno 2.9.8 is the active final backlog item. Its tag signature is verified, but
+  source compilation has not started: there is no Android binary, its pinned V8
+  dependency has no Android release archive, and the SSD needed for a bounded
+  source build is currently unmounted with NTFS metadata errors. No Deno runtime
+  validation has been attempted.
+- The no-write NTFS check confirmed `$MFTMirr` mismatches (records 0 and 3) and
+  could not remount. No metadata repair was attempted. The API 31 emulator was
+  shut down cleanly after Bun QA; ADB currently lists only the TECNO, which was not
+  operated. Local validation after the latest progress-doc edits passed:
+  runtime-build-config validation and 105 script unit tests (one skipped).
+- Deno 2.9.8 release commit/tree and Cargo.lock were pinned locally; the GitHub
+  web-flow signature verified. Rust 1.95.0 Android target was installed. No Deno or
+  V8 source compile has started while storage/memory footprint is assessed.
+- 2026-12-08 SQLite3 lead-engineer QA & CI closeout (`/home/xinq/Projects/linkora-runtime-qa`,
+  branch `codex/runtime-qa-2026-12-07`): fixed `verify-sqlite-runtime.sh` default APK path
+  and strengthened ELF/APK hardening checks; expanded host & Android SQLite CLI tests
+  (WAL/CRUD/DELETE/COMMIT/ROLLBACK, FTS5/R\*Tree/math/dbstat, disabled `load_extension`,
+  interactive stdin SQL, `-safe` `.shell` refusal); fixed the resource-sampling phase-alignment
+  window in `CodeFreeRuntimePackDeviceTest.kt` (11.5s lifecycle hold); completed TECNO LG7n
+  (Android 12/API 31, ARM64) physical-device QA against exact APK SHA-256 `49e57663efca...`
+  (`reports/runtime-testing/sqlite-tecno-api31-2026-12-08.json`) and in-place upgrade safety
+  + DB preservation + downgrade-guard QA (`reports/runtime-testing/sqlite-tecno-api31-upgrade-2026-12-08.json`)
+  with zero failures, deterministic multi-sample PSS + CPU delta, and clean teardown.
+  Integrated SQLite3 upstream-update automation with GitHub workflows (`runtime-candidate.yml`,
+  `runtime-release-monitor.yml`, `CODEOWNERS`), fixed `runtime_ci_report.py` SHA3-256 support
+  and `runtime_ci_select.py` per-runtime script + scheduled-monitor matrix selection, and
+  verified 110 Python unit tests (1 skipped). Preserved all unrelated dirty files; no Core,
+  Marketplace/UI, signing, commit, push, merge, or publish actions performed. Observed SQLite
+  `3.55.0` published on `sqlite.org` (`2026-12-07`), blocked by `supportedSeries: "3.54"`.
+  Stopped after SQLite3 pending user approval before Python.
+- 2026-12-08 Optional Database Management Experience — Increment 1 (SQLite + existing MariaDB):
+  - **Mobile Database Hub & Navigation:** Added passive top-level `Databases` entry via
