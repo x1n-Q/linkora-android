@@ -63,7 +63,7 @@ class PostgresqlRuntimeService : Service() {
                 val fields = LinkoraModuleWire.decode(request.orEmpty())
                 val result = when (fields["action"]) {
                     "start" -> {
-                        foreground("Starting PostgreSQL")
+                        promoteToStartedForeground("Starting PostgreSQL")
                         val started = manager.start(fields["port"]?.toIntOrNull(), fields["password"])
                         updateNotification("PostgreSQL is running on 127.0.0.1:${started["port"]}")
                         started
@@ -71,10 +71,11 @@ class PostgresqlRuntimeService : Service() {
                     "stop" -> {
                         val stopped = manager.stop()
                         stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
                         stopped
                     }
                     "restart" -> {
-                        foreground("Restarting PostgreSQL")
+                        promoteToStartedForeground("Restarting PostgreSQL")
                         manager.stop()
                         val started = manager.start(fields["port"]?.toIntOrNull(), fields["password"])
                         updateNotification("PostgreSQL is running on 127.0.0.1:${started["port"]}")
@@ -159,6 +160,18 @@ class PostgresqlRuntimeService : Service() {
             PackageManager.PERMISSION_GRANTED) {
             "The caller is not authorized to use the PostgreSQL runtime."
         }
+    }
+
+    private fun promoteToStartedForeground(message: String) {
+        val keepAlive = Intent(this, PostgresqlRuntimeService::class.java).setAction(ACTION_START)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(keepAlive)
+            } else {
+                startService(keepAlive)
+            }
+        }
+        runCatching { foreground(message) }
     }
 
     private fun foreground(message: String) {
