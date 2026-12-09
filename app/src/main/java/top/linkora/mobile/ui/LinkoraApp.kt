@@ -4315,7 +4315,57 @@ private fun RuntimeManagerScreen(
             if (filteredModules.isNotEmpty() || v2Extensions.isNotEmpty()) {
                 item { SystemSectionLabel("Extensions") }
                 item {
-                    ModuleListGroup(communityModules, pcControlState, onOpenPcControl)
+                    CleanListGroup {
+                        filteredModules.forEachIndexed { index, module ->
+                            val descriptor = module.descriptor
+                            val isServerManagement = descriptor?.id == KnownLinkoraModules.SERVER_MANAGEMENT
+                            val lastItem = index == filteredModules.lastIndex && v2Extensions.isEmpty()
+                            CleanSettingsRow(
+                                icon = Icons.Rounded.DevicesOther,
+                                title = descriptor?.name ?: module.packageName,
+                                subtitle = when {
+                                    isServerManagement -> pcControlState.lanAddress?.let {
+                                        "$it:${pcControlState.lanPort}"
+                                    } ?: pcControlState.statusLabel
+                                    descriptor != null ->
+                                        "${descriptor.version} · ${module.trust.name}"
+                                    else -> module.packageName
+                                },
+                                value = when {
+                                    isServerManagement && module.state == LinkoraModuleState.Ready -> "Open"
+                                    module.state == LinkoraModuleState.Ready -> "Ready"
+                                    module.state == LinkoraModuleState.Incompatible -> "Update"
+                                    else -> "Blocked"
+                                },
+                                onClick = if (
+                                    isServerManagement &&
+                                    module.state == LinkoraModuleState.Ready &&
+                                    module.trust != LinkoraModuleTrust.Community
+                                ) {
+                                    onOpenPcControl
+                                } else {
+                                    null
+                                },
+                                last = lastItem,
+                            )
+                        }
+                        v2Extensions.forEachIndexed { index, provider ->
+                            val isQa = provider.packageName.endsWith(".qa")
+                            val ver = provider.version.removePrefix("v").ifBlank { "2" }
+                            CleanSettingsRow(
+                                icon = Icons.Rounded.Extension,
+                                title = if (isQa) "${provider.name} (QA)" else provider.name,
+                                subtitle = "v$ver · ${provider.packageName}",
+                                value = if (provider.openAction != null) "Open" else "Ready",
+                                onClick = if (provider.openAction != null) {
+                                    { onOpenProvider(provider) }
+                                } else {
+                                    null
+                                },
+                                last = index == v2Extensions.lastIndex,
+                            )
+                        }
+                    }
                 }
             }
 
