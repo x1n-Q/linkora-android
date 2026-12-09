@@ -414,6 +414,125 @@ class OpenJdkRuntimeActivity : Activity() {
         return shell
     }
 
+    private fun collectArguments(): String = argsInputView.text?.toString().orEmpty()
+        .lines()
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .joinToString("\n")
+
+    private fun runStoredJar(jarId: String, label: String) {
+        val service = runtime ?: return
+        val args = collectArguments()
+        lastRunStartedAtMs = System.currentTimeMillis()
+        lastRunDurationMs = null
+        setBadge("Starting", STATE_ACCENT)
+        jarSummaryView.text = label
+        messageView.text = "Starting $label..."
+        worker.execute {
+            runCatching {
+                service.execute(
+                    LinkoraModuleWire.encode(
+                        buildMap {
+                            put("action", "run")
+                            put("jarId", jarId)
+                            if (args.isNotEmpty()) put("arguments", args)
+                        },
+                    ),
+                )
+            }
+            runOnUiThread { scheduleAutoRefresh() }
+        }
+    }
+
+    private fun parseStoredJars(raw: String): List<StoredJar> = raw
+        .lines()
+        .mapNotNull { line ->
+            val parts = line.split('\t')
+            if (parts.size < 2 || parts[0].isBlank()) return@mapNotNull null
+            StoredJar(
+                id = parts[0],
+                name = parts[1].ifBlank { "${parts[0]}.jar" },
+                sizeBytes = parts.getOrNull(2)?.toLongOrNull() ?: 0L,
+            )
+        }
+
+    private fun renderRecentJars(jars: List<StoredJar>) {
+        val sig = jars.joinToString("|") { "${it.id}:${it.name}:${it.sizeBytes}" } + "|$processRunning"
+        if (sig == lastJarsSignature) return
+        lastJarsSignature = sig
+        recentCardView.removeAllViews()
+        if (jars.isEmpty()) {
+            recentHeaderView.visibility = View.GONE
+            recentCardView.visibility = View.GONE
+            return
+        }
+        recentHeaderView.visibility = View.VISIBLE
+        recentCardView.visibility = View.VISIBLE
+        jars.take(5).forEachIndexed { index, item ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, if (index == 0) 0 else dp(8), 0, if (index == jars.take(5).lastIndex) 0 else dp(8))
+            }
+            val meta = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            meta.addView(TextView(this).apply {
+                text = item.name
+                textSize = 13.5f
+                typeface = Typeface.MONOSPACE
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(palette.textPrimary)
+                maxLines = 1
+            })
+            meta.addView(TextView(this).apply {
+                text = formatBytes(item.sizeBytes)
+                textSize = 11.5f
+                setTextColor(palette.textSecondary)
+            })
+            row.addView(meta, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val runBtn = TextView(this).apply {
+                text = "Run"
+                textSize = 12f
+                setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+                setTextColor(palette.brand)
+                gravity = Gravity.CENTER
+                minHeight = dp(38)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = roundedDrawable(palette.brandSoft, palette.brandBorder, dp(8))
+                isEnabled = !processRunning
+                alpha = if (processRunning) 0.45f else 1f
+                setOnClickListener { runStoredJar(item.id, item.name) }
+            }
+            row.addView(runBtn)
+            recentCardView.addView(row, fullWidth())
+            if (index < jars.take(5).lastIndex) {
+                recentCardView.addView(dividerView())
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MiB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%.1f KiB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    private fun formatElapsed(ms: Long?): String = when {
+        ms == null || ms < 0L -> ""
+        ms < 1000L -> " · ${ms}ms"
+        else -> String.format(Locale.US, " · %.1fs", ms / 1000.0)
+    }
+
+    private fun copyOutput() {
+        val text = lastLogText.ifBlank { logView.text?.toString().orEmpty() }
+        if (text.isBlank() || text == "No output yet.") {
+            Toast.makeText(this, "No output to copy", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("OpenJDK output", text))
+        Toast.makeText(this, "Output copied", Toast.LENGTH_SHORT).show()
+    }
+
     private fun scheduleAutoRefresh() {
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.postDelayed({ refresh() }, 700)
