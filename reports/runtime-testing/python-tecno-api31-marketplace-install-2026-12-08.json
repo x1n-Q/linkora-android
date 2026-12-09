@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-08T14:50:04+00:00",
+  "framework": "Linkora Marketplace Runtime Install Smoke Test",
+  "profile": "python",
+  "runtimeModel": "binder_module",
+  "overallStatus": "partial",
+  "runtime": {
+    "name": "Python",
+    "version": "3.14.10-1",
+    "package": "top.linkora.runtime.python",
+    "release": "https://github.com/x1n-Q/linkora-runtime-packs/releases/tag/runtime-packs-v0.7.1",
+    "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+    "apkSha256": "7f4760945b6b90565aaaed047ab410ea0a3345c50c5534c0ca9f0b73c6d52e56"
+  },
+  "device": {
+    "serial": "adb-0899237324000471-YlFOjM._adb-tls-connect._tcp",
+    "type": "physical",
+    "manufacturer": "TECNO",
+    "model": "TECNO LG7n",
+    "androidRelease": "12",
+    "apiLevel": 31
+  },
+  "host": {
+    "packageUnderTest": "top.linkora.mobile.pccontrolqa",
+    "variant": "qa",
+    "requestedModulePermission": "top.linkora.permission.BIND_MODULE_QA",
+    "installedProductionPackage": "top.linkora.mobile",
+    "installedProductionPackageSignerSha256": "a892cfeaaf6c5e2cdf1f80d4d522af3364fb23985d5bf456400ad9aa1a2c8ea2",
+    "productionPackageModified": false
+  },
+  "checks": {
+    "marketplaceListingVisible": {
+      "status": "passed"
+    },
+    "perAppInstallPermission": {
+      "status": "passed",
+      "scope": "Linkora QA app only",
+      "userApproved": true
+    },
+    "apkInstall": {
+      "status": "passed",
+      "package": "top.linkora.runtime.python",
+      "versionName": "3.14.10-1"
+    },
+    "installedApkSigner": {
+      "status": "passed",
+      "expectedSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+      "actualSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d"
+    },
+    "marketplaceInstalledState": {
+      "status": "passed",
+      "detailAction": "Open extension"
+    },
+    "runtimeActivityLaunch": {
+      "status": "passed",
+      "component": "top.linkora.runtime.python/.PythonRuntimeActivity"
+    },
+    "hostRuntimeBinderAuthorization": {
+      "status": "blocked",
+      "reason": "The QA host requests BIND_MODULE_QA while this stable module requires the signature permission BIND_MODULE. The installed Linkora app package is also debug-signed, not signed with the runtime's official release certificate, so Android does not grant the release signature permission. This is not a passing host/module handshake."
+    },
+    "matchingReleaseSignedHostValidation": {
+      "status": "untested",
+      "reason": "No release-signed Linkora host APK was installed or exercised in this check."
+    }
+  },
+  "limitations": [
+    "This result covers the Marketplace install path on one physical device only.",
+    "The existing SQLite package and production Linkora app data were left untouched.",
+    "Emulator and Android API 35+ were not tested."
+  ]
+}
