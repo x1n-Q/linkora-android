@@ -3477,11 +3477,27 @@ private fun CleanRuntimeBand(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                CleanStatusBadge(if (running) "Online" else "Offline", running)
+                if (displayUrl.startsWith("http")) {
+                    IconButton(
+                        onClick = {
+                            val clipboard = bandContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as? android.content.ClipboardManager
+                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Linkora URL", displayUrl))
+                            android.widget.Toast.makeText(bandContext, "Copied $displayUrl", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy address",
+                            tint = LinkoraTheme.colors.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
             Row(
-                modifier = Modifier.padding(top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
                     onClick = if (runtimeReady) onPrimary else onManageRuntimes,
@@ -3489,10 +3505,10 @@ private fun CleanRuntimeBand(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Oxblood,
-                        contentColor = PaperRaised,
+                        containerColor = LinkoraTheme.colors.brandButton,
+                        contentColor = LinkoraTheme.colors.onBrandButton,
                     ),
                 ) {
                     Icon(
@@ -3502,39 +3518,42 @@ private fun CleanRuntimeBand(
                             else -> Icons.Rounded.PlayArrow
                         },
                         contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = when {
                             !runtimeReady -> "Install runtime"
-                            running -> "Open preview"
-                            else -> "Start project"
+                            running -> "Preview"
+                            else -> "Start"
                         },
-                        modifier = Modifier.padding(start = 8.dp),
+                        modifier = Modifier.padding(start = 6.dp),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
                     )
                 }
                 if (running && workspace.kind != ProjectKind.Static) {
                     Button(
                         onClick = onStop,
                         modifier = Modifier
-                            .width(104.dp)
+                            .width(102.dp)
                             .height(48.dp),
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = PaperRaised,
-                            contentColor = Oxblood,
+                            containerColor = LinkoraTheme.colors.brandSoft,
+                            contentColor = LinkoraTheme.colors.brand,
                         ),
-                        border = BorderStroke(1.dp, Oxblood),
+                        border = BorderStroke(1.dp, LinkoraTheme.colors.brand),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 12.dp,
-                            vertical = 8.dp,
+                            horizontal = 10.dp,
+                            vertical = 6.dp,
                         ),
                     ) {
                         Icon(
                             Icons.Rounded.Stop,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
-                        Text("Stop", modifier = Modifier.padding(start = 6.dp))
+                        Text("Stop", modifier = Modifier.padding(start = 4.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -3544,11 +3563,9 @@ private fun CleanRuntimeBand(
 
 @Composable
 private fun CleanMetricRow(uptime: Long?, memory: Long?, runtime: String) {
-    Surface(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, PaleStone),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row {
             CleanMetric("Uptime", uptime?.let(::formatRuntimeDuration) ?: "--", Modifier.weight(1f))
