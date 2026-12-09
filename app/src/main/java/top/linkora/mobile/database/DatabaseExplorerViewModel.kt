@@ -156,6 +156,104 @@ class DatabaseExplorerViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
+    fun stageSqlImport(uri: Uri) {
+        val fileName = resolveDisplayName(uri)
+        if (!fileName.lowercase(Locale.US).endsWith(".sql")) {
+            _uiState.update { it.copy(error = "Choose a MariaDB or MySQL .sql dump.", message = null) }
+            return
+        }
+        _uiState.update {
+            it.copy(pendingImport = PendingMariaDbImport(uri = uri, fileName = fileName), error = null)
+        }
+    }
+
+    fun dismissSqlImport() {
+        _uiState.update { it.copy(pendingImport = null) }
+    }
+
+    fun confirmSqlImport() {
+        val pending = _uiState.value.pendingImport ?: return
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    pendingImport = null,
+                    isLoading = true,
+                    error = null,
+                    message = "Importing ${pending.fileName} into MariaDB...",
+                )
+            }
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    val tempFile = copyUriToTempSqlFile(pending.uri)
+                    try {
+                        PcControlDatabaseImporter(getApplication()).importLocalFile(
+                            file = tempFile,
+                            fileName = pending.fileName,
+                        )
+                    } finally {
+                        tempFile.delete()
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        selectedTable = null,
+                        result = null,
+                        message = "Imported ${imported.fileName}: ${imported.statements} statements, ${imported.tableCount} tables ready.",
+                    )
+                }
+                refresh()
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(isLoading = false, error = friendlyError(error), message = null)
+                }
+            }
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        val resolver = getApplication<Application>().contentResolver
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val value = cursor.getString(0)?.trim().orEmpty()
+                if (value.isNotEmpty()) return value
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.trim().orEmpty().ifEmpty { "import.sql" }
+    }
+
+    private fun copyUriToTempSqlFile(uri: Uri): File {
+        val app = getApplication<Application>()
+        val importDir = File(app.cacheDir, "database-imports").apply {
+            check(mkdirs() || isDirectory) { "Temporary SQL import storage could not be created." }
+        }
+        val tempFile = File.createTempFile("mariadb-mobile-", ".sql", importDir)
+        try {
+            val stream = app.contentResolver.openInputStream(uri)
+                ?: throw IllegalArgumentException("The selected .sql file could not be opened.")
+            stream.use { input ->
+                tempFile.outputStream().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                        require(total <= PcControlDatabaseImporter.MAX_IMPORT_BYTES) {
+                            "The SQL dump must be smaller than ${PcControlDatabaseImporter.MAX_IMPORT_BYTES / 1_048_576} MB."
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            require(tempFile.length() > 0L) { "The selected .sql file is empty." }
+            return tempFile
+        } catch (error: Throwable) {
+            tempFile.delete()
+            throw error
+        }
+    }
+
     private fun runDatabaseTask(block: suspend (Connection) -> Unit) {
         activeJob?.cancel()
         activeJob = viewModelScope.launch {
