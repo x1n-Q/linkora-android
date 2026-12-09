@@ -1988,17 +1988,38 @@ private fun CleanProjectCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = when (workspace.kind) {
-                            ProjectKind.Static -> "HTML"
-                            ProjectKind.Node -> "NODE"
-                            ProjectKind.Php -> "PHP"
-                        },
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                    )
+                val isStatic = workspace.kind == ProjectKind.Static
+                Surface(
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .heightIn(min = 44.dp)
+                        .clickable(onClick = if (running && !isStatic) onStop else onStart),
+                    color = if (running && !isStatic) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.brandButton,
+                    contentColor = if (running && !isStatic) LinkoraTheme.colors.brand else LinkoraTheme.colors.onBrandButton,
+                    shape = RoundedCornerShape(8.dp),
+                    border = if (running && !isStatic) BorderStroke(1.dp, LinkoraTheme.colors.brand) else null,
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = when {
+                                isStatic -> "Preview"
+                                running -> "Stop"
+                                else -> "Start"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (!isStatic) {
+                    CompactInlineAction("Preview", onPreview, Modifier.weight(1f))
+                }
+                CompactInlineAction("Logs", onLogs, Modifier.weight(1f))
+                if (dbCapable) {
+                    CompactInlineAction("DB", onDatabase, Modifier.weight(0.85f))
                 }
             }
             Column(
