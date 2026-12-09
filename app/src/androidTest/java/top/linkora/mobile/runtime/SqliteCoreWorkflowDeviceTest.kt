@@ -732,3 +732,128 @@ class SqliteCoreWorkflowDeviceTest {
                 }
             }
 
+            // 9. MariaDB table replace must be rejected until verified backup/restore exists
+            val (mariaReplaceStatus, mariaReplaceJson) = callPanel(
+                PcControlPaths.PANEL_DATABASE_IMPORT,
+                JSONObject()
+                    .put("action", "begin")
+                    .put("fileName", "seed.sql")
+                    .put("totalBytes", 64)
+                    .put("replace", true),
+            )
+            assertEquals(400, mariaReplaceStatus)
+            assertTrue(mariaReplaceJson.getString("message").contains("disabled", ignoreCase = true))
+
+            // 10. Traversal rejected
+            val (traversalStatus, traversalJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_TABLES,
+                JSONObject().put("kind", "static").put("database", "../escape.db"),
+            )
+            assertEquals(400, traversalStatus)
+            assertEquals("panel_sqlite_path", traversalJson.getString("error"))
+
+            // 11. Expired session rejected on writes, imports, and backup restores (401 panel_session_expired)
+            for (protectedPath in listOf(
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                PcControlPaths.PANEL_SQLITE_BACKUPS,
+                PcControlPaths.PANEL_DATABASE_IMPORT,
+            )) {
+                val (expiredStatus, expiredJson) = callPanel(
+                    path = protectedPath,
+                    body = JSONObject().put("kind", "static"),
+                    nowMs = activeSessionExpiresAt + 1L,
+                )
+                assertEquals(401, expiredStatus)
+                assertEquals("panel_session_expired", expiredJson.getString("error"))
+            }
+
+            // 12. Revoked session rejected immediately (401 panel_session_revoked)
+            assertTrue(controller.revokePanelSession(requireNotNull(activeSessionId)))
+            for (protectedPath in listOf(
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                PcControlPaths.PANEL_SQLITE_BACKUPS,
+                PcControlPaths.PANEL_DATABASE_IMPORT,
+            )) {
+                val (revokedStatus, revokedJson) = callPanel(
+                    path = protectedPath,
+                    body = JSONObject().put("kind", "static"),
+                )
+                assertEquals(401, revokedStatus)
+                assertEquals("panel_session_revoked", revokedJson.getString("error"))
+            }
+
+            // 13. Transport identity change (new TLS certificate fingerprint) immediately revokes active sessions
+            val secondWindow = controller.openPairingWindow(allowManagement = true)
+            val (secondPairStatus, secondPairJson) = callPanel(
+                PcControlPaths.PANEL_AUTH_PAIR,
+                JSONObject().put("code", secondWindow.code).put("clientName", "TLS Rotation Check"),
+                token = null,
+                tlsFingerprint = tlsFp1,
+            )
+            assertEquals(200, secondPairStatus)
+            val preRotationToken = secondPairJson.getString("sessionToken")
+            val (preRotStatus, _) = callPanel(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                token = preRotationToken,
+                tlsFingerprint = tlsFp1,
+            )
+            assertEquals(200, preRotStatus)
+
+            // Listener reports a new TLS certificate fingerprint -> all existing sessions must be revoked
+            controller.handleListenerState(
+                PcControlRelay.encodeListenerState(
+                    PcControlRelay.ListenerState(
+                        state = "listening",
+                        address = "192.168.100.70",
+                        reason = "",
+                        tlsFingerprint = tlsFp2,
+                    ),
+                ),
+            )
+            assertTrue(
+                "Active panel sessions must be empty after TLS identity change",
+                controller.panelSessions().isEmpty(),
+            )
+            val (mismatchStatus, mismatchJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                token = preRotationToken,
+                tlsFingerprint = tlsFp1,
+            )
+            assertEquals(403, mismatchStatus)
+            assertEquals("panel_tls_mismatch", mismatchJson.getString("error"))
+
+            val (postRotStatus, postRotJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                token = preRotationToken,
+                tlsFingerprint = tlsFp2,
+            )
+            assertEquals(401, postRotStatus)
+            assertEquals("panel_session_revoked", postRotJson.getString("error"))
+        } finally {
+            activeSessionId?.let(controller::revokePanelSession)
+            controller.closePairingWindow()
+            controller.handleListenerState(
+                PcControlRelay.encodeListenerState(
+                    PcControlRelay.ListenerState(
+                        state = priorListener.state,
+                        address = priorListener.address,
+                        reason = priorListener.reason,
+                        tlsFingerprint = priorListener.tlsFingerprint,
+                    ),
+                ),
+            )
+            sessionStore.setEnabled(priorEnabled)
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
+                File(workspaceDir, "$disposableName$suffix").delete()
+            }
+            if (!workspaceExistedBefore && workspaceDir.isDirectory && workspaceDir.list().isNullOrEmpty()) {
+                workspaceDir.delete()
+            }
+        }
+    }
+
