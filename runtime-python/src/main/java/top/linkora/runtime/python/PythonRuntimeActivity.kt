@@ -629,10 +629,105 @@ class PythonRuntimeActivity : Activity() {
         mainHandler.postDelayed({ if (bound) refresh() }, 1_800L)
     }
 
-    private fun fullWidth() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-    )
+    private fun updateControlStates() {
+        val connected = runtime != null
+        chooseButton.isEnabled = connected
+        chooseButton.alpha = if (connected) 1f else 0.45f
+        runLastButton.isEnabled = connected && !processRunning && hasStoredScript
+        runLastButton.alpha = if (runLastButton.isEnabled) 1f else 0.45f
+        stopButton.isEnabled = connected && processRunning
+        stopButton.alpha = if (stopButton.isEnabled) 1f else 0.45f
+        refreshButton.isEnabled = connected
+        refreshButton.alpha = if (connected) 1f else 0.45f
+    }
+
+    private fun setBadge(label: String, state: Int) {
+        badgeView.text = label
+        val (bg, border, fg) = when (state) {
+            STATE_RUNNING -> Triple(palette.successSoft, palette.successBorder, palette.success)
+            STATE_ERROR -> Triple(palette.dangerSoft, palette.dangerBorder, palette.danger)
+            STATE_ACCENT -> Triple(palette.brandSoft, palette.brandBorder, palette.brand)
+            else -> Triple(palette.actionSurface, palette.border, palette.textSecondary)
+        }
+        badgeView.setTextColor(fg)
+        badgeView.background = roundedDrawable(bg, border, dp(999))
+    }
+
+    private fun sectionLabel(title: String): TextView = TextView(this).apply {
+        text = title
+        textSize = 11f
+        letterSpacing = 0.08f
+        setTextColor(palette.textSecondary)
+        setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        setPadding(dp(2), 0, 0, dp(6))
+    }
+
+    private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedDrawable(palette.surface, palette.border, dp(12))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+    }
+
+    private fun styledButton(label: String, primary: Boolean, danger: Boolean = false): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 13.5f
+        setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        stateListAnimator = null
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        when {
+            primary -> {
+                setTextColor(palette.onBrandButton)
+                background = roundedDrawable(palette.brandButton, palette.brandButton, dp(10))
+            }
+            danger -> {
+                setTextColor(palette.danger)
+                background = roundedDrawable(palette.dangerSoft, palette.dangerBorder, dp(10))
+            }
+            else -> {
+                setTextColor(palette.textPrimary)
+                background = roundedDrawable(palette.actionSurface, palette.border, dp(10))
+            }
+        }
+    }
+
+    private fun buttonRow(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+    }
+
+    private fun rowButtonParams(left: Int, right: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = left
+            rightMargin = right
+        }
+
+    private fun dividerView(): View = View(this).apply {
+        setBackgroundColor(palette.border)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+    }
+
+    private fun fullWidth(topMargin: Int = 0, bottomMargin: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            this.topMargin = topMargin
+            this.bottomMargin = bottomMargin
+        }
+
+    private fun roundedDrawable(fill: Int, stroke: Int, radiusPx: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = radiusPx.toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    private fun startRuntimeService(intent: Intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
