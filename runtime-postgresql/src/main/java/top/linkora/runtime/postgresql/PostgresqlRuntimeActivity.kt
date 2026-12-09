@@ -595,24 +595,14 @@ class PostgresqlRuntimeActivity : Activity() {
 
     private fun setBadge(label: String, state: Int) {
         statusBadgeView.text = label
-        when (state) {
-            STATE_RUNNING -> {
-                statusBadgeView.background = pillDrawable(COLOR_GOOD_SOFT, COLOR_GOOD_LINE)
-                statusBadgeView.setTextColor(COLOR_DUSTY_OLIVE)
-            }
-            STATE_ACCENT -> {
-                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE)
-                statusBadgeView.setTextColor(COLOR_OXBLOOD)
-            }
-            STATE_ERROR -> {
-                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD)
-                statusBadgeView.setTextColor(COLOR_OXBLOOD)
-            }
-            else -> {
-                statusBadgeView.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
-                statusBadgeView.setTextColor(COLOR_MUTED)
-            }
+        val (bg, border, fg) = when (state) {
+            STATE_RUNNING -> Triple(palette.successSoft, palette.successBorder, palette.success)
+            STATE_ERROR -> Triple(palette.dangerSoft, palette.dangerBorder, palette.danger)
+            STATE_ACCENT -> Triple(palette.brandSoft, palette.brandBorder, palette.brand)
+            else -> Triple(palette.actionSurface, palette.border, palette.textSecondary)
         }
+        statusBadgeView.setTextColor(fg)
+        statusBadgeView.background = roundedDrawable(bg, border, dp(999))
     }
 
     private fun startRuntimeService(intent: Intent) {
@@ -622,42 +612,64 @@ class PostgresqlRuntimeActivity : Activity() {
 
     private fun sectionLabel(label: String): TextView = TextView(this).apply {
         text = label
-        textSize = 10.5f
+        textSize = 11f
         letterSpacing = 0.08f
-        setTextColor(COLOR_MUTED)
+        setTextColor(palette.textSecondary)
         setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
         setPadding(dp(2), 0, 0, dp(6))
     }
 
+    private fun sectionHeaderWithAction(label: String, actionLabel: String, onAction: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(6))
+            addView(TextView(this@PostgresqlRuntimeActivity).apply {
+                text = label
+                textSize = 11f
+                letterSpacing = 0.08f
+                setTextColor(palette.textSecondary)
+                setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(this@PostgresqlRuntimeActivity).apply {
+                text = actionLabel
+                textSize = 12f
+                setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+                setTextColor(palette.brand)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                minHeight = dp(36)
+                gravity = Gravity.CENTER
+                setOnClickListener { onAction() }
+            })
+        }
+
     private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = pillDrawable(COLOR_PAPER_RAISED, COLOR_PALE_STONE, radiusDp = 10)
-        setPadding(dp(14), dp(14), dp(14), dp(14))
+        background = roundedDrawable(palette.surface, palette.border, dp(12))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
     }
 
     private fun terminalView(initialText: String): TextView = TextView(this).apply {
         text = initialText
         textSize = 12f
         typeface = Typeface.MONOSPACE
-        setTextColor(COLOR_TERMINAL_TEXT)
+        setTextColor(palette.consoleText)
         setTextIsSelectable(true)
-        background = pillDrawable(COLOR_TERMINAL_BG, COLOR_TERMINAL_BG, radiusDp = 8)
+        background = roundedDrawable(palette.consoleBg, palette.border, dp(8))
         setPadding(dp(12), dp(10), dp(12), dp(10))
+        minLines = 3
     }
 
     private fun styledButton(
         label: String,
         primary: Boolean,
-        destructive: Boolean = false,
+        danger: Boolean = false,
         onClick: () -> Unit,
     ): Button = Button(this).apply {
         text = label
         isAllCaps = false
-        textSize = 13f
+        textSize = 13.5f
         setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
-        minHeight = dp(42)
-        minimumHeight = dp(42)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
         stateListAnimator = null
         applyButtonAppearance(this, primary, destructive)
         setOnClickListener { onClick() }
