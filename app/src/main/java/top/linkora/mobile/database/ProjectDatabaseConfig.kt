@@ -128,3 +128,58 @@ object ProjectDatabaseEnvironment {
     }
 }
 
+fun MutableMap<String, String>.putProjectDatabaseEnvironment(
+    context: Context,
+    projectKind: ProjectKind,
+    projectDir: File,
+) {
+    val resolved = ProjectDatabaseEnvironment.resolve(context, projectKind, projectDir)
+    val sqlitePath = resolved.sqliteDatabaseFile.absolutePath
+
+    // Always expose SQLite paths so any project can open project-scoped SQLite databases directly.
+    put("LINKORA_SQLITE_DIR", projectDir.absolutePath)
+    put("LINKORA_SQLITE_DB", sqlitePath)
+    put("SQLITE_DB_PATH", sqlitePath)
+    put("SQLITE_DATABASE", sqlitePath)
+    resolved.sqliteBinaryPath?.let { put("LINKORA_SQLITE_BIN", it) }
+
+    // Always expose explicit MYSQL_* credentials when MariaDB is installed.
+    if (resolved.mariaDbReady) {
+        val credentials = MariaDbCredentialStore.load(context)
+        put("MYSQL_HOST", credentials.host)
+        put("MYSQL_TCP_PORT", credentials.port.toString())
+        put("MYSQL_DATABASE", credentials.database)
+        put("MYSQL_USER", credentials.username)
+        put("MYSQL_PASSWORD", credentials.password)
+    }
+
+    // Always expose explicit VALKEY_* and REDIS_* credentials when Valkey is installed.
+    val valkeyInspection = RuntimePacks.inspectValkey(context)
+    if (valkeyInspection.state == RuntimePackState.Ready) {
+        putAll(top.linkora.mobile.valkey.ValkeyCredentialStore.load(context).environmentVariables())
+    }
+
+    when (resolved.effectiveEngine) {
+        ProjectDatabaseEngine.Sqlite -> {
+            put("DB_CONNECTION", "sqlite")
+            put("DB_DRIVER", "sqlite")
+            put("DB_DATABASE", sqlitePath)
+            put("DATABASE_URL", "sqlite:///$sqlitePath")
+            remove("DB_HOST")
+            remove("DB_PORT")
+            remove("DB_USERNAME")
+            remove("DB_PASSWORD")
+        }
+
+        ProjectDatabaseEngine.MariaDb, ProjectDatabaseEngine.Auto -> {
+            putMariaDbEnvironment(context)
+            val credentials = MariaDbCredentialStore.load(context)
+            put("DB_CONNECTION", "mysql")
+            put("DB_DRIVER", "mariadb")
+            put(
+                "DATABASE_URL",
+                "mysql://${credentials.username}:${credentials.password}@${credentials.host}:${credentials.port}/${credentials.database}",
+            )
+        }
+    }
+}
