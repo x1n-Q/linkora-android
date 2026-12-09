@@ -4845,71 +4845,38 @@ private fun PcControlSettingsScreen(
                     )
                 }
             }
-            if (state.enabled && canEnable) {
-                item {
-                    Text(
-                        text = "Dashboard address",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Charcoal,
-                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-                    )
-                }
-                item {
-                    CleanListGroup {
-                        CleanSettingsRow(
-                            icon = Icons.Rounded.Wifi,
-                            title = "Open on your PC or laptop",
-                            subtitle = when {
-                                state.lanAddress != null ->
-                                    "http://${state.lanAddress}:${state.lanPort}  (same Wi-Fi or LAN)"
-                                state.transportReason.isNotBlank() -> state.transportReason
-                                else -> "Waiting for the extension to start its local listener."
-                            },
-                            value = state.transportState,
-                            onClick = if (state.transportState != "listening") onReconnect else null,
-                            last = true,
-                        )
-                    }
-                }
-            }
+
+            item { SystemSectionLabel("Event Log") }
             item {
                 CleanListGroup {
-                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp)) {
-                        Text(
-                            text = "Recent server activity",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = Charcoal,
-                        )
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                         if (state.auditEvents.isEmpty()) {
-                            Text(
-                                text = "No server activity recorded yet.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MutedText,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
+                            Text("No events recorded", color = LinkoraTheme.colors.textSecondary, fontSize = 12.sp)
                         } else {
-                            state.auditEvents.forEach { event ->
+                            state.auditEvents.take(8).forEachIndexed { index, event ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 8.dp),
+                                        .padding(top = if (index == 0) 0.dp else 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${event.type} · ${event.outcome}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = Charcoal,
-                                        )
-                                        if (event.subject.isNotBlank()) {
-                                            Text(
-                                                text = event.subject,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MutedText,
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = buildString {
+                                            append(event.type)
+                                            append(" · ")
+                                            append(event.outcome)
+                                            if (event.subject.isNotBlank()) {
+                                                append(" · ")
+                                                append(event.subject)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp,
+                                        color = LinkoraTheme.colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Text(
                                         text = formatPcControlClock(event.atEpochMs),
                                         style = MaterialTheme.typography.bodySmall,
