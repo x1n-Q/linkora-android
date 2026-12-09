@@ -346,8 +346,24 @@ class PostgresqlRuntimeActivity : Activity() {
             copyText("PostgreSQL logs", lastLogText)
         })
         val logsCard = cardContainer()
-        logView = terminalView("No server logs yet.")
-        logsCard.addView(logView, fullWidth())
+        logView = TextView(this).apply {
+            text = "No logs yet."
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(palette.consoleText)
+            setTextIsSelectable(true)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minLines = 6
+        }
+        logScrollView = ScrollView(this).apply {
+            background = roundedDrawable(palette.consoleBg, palette.border, dp(8))
+            isNestedScrollingEnabled = true
+            addView(logView, fullWidth())
+        }
+        logsCard.addView(logScrollView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(200),
+        ))
         body.addView(logsCard, fullWidth())
 
         val scroll = ScrollView(this).apply {
@@ -359,10 +375,20 @@ class PostgresqlRuntimeActivity : Activity() {
         return shell
     }
 
+    private fun copyText(label: String, content: String) {
+        if (content.isBlank() || content == "No logs yet." || content == "No query run yet.") {
+            Toast.makeText(this, "Nothing to copy", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, content))
+        Toast.makeText(this, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+
     private fun runServerAction(action: String, pendingMessage: String) {
         if (busy) return
         busy = true
-        setBadge("Working", STATE_ACCENT)
+        setBadge(if (action == "stop") "Stopping" else "Starting", STATE_ACCENT)
         messageView.text = pendingMessage
         updateControlStates()
 
@@ -378,7 +404,7 @@ class PostgresqlRuntimeActivity : Activity() {
                 runOnUiThread {
                     busy = false
                     setBadge("Disconnected", STATE_ERROR)
-                    messageView.text = "PostgreSQL runtime service is not connected."
+                    messageView.text = "Service not connected."
                     updateControlStates()
                 }
                 return@execute
@@ -406,35 +432,41 @@ class PostgresqlRuntimeActivity : Activity() {
         if (busy) return
         val query = sqlInput.text?.toString()?.trim().orEmpty()
         if (query.isBlank()) {
-            sqlOutputView.text = "Enter a SQL query first."
+            sqlOutputView.text = "Enter a SQL query."
             return
         }
         busy = true
-        sqlOutputView.text = "Running query..."
+        sqlOutputView.text = "Running..."
         updateControlStates()
         worker.execute {
             val service = runtime
             if (service == null) {
                 runOnUiThread {
                     busy = false
-                    sqlOutputView.text = "PostgreSQL runtime service is not connected."
+                    sqlOutputView.text = "Service not connected."
                     updateControlStates()
                 }
                 return@execute
             }
+            val startedAt = System.currentTimeMillis()
             val result = runCatching {
                 LinkoraModuleWire.decode(
                     service.execute(LinkoraModuleWire.encode(mapOf("action" to "sql", "query" to query))),
                 )
             }
+            val elapsedMs = System.currentTimeMillis() - startedAt
             runOnUiThread {
                 busy = false
                 result.onSuccess { response ->
                     val status = response["status"] ?: "error"
                     val output = response["output"]?.takeIf(String::isNotBlank)
                         ?: response["message"]?.takeIf(String::isNotBlank)
-                        ?: "(ok, no rows returned)"
-                    sqlOutputView.text = if (status == "ok") output else "Error: $output"
+                        ?: "(no rows)"
+                    sqlOutputView.text = if (status == "ok") {
+                        "$output\n-- ${elapsedMs} ms"
+                    } else {
+                        "Error (${elapsedMs} ms): $output"
+                    }
                 }.onFailure { error ->
                     sqlOutputView.text = "Error: ${error.message ?: "SQL execution failed."}"
                 }
@@ -481,23 +513,32 @@ class PostgresqlRuntimeActivity : Activity() {
                 }
                 if (serverRunning) {
                     setBadge("Running", STATE_RUNNING)
-                    messageView.text = overrideMessage ?: "Accepting local SCRAM-SHA-256 connections on $host:$port."
+                    messageView.text = overrideMessage ?: "Accepting SCRAM-SHA-256 connections."
                 } else {
-                    setBadge(if (overrideMessage != null) "Error" else "Stopped", if (overrideMessage != null) STATE_ERROR else STATE_MUTED)
-                    messageView.text = overrideMessage ?: "Stopped. Tap Start server to accept local connections."
+                    val errorMsg = overrideMessage ?: state["message"]?.takeIf(String::isNotBlank)
+                    setBadge(if (errorMsg != null) "Failed" else "Stopped", if (errorMsg != null) STATE_ERROR else STATE_MUTED)
+                    messageView.text = errorMsg ?: "SCRAM-SHA-256 · Loopback only"
                 }
             }.onFailure { error ->
                 serverRunning = false
-                setBadge("Error", STATE_ERROR)
-                messageView.text = overrideMessage ?: error.message ?: "Could not read PostgreSQL status."
+                setBadge("Failed", STATE_ERROR)
+                messageView.text = overrideMessage ?: error.message ?: "Status check failed."
             }
 
-            val creds = credsResult.getOrNull()?.takeIf { it["status"] == "ok" }
-            lastCredentials = creds
-            renderCredentials()
+            credsResult.onSuccess { creds ->
+                if (creds["status"] == "ok") {
+                    lastCredentials = creds
+                    renderCredentials()
+                }
+            }
 
-            val logs = logsResult.getOrNull()?.get("output").orEmpty()
-            logView.text = logs.ifBlank { "No server logs yet." }
+            val nextLog = logsResult.getOrNull()?.get("output").orEmpty().ifBlank { "No logs yet." }
+            if (nextLog != lastLogText) {
+                val savedY = logScrollView.scrollY
+                lastLogText = nextLog
+                logView.text = nextLog
+                logScrollView.post { logScrollView.scrollTo(0, savedY) }
+            }
             updateControlStates()
         }
     }
