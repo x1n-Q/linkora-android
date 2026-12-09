@@ -713,7 +713,11 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         results, fatal = parse_instrumentation(output)
         self.assertIsNone(fatal)
         self.assertEqual(results["handshake"]["status"], "passed")
-        self.assertEqual(results["network"]["status"], "not_applicable")
+        self.assertEqual(results["handshake"]["statusCode"], 0)
+        self.assertEqual(results["network"]["status"], "skipped")
+        self.assertEqual(results["network"]["statusCode"], -4)
+        self.assertEqual(results["network"]["skipKind"], "assumption_failed")
+        self.assertIn("No network scenario", results["network"]["reason"])
         self.assertEqual(results["filesystem"]["status"], "failed")
 
     def test_instrumentation_error_is_failure_not_a_skip(self):
