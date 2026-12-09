@@ -134,3 +134,85 @@ class MarketplaceRuntimeBridgeTest {
         )
     }
 
+    @Test
+    fun installableIdsCoverBothVerifiedSqlitePackAndPublishedV2BinderModules() {
+        val binderListing = MarketplaceListing(
+            id = "top.linkora.runtime.example",
+            name = "Example Binder Runtime",
+            type = MarketplaceModuleType.Runtime,
+            packageName = "top.linkora.runtime.example",
+            openAction = "top.linkora.runtime.example.OPEN",
+            iconUrl = null,
+            publisher = "Linkora",
+            trust = MarketplaceTrust.Official,
+            version = "1.0.0",
+            versionCode = 1L,
+            contractVersion = 2,
+            minSdk = 26,
+            architectures = setOf("arm64-v8a"),
+            capabilities = setOf("runtime.status"),
+            dependencies = emptySet(),
+            summary = "Independent Binder runtime",
+            description = "Installed independently over the v2 Binder contract.",
+            featured = false,
+            published = true,
+            distribution = MarketplaceDistribution(
+                format = "apk",
+                url = "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/v1/example.apk",
+                sha256 = "e".repeat(64),
+                signerSha256 = releaseSigner,
+                sizeBytes = 4_096L,
+            ),
+            source = MarketplaceSource("https://github.com/x1n-Q/linkora-runtime-packs", "MIT"),
+            contributors = emptyList(),
+        )
+        val readyState = MarketplaceUiState.Ready(
+            catalog = MarketplaceCatalog(
+                schemaVersion = 1,
+                generatedAt = "2026-12-08T00:00:00Z",
+                modules = listOf(sqliteListing(), binderListing),
+            ),
+            discoveredProviders = emptyList(),
+        )
+        val ids = MarketplaceRuntimeBridge.installableIds(
+            marketplaceState = readyState,
+            runtimePackState = packState(),
+            artifactResolver = { id -> if (id == "sqlite") sqliteArtifact() else null },
+        )
+        assertEquals(setOf("top.linkora.runtime.sqlite", "top.linkora.runtime.example"), ids)
+    }
+
+    @Test
+    fun installedRuntimePackItemsIncludeSqliteOnlyWhenReady() {
+        assertTrue(MarketplaceRuntimeBridge.installedRuntimePackItems(packState(RuntimePackState.Missing)).isEmpty())
+        assertTrue(MarketplaceRuntimeBridge.installedRuntimePackItems(packState(RuntimePackState.Invalid)).isEmpty())
+        val items = MarketplaceRuntimeBridge.installedRuntimePackItems(packState(RuntimePackState.Ready))
+        assertEquals(1, items.size)
+        assertEquals("top.linkora.runtime.sqlite", items.single().packageName)
+        assertEquals("SQLite", items.single().name)
+        assertEquals("Ready", items.single().status)
+    }
+
+    @Test
+    fun bundledSqliteAndPythonListingsRemainInstallableThroughTheirOwnArchitectures() {
+        val catalog = MarketplaceCatalogParser.parse(
+            File("src/main/assets/marketplace/catalog-v1.json").readText(),
+        )
+        val sqlite = catalog.modules.single { it.id == "top.linkora.runtime.sqlite" }
+        val python = catalog.modules.single { it.id == "top.linkora.runtime.python" }
+        val state = MarketplaceUiState.Ready(catalog, discoveredProviders = emptyList())
+        val sqliteResolver: (String) -> RuntimePackArtifact? = { id ->
+            RuntimePackCatalog.release(id)?.let {
+                RuntimePackCatalog.resolve(it, setOf("arm64-v8a"))
+            }
+        }
+
+        assertEquals(
+            "sqlite",
+            MarketplaceRuntimeBridge.resolveRuntimeId(sqlite, packState(), sqliteResolver),
+        )
+        assertNull(MarketplaceRuntimeBridge.resolveRuntimeId(python, packState(), sqliteResolver))
+        val installable = MarketplaceRuntimeBridge.installableIds(state, packState(), sqliteResolver)
+        assertTrue(installable.containsAll(setOf(sqlite.id, python.id)))
+    }
+}
