@@ -234,3 +234,115 @@ open class SqliteCliExecutor(
             val startedProcess = builder.start()
             process = startedProcess
 
+            val stderrCapture = BoundedStreamCapture(maxStderrBytes)
+            val stdoutDrain = thread(name = "sqlite-import-stdout", isDaemon = true) {
+                runCatching {
+                    startedProcess.inputStream.use { input ->
+                        val sink = ByteArray(4_096)
+                        while (input.read(sink) > 0) {
+                            // Drain stdout so sqlite3 never blocks on a full pipe.
+                        }
+                    }
+                }
+            }
+            val stderrReader = thread(name = "sqlite-import-stderr", isDaemon = true) {
+                stderrCapture.drain(startedProcess.errorStream) {}
+            }
+
+            val stdinWriter = thread(name = "sqlite-import-stdin", isDaemon = true) {
+                runCatching {
+                    startedProcess.outputStream.use { out ->
+                        scriptFile.inputStream().use { input ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                out.write(buffer, 0, read)
+                            }
+                            out.flush()
+                        }
+                    }
+                }
+            }
+
+            val finished = try {
+                startedProcess.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (interrupted: InterruptedException) {
+                destroyProcess(startedProcess)
+                stdinWriter.join(500)
+                stdoutDrain.join(500)
+                stderrReader.join(500)
+                Thread.currentThread().interrupt()
+                throw interrupted
+            }
+
+            if (!finished) {
+                destroyProcess(startedProcess)
+                stdinWriter.join(500)
+                stdoutDrain.join(500)
+                stderrReader.join(500)
+                throw SqliteTimeoutException(
+                    "SQLite import timed out after ${timeoutMs / 1000} seconds.",
+                )
+            }
+
+            stdinWriter.join(1_000)
+            stdoutDrain.join(1_000)
+            stderrReader.join(1_000)
+
+            val durationMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(0L)
+            val exitCode = startedProcess.exitValue()
+            if (exitCode != 0) {
+                throw mapExecutionError(stderrCapture.text().trim(), exitCode, SqliteAccessMode.ReadWrite)
+            }
+            return durationMs
+        } finally {
+            process?.let(::destroyProcess)
+            permits.release()
+        }
+    }
+
+    /**
+     * Creates a consistent snapshot of [sourceDatabase] at [destinationBackup]
+     * using SQLite's native Online Backup API (`.backup`), safely handling
+     * active WAL/SHM state and concurrent readers without raw file copies.
+     */
+    open fun backupDatabase(
+        executable: File,
+        sourceDatabase: File,
+        destinationBackup: File,
+        tempDirectory: File,
+        timeoutMs: Long = DEFAULT_IMPORT_TIMEOUT_MS,
+        busyTimeoutMs: Int = SqliteExecutionLimits.LOCAL.busyTimeoutMs,
+    ): Long = runOnlineBackupCommand(
+        executable = executable,
+        targetDatabase = sourceDatabase,
+        dotCommand = ".backup",
+        operandFile = destinationBackup,
+        tempDirectory = tempDirectory,
+        timeoutMs = timeoutMs,
+        busyTimeoutMs = busyTimeoutMs,
+    )
+
+    /**
+     * Restores [sourceBackupOrStaged] into [targetDatabase] using SQLite's
+     * native Online Backup API (`.restore`), applying SQLite's own locking and
+     * WAL/journal transaction engine without deleting WAL/SHM files manually.
+     */
+    open fun restoreDatabase(
+        executable: File,
+        targetDatabase: File,
+        sourceBackupOrStaged: File,
+        tempDirectory: File,
+        timeoutMs: Long = DEFAULT_IMPORT_TIMEOUT_MS,
+        busyTimeoutMs: Int = SqliteExecutionLimits.LOCAL.busyTimeoutMs,
+    ): Long = runOnlineBackupCommand(
+        executable = executable,
+        targetDatabase = targetDatabase,
+        dotCommand = ".restore",
+        operandFile = sourceBackupOrStaged,
+        tempDirectory = tempDirectory,
+        timeoutMs = timeoutMs,
+        busyTimeoutMs = busyTimeoutMs,
+    )
+
