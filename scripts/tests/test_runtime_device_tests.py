@@ -719,6 +719,100 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         self.assertEqual(results["network"]["skipKind"], "assumption_failed")
         self.assertIn("No network scenario", results["network"]["reason"])
         self.assertEqual(results["filesystem"]["status"], "failed")
+        self.assertEqual(results["filesystem"]["statusCode"], -2)
+
+    def test_assumption_skipped_minus_four_tests_are_counted_as_skipped_not_passed(self):
+        profile = load_config()["profiles"]["sqlite"]
+        passed_names = [
+            "codeFreeRuntimePackIsDiscoveredAndIntegrityVerified",
+            "officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled",
+            "nativeRuntimeExecutesConfiguredVersionProbe",
+            "nativeRuntimeProcessCanBeStoppedAndRestarted",
+            "nativeRuntimeCanReadAndWriteCorePrivateFilesystem",
+            "nativeRuntimeDataPersistsAcrossChildProcessRestarts",
+            "sqliteCliBatchSupportsCrudTransactionsAndErrors",
+            "sqliteCliDatabasePersistsAcrossProcessRestarts",
+            "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable",
+            "samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd",
+        ]
+        skipped_pairs = [
+            ("corePhpServiceStartsApprovedRuntimePack", "This profile has no Core PHP service scenario"),
+            ("bunRuntimeExecutesJavaScriptAndTypeScript", "Bun runtime adapter is not selected"),
+            ("pythonRuntimeImportsStandardLibraryAndRunsSubprocess", "Python runtime adapter is not selected"),
+            ("pythonRuntimeCreatesAndRunsVirtualEnvironment", "Python runtime adapter is not selected"),
+            ("nativeRuntimeCanServeConfiguredLoopbackEndpoint", "No native runtime network scenario was configured"),
+        ]
+        lines = []
+        for name in passed_names:
+            cls = (
+                "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest"
+                if name in {
+                    "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable",
+                    "samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd",
+                }
+                else "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest"
+            )
+            lines.extend([
+                f"INSTRUMENTATION_STATUS: class={cls}",
+                f"INSTRUMENTATION_STATUS: test={name}",
+                "INSTRUMENTATION_STATUS: stream=.",
+                "INSTRUMENTATION_STATUS_CODE: 0",
+            ])
+        for name, reason in skipped_pairs:
+            lines.extend([
+                "INSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+                f"INSTRUMENTATION_STATUS: test={name}",
+                f"INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: {reason}",
+                "INSTRUMENTATION_STATUS_CODE: -4",
+            ])
+        lines.append("INSTRUMENTATION_CODE: -1")
+
+        parsed, fatal = parse_instrumentation("\n".join(lines))
+        self.assertIsNone(fatal)
+        checks = test_statuses(parsed, profile, {"status": "passed"}, [])
+        instr = checks["instrumentation"]
+        self.assertEqual(instr["status"], "partial")
+        self.assertEqual(instr["totalTestCount"], 15)
+        self.assertEqual(instr["completedTestCount"], 10)
+        self.assertEqual(instr["passedTestCount"], 10)
+        self.assertEqual(instr["skippedTestCount"], 5)
+        self.assertEqual(instr["failedTestCount"], 0)
+        self.assertEqual(instr["passedTests"], sorted(passed_names))
+        self.assertEqual(
+            [entry["test"] for entry in instr["skippedTests"]],
+            sorted(name for name, _ in skipped_pairs),
+        )
+        self.assertTrue(all(entry["status"] == "skipped" and entry["statusCode"] == -4 for entry in instr["skippedTests"]))
+        self.assertEqual(
+            instr["testResults"]["samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd"]["status"],
+            "passed",
+        )
+        self.assertEqual(checks["coreExecution"]["status"], "passed")
+        self.assertEqual(checks["execution"]["status"], "passed")
+        self.assertEqual(checks["networking"]["status"], "not_applicable")
+
+    def test_all_assumption_skipped_suite_cannot_report_instrumentation_passed(self):
+        profile = load_config()["profiles"]["sqlite"]
+        output = "\n".join([
+            "INSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+            "INSTRUMENTATION_STATUS: test=nativeRuntimeExecutesConfiguredVersionProbe",
+            "INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: skipped execution",
+            "INSTRUMENTATION_STATUS_CODE: -4",
+            "INSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+            "INSTRUMENTATION_STATUS: test=nativeRuntimeDataPersistsAcrossChildProcessRestarts",
+            "INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: skipped persistence",
+            "INSTRUMENTATION_STATUS_CODE: -4",
+            "INSTRUMENTATION_CODE: -1",
+        ])
+        parsed, fatal = parse_instrumentation(output)
+        self.assertIsNone(fatal)
+        checks = test_statuses(parsed, profile, {"status": "passed"}, [])
+        self.assertEqual(checks["instrumentation"]["status"], "skipped")
+        self.assertEqual(checks["instrumentation"]["passedTestCount"], 0)
+        self.assertEqual(checks["instrumentation"]["completedTestCount"], 0)
+        self.assertEqual(checks["instrumentation"]["skippedTestCount"], 2)
+        self.assertEqual(checks["execution"]["status"], "skipped")
+        self.assertEqual(checks["persistence"]["status"], "skipped")
 
     def test_instrumentation_error_is_failure_not_a_skip(self):
         results, _ = parse_instrumentation(
