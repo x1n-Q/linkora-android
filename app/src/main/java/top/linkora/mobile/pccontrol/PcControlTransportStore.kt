@@ -724,8 +724,103 @@ class PcControlTransportStore internal constructor(
         val transportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
     )
 
-    fun setListenerState(state: String, address: String, reason: String, nowMs: Long) = synchronized(lock) {
-        preferences.edit()
+    fun setListenerState(
+        state: String,
+        address: String,
+        reason: String,
+        nowMs: Long,
+        tlsFingerprint: String = "",
+        transportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+    ) = synchronized(lock) {
+        val scheme = if (transportScheme == PcControlPanelSecurityConfig.SCHEME_HTTP) {
+            PcControlPanelSecurityConfig.SCHEME_HTTP
+        } else {
+            PcControlPanelSecurityConfig.SCHEME_HTTPS
+        }
+        val validFp = if (scheme == PcControlPanelSecurityConfig.SCHEME_HTTPS) {
+            tlsFingerprint.takeIf(PcControlTls::isValidFingerprint).orEmpty()
+        } else {
+            ""
+        }
+        val editor = preferences.edit()
+        writeListenerStateLocked(editor, state, address, reason, nowMs, validFp, scheme)
+        editor.commit()
+    }
+
+    /**
+     * Records the extension's reported listener state and atomically revokes
+     * existing panel sessions whenever a new valid TLS certificate identity
+     * replaces a previous one or the transport scheme changes.
+     *
+     * Returns true if a transport identity or scheme change was detected and
+     * committed atomically with session/pairing invalidation.
+     */
+    fun updateListenerStateAndDetectTlsChange(
+        state: String,
+        address: String,
+        reason: String,
+        tlsFingerprint: String,
+        nowMs: Long,
+        transportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+    ): Boolean = synchronized(lock) {
+        val scheme = if (transportScheme == PcControlPanelSecurityConfig.SCHEME_HTTP) {
+            PcControlPanelSecurityConfig.SCHEME_HTTP
+        } else {
+            PcControlPanelSecurityConfig.SCHEME_HTTPS
+        }
+        val validFp = if (scheme == PcControlPanelSecurityConfig.SCHEME_HTTPS) {
+            tlsFingerprint.takeIf(PcControlTls::isValidFingerprint).orEmpty()
+        } else {
+            ""
+        }
+        var identityChanged = false
+        val previousScheme = preferences.getString(
+            KEY_LISTENER_TRANSPORT_SCHEME,
+            PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        ).orEmpty()
+        if (state == "listening" && previousScheme.isNotEmpty() && previousScheme != scheme) {
+            val hasMismatchedSchemeSession = readPanelSessionsLocked().any { !it.revoked && it.transportScheme != scheme }
+            if (hasMismatchedSchemeSession) {
+                identityChanged = true
+            }
+        }
+        if (validFp.isNotEmpty()) {
+            val previousFp = preferences.getString(KEY_LAST_TLS_FINGERPRINT, "").orEmpty()
+            val hasMismatchedSession = readPanelSessionsLocked().any { session ->
+                !session.revoked &&
+                    (
+                        session.transportScheme != PcControlPanelSecurityConfig.SCHEME_HTTPS ||
+                            (
+                                PcControlTls.isValidFingerprint(session.tlsFingerprint) &&
+                                    !PcControlCrypto.constantTimeEquals(session.tlsFingerprint, validFp)
+                                )
+                        )
+            }
+            val fingerprintChanged = PcControlTls.isValidFingerprint(previousFp) &&
+                !PcControlCrypto.constantTimeEquals(previousFp, validFp)
+            if (fingerprintChanged || hasMismatchedSession) {
+                identityChanged = true
+            }
+        }
+        val editor = preferences.edit()
+        writeListenerStateLocked(editor, state, address, reason, nowMs, validFp, scheme)
+        if (identityChanged) {
+            applySecurityInvalidationLocked(editor, prepareFreshSealedTransportIdLocked()?.second)
+        }
+        val committed = editor.commit()
+        identityChanged && committed
+    }
+
+    private fun writeListenerStateLocked(
+        editor: SharedPreferences.Editor,
+        state: String,
+        address: String,
+        reason: String,
+        nowMs: Long,
+        validFp: String,
+        scheme: String,
+    ) {
+        editor
             .putString(KEY_LISTENER_STATE, state.take(32))
             .putString(KEY_LISTENER_ADDRESS, address.filter { it.isLetterOrDigit() || it in ".:[]-_" }.take(64))
             .putString(KEY_LISTENER_REASON, reason.take(96))
