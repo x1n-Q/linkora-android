@@ -586,3 +586,129 @@ class PcControlV2RuntimeBridge(context: Context) {
         File(dir, META_FILE_NAME).writeText(meta.toString())
     }
 
+    private fun readUploadedArtifact(packageName: String): UploadedArtifactMeta? {
+        val dir = runtimeProjectDir(packageName)
+        val metaFile = File(dir, META_FILE_NAME)
+        if (!metaFile.isFile) return null
+        return runCatching {
+            val json = JSONObject(metaFile.readText())
+            val name = json.optString("fileName").trim()
+            if (name.isEmpty()) return null
+            val target = File(dir, name)
+            if (!target.isFile) return null
+            UploadedArtifactMeta(name, target.length(), target)
+        }.getOrNull()
+    }
+
+    private fun pruneExpiredUploads() {
+        val cutoff = System.currentTimeMillis() - UPLOAD_SESSION_TTL_MS
+        activeUploads.entries.removeIf { (_, session) ->
+            if (session.createdAtMs < cutoff) {
+                session.stagingFile.delete()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun handlePostgresTables(provider: DiscoveredV2Runtime): JSONObject {
+        val sql =
+            "SELECT table_schema || E'\\t' || table_name || E'\\t' || table_type " +
+                "FROM information_schema.tables " +
+                "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') " +
+                "ORDER BY table_schema, table_name LIMIT 200;"
+        val fields = invokeRuntimeAction(provider, mapOf("action" to "sql", "query" to sql))
+            ?: return JSONObject().put("ok", false).put("error", "v2_unreachable").put("message", "Could not connect to PostgreSQL.")
+        if (fields["status"] != "ok") {
+            return JSONObject()
+                .put("ok", false)
+                .put("error", "pg_query_failed")
+                .put("message", fields["output"] ?: fields["message"] ?: "Could not list PostgreSQL tables.")
+        }
+        val tables = JSONArray()
+        fields["output"].orEmpty().lineSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .forEach { line ->
+                val parts = line.split('\t')
+                if (parts.size >= 2) {
+                    tables.put(
+                        JSONObject()
+                            .put("schema", parts[0])
+                            .put("name", parts[1])
+                            .put("type", parts.getOrElse(2) { "BASE TABLE" }),
+                    )
+                }
+            }
+        return JSONObject()
+            .put("ok", true)
+            .put("packageName", provider.packageName)
+            .put("tables", tables)
+    }
+
+    private fun handlePostgresTablePreview(
+        provider: DiscoveredV2Runtime,
+        schema: String,
+        table: String,
+    ): JSONObject {
+        if (table.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "pg_invalid_table").put("message", "Table name is required.")
+        }
+        val existing = handlePostgresTables(provider)
+        if (!existing.optBoolean("ok", false)) return existing
+        val tableArray = existing.optJSONArray("tables") ?: JSONArray()
+        var matched = false
+        for (i in 0 until tableArray.length()) {
+            val item = tableArray.optJSONObject(i) ?: continue
+            if (item.optString("schema") == schema && item.optString("name") == table) {
+                matched = true
+                break
+            }
+        }
+        if (!matched) {
+            return JSONObject().put("ok", false).put("error", "pg_table_not_found").put("message", "Table $schema.$table was not found.")
+        }
+        val quoted = "${quoteIdent(schema)}.${quoteIdent(table)}"
+        val sql = "SELECT row_to_json(t) FROM (SELECT * FROM $quoted LIMIT 100) t;"
+        val fields = invokeRuntimeAction(provider, mapOf("action" to "sql", "query" to sql))
+            ?: return JSONObject().put("ok", false).put("error", "v2_unreachable").put("message", "Could not connect to PostgreSQL.")
+        if (fields["status"] != "ok") {
+            return JSONObject()
+                .put("ok", false)
+                .put("error", "pg_preview_failed")
+                .put("message", fields["output"] ?: fields["message"] ?: "Could not preview table.")
+        }
+        val columns = LinkedHashSet<String>()
+        val rowObjects = mutableListOf<JSONObject>()
+        fields["output"].orEmpty().lineSequence()
+            .map(String::trim)
+            .filter { it.startsWith("{") && it.endsWith("}") }
+            .forEach { line ->
+                runCatching { JSONObject(line) }.getOrNull()?.let { obj ->
+                    val keys = obj.keys()
+                    while (keys.hasNext()) columns.add(keys.next())
+                    rowObjects.add(obj)
+                }
+            }
+        val colList = columns.toList()
+        val columnsJson = JSONArray()
+        colList.forEach { columnsJson.put(it) }
+        val rowsJson = JSONArray()
+        rowObjects.forEach { obj ->
+            val row = JSONArray()
+            colList.forEach { col ->
+                val value = if (obj.isNull(col)) JSONObject.NULL else obj.opt(col)
+                row.put(value)
+            }
+            rowsJson.put(row)
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("schema", schema)
+            .put("table", table)
+            .put("columns", columnsJson)
+            .put("rows", rowsJson)
+            .put("truncated", rowObjects.size >= 100)
+    }
+
