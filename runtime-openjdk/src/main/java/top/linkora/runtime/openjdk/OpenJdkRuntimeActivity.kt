@@ -535,8 +535,8 @@ class OpenJdkRuntimeActivity : Activity() {
 
     private fun scheduleAutoRefresh() {
         mainHandler.removeCallbacksAndMessages(null)
-        mainHandler.postDelayed({ refresh() }, 700)
-        mainHandler.postDelayed({ refresh() }, 2000)
+        mainHandler.postDelayed({ if (bound) refresh() }, 800L)
+        mainHandler.postDelayed({ if (bound) refresh() }, 2_000L)
     }
 
     private fun refresh() {
@@ -551,27 +551,64 @@ class OpenJdkRuntimeActivity : Activity() {
             }
             runOnUiThread {
                 statusResult.onSuccess { state ->
-                    val status = state["status"] ?: "stopped"
+                    val status = state["status"].orEmpty().lowercase()
                     val jarName = state["jarName"]?.takeIf(String::isNotBlank)
+                    val exitCode = state["exitCode"].orEmpty()
                     val msg = state["message"]?.takeIf(String::isNotBlank)
-                    val jars = listResult.getOrNull()?.get("jars").orEmpty()
-                    hasStoredJar = jarName != null || jars.isNotBlank()
+                    storedJars = parseStoredJars(listResult.getOrNull()?.get("jars").orEmpty())
+                    hasStoredJar = jarName != null || storedJars.isNotEmpty()
                     processRunning = status == "running" || status == "starting"
-                    jarSummaryView.text = jarName ?: if (hasStoredJar) "Stored JAR ready" else "No JAR imported yet"
-                    messageView.text = msg ?: "Heap limited to 512 MiB; imported JAR storage limited to 512 MiB."
-                    when (status) {
-                        "running" -> setBadge("Running", STATE_RUNNING)
-                        "starting" -> setBadge("Starting", STATE_ACCENT)
-                        "error", "failed" -> setBadge("Error", STATE_ERROR)
-                        else -> setBadge("Stopped", STATE_MUTED)
+                    if (!processRunning && lastRunStartedAtMs != null) {
+                        lastRunDurationMs = (System.currentTimeMillis() - lastRunStartedAtMs!!).coerceAtLeast(0L)
+                        lastRunStartedAtMs = null
                     }
+                    val elapsedSuffix = formatElapsed(lastRunDurationMs)
+                    jarSummaryView.text = jarName ?: storedJars.firstOrNull()?.name ?: if (hasStoredJar) "Stored JAR" else "No JAR selected"
+                    when {
+                        status == "running" -> {
+                            setBadge("Running", STATE_RUNNING)
+                            messageView.text = "Running on Java ${BuildConfig.OPENJDK_VERSION}"
+                            scheduleAutoRefresh()
+                        }
+                        status == "starting" -> {
+                            setBadge("Starting", STATE_ACCENT)
+                            messageView.text = "Starting Java ${BuildConfig.OPENJDK_VERSION}..."
+                            scheduleAutoRefresh()
+                        }
+                        msg != null || status == "error" || status == "failed" -> {
+                            setBadge("Failed", STATE_ERROR)
+                            messageView.text = msg ?: "Execution failed."
+                        }
+                        exitCode == "0" -> {
+                            setBadge("Completed", STATE_RUNNING)
+                            messageView.text = "Exit code 0$elapsedSuffix"
+                        }
+                        exitCode.isNotBlank() -> {
+                            setBadge("Failed", STATE_ERROR)
+                            messageView.text = "Exit code $exitCode$elapsedSuffix"
+                        }
+                        hasStoredJar -> {
+                            setBadge("Ready", STATE_MUTED)
+                            messageView.text = "512 MiB heap · Only run trusted JARs"
+                        }
+                        else -> {
+                            setBadge("Stopped", STATE_MUTED)
+                            messageView.text = "512 MiB heap · Only run trusted JARs"
+                        }
+                    }
+                    renderRecentJars(storedJars)
                 }.onFailure { error ->
                     processRunning = false
-                    setBadge("Error", STATE_ERROR)
-                    messageView.text = error.message ?: "Could not read OpenJDK runtime status."
+                    setBadge("Failed", STATE_ERROR)
+                    messageView.text = error.message ?: "Status check failed."
                 }
-                val output = logsResult.getOrNull()?.get("output").orEmpty()
-                logView.text = output.ifBlank { "No process output yet." }
+                val nextLog = logsResult.getOrNull()?.get("output").orEmpty().ifBlank { "No output yet." }
+                if (nextLog != lastLogText) {
+                    val savedY = logScrollView.scrollY
+                    lastLogText = nextLog
+                    logView.text = nextLog
+                    logScrollView.post { logScrollView.scrollTo(0, savedY) }
+                }
                 updateControlStates()
             }
         }
@@ -580,13 +617,13 @@ class OpenJdkRuntimeActivity : Activity() {
     private fun updateControlStates() {
         val connected = runtime != null
         chooseJarButton.isEnabled = connected
+        chooseJarButton.alpha = if (connected) 1f else 0.45f
         runLastButton.isEnabled = connected && hasStoredJar && !processRunning
+        runLastButton.alpha = if (runLastButton.isEnabled) 1f else 0.45f
         stopButton.isEnabled = connected && processRunning
+        stopButton.alpha = if (stopButton.isEnabled) 1f else 0.45f
         refreshButton.isEnabled = connected
-        applyButtonAppearance(chooseJarButton, primary = true, destructive = false)
-        applyButtonAppearance(runLastButton, primary = false, destructive = false)
-        applyButtonAppearance(stopButton, primary = false, destructive = true)
-        applyButtonAppearance(refreshButton, primary = false, destructive = false)
+        refreshButton.alpha = if (connected) 1f else 0.45f
     }
 
     private fun setBadge(label: String, state: Int) {
