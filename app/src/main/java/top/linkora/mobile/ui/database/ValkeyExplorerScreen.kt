@@ -362,3 +362,110 @@ fun ValkeyExplorerScreen(
     }
 }
 
+@Composable
+private fun ValkeyMetricsCard(
+    runtimeState: ValkeyRuntimeState,
+    state: ValkeyExplorerState,
+) {
+    val stats = state.stats
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MetricCell(
+                label = "Status",
+                value = if (runtimeState.isRunning) "Running" else "Stopped",
+                valueColor = if (runtimeState.isRunning) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
+                modifier = Modifier.weight(1f),
+            )
+            MetricCell(
+                label = "Keys",
+                value = stats?.keyCount?.toString() ?: state.keys.size.toString(),
+                valueColor = LinkoraTheme.colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            MetricCell(
+                label = "Memory",
+                value = stats?.usedMemoryHuman ?: "${runtimeState.memoryMb} MB",
+                valueColor = LinkoraTheme.colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricCell(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label.uppercase(),
+            color = LinkoraTheme.colors.textSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ValkeyModeSwitch(
+    mode: ValkeyExplorerMode,
+    onSelect: (ValkeyExplorerMode) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.actionSurface,
+        shape = RoundedCornerShape(9.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            listOf(
+                ValkeyExplorerMode.Keys to "Keys",
+                ValkeyExplorerMode.Command to "Command",
+            ).forEach { (item, label) ->
+                val selected = mode == item
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp)
+                        .clickable { onSelect(item) },
+                    color = if (selected) LinkoraTheme.colors.surface else Color.Transparent,
+                    shape = RoundedCornerShape(7.dp),
+                    border = if (selected) BorderStroke(1.dp, LinkoraTheme.colors.border) else null,
+                ) {
+                    Text(
+                        text = label,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        textAlign = TextAlign.Center,
+                        color = if (selected) LinkoraTheme.colors.textPrimary else LinkoraTheme.colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
