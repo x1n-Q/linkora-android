@@ -152,6 +152,7 @@ class OpenJdkRuntimeService : Service() {
     }
 
     private fun authorizeCaller() {
+        if (android.os.Binder.getCallingUid() == android.os.Process.myUid()) return
         check(checkCallingPermission(BuildConfig.LINKORA_MODULE_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
             "The caller is not authorized to use the OpenJDK runtime."
         }

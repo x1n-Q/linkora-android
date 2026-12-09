@@ -162,6 +162,17 @@ class OpenJdkCrossBuildIsolationTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("catch (_: java.io.IOException)", manager)
 
+    def test_openjdk_activity_and_same_uid_binder_are_usable(self):
+        service = (
+            ROOT / "runtime-openjdk/src/main/java/top/linkora/runtime/openjdk/OpenJdkRuntimeService.kt"
+        ).read_text(encoding="utf-8")
+        activity = (
+            ROOT / "runtime-openjdk/src/main/java/top/linkora/runtime/openjdk/OpenJdkRuntimeActivity.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("android.os.Binder.getCallingUid() == android.os.Process.myUid()", service)
+        self.assertIn('.setType("*/*")', activity)
+        self.assertNotIn('.setType("application/java-archive")', activity)
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)
