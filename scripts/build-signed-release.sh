@@ -35,6 +35,19 @@ cd "$repo_root"
   :app:assembleRelease \
   :runtime-node:assembleRelease \
   :runtime-php:assembleRelease \
+  :runtime-sqlite:assembleRelease \
   :runtime-mariadb:assembleRelease \
   :runtime-connector:assembleRelease \
+  "$@"
+
+# Python is an independent Binder APK and must be cross-built and packaged from
+# the same verified payload. Keep its staging outside the repository.
+python_payload_root="$(mktemp -d "${TMPDIR:-/tmp}/linkora-python-release-payload.XXXXXX")"
+trap 'rm -rf "$python_payload_root"' EXIT
+export LINKORA_RUNTIME_PAYLOAD_ROOT="$python_payload_root"
+"$repo_root/scripts/build-python-runtime.sh"
+
+./gradlew --no-daemon \
+  "-PlinkoraRuntimePayloadRoot=$LINKORA_RUNTIME_PAYLOAD_ROOT" \
+  :runtime-python:assembleRelease \
   "$@"
