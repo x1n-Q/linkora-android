@@ -679,3 +679,116 @@ private fun SqliteDatabaseSelectorCard(
     }
 }
 
+@Composable
+private fun SqliteTableRow(table: SqliteTableInfo, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = table.name,
+                modifier = Modifier.weight(1f),
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = table.type,
+                color = LinkoraTheme.colors.textSecondary,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SqliteResultGrid(
+    columns: List<String>,
+    rows: List<List<String?>>,
+    emptyText: String,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        if (columns.isEmpty()) {
+            Text(
+                text = emptyText,
+                modifier = Modifier.padding(16.dp),
+                color = LinkoraTheme.colors.textSecondary,
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                SqliteResultRow(values = columns, header = true)
+                rows.forEach { row ->
+                    HorizontalDivider(color = LinkoraTheme.colors.border)
+                    SqliteResultRow(values = row.map { it ?: "NULL" }, header = false)
+                }
+                if (rows.isEmpty()) {
+                    HorizontalDivider(color = LinkoraTheme.colors.border)
+                    Text(
+                        text = emptyText,
+                        modifier = Modifier.padding(14.dp),
+                        color = LinkoraTheme.colors.textSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SqliteResultRow(values: List<String>, header: Boolean) {
+    Row {
+        values.forEach { value ->
+            Text(
+                text = value,
+                modifier = Modifier
+                    .width(156.dp)
+                    .padding(horizontal = 10.dp, vertical = 11.dp),
+                color = if (header) LinkoraTheme.colors.brand else LinkoraTheme.colors.textPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
+                maxLines = if (header) 2 else 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SqliteEmptyCard(title: String, body: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = body,
+                modifier = Modifier.padding(top = 5.dp),
+                color = LinkoraTheme.colors.textSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
