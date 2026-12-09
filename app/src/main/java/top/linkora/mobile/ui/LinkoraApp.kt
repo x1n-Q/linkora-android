@@ -5031,12 +5031,14 @@ private fun RuntimePackRow(
                     }
                 }
 
-                Text(
-                    text = runtimeDownloadMessage(inspection, download),
-                    modifier = Modifier.padding(top = if (download.phase == RuntimeDownloadPhase.Downloading) 8.dp else 0.dp),
-                    color = if (failed) Oxblood else MutedText,
-                    fontSize = 12.sp,
-                )
+                if (failed || download.phase != RuntimeDownloadPhase.Idle) {
+                    Text(
+                        text = runtimeDownloadMessage(inspection, download),
+                        modifier = Modifier.padding(top = if (download.phase == RuntimeDownloadPhase.Downloading) 7.dp else 0.dp),
+                        color = if (failed) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
+                        fontSize = 11.5.sp,
+                    )
+                }
 
                 when {
                     download.phase == RuntimeDownloadPhase.Unavailable -> ActionButton(
@@ -5111,7 +5113,7 @@ private fun RuntimePackRow(
             }
         }
 
-        if (!last) HorizontalDivider(color = PaleStone)
+        if (!last) HorizontalDivider(color = LinkoraTheme.colors.border)
     }
 }
 
@@ -5120,6 +5122,7 @@ private fun runtimeTitle(runtimeId: String): String = when (runtimeId) {
     "php" -> "PHP"
     "mariadb" -> "MariaDB"
     "sqlite" -> "SQLite"
+    "valkey" -> "Valkey"
     "connector" -> "Public connector"
     else -> "Runtime"
 }
@@ -5129,6 +5132,7 @@ private fun runtimeIcon(runtimeId: String): ImageVector = when (runtimeId) {
     "php" -> Icons.Rounded.Terminal
     "mariadb" -> Icons.Rounded.Storage
     "sqlite" -> Icons.Rounded.Storage
+    "valkey" -> Icons.Rounded.Storage
     "connector" -> Icons.Rounded.Cloud
     else -> Icons.Rounded.Code
 }
@@ -5137,7 +5141,8 @@ private fun runtimePurpose(runtimeId: String): String = when (runtimeId) {
     "node" -> "JavaScript servers and npm"
     "php" -> "PHP websites and APIs"
     "mariadb" -> "MySQL-compatible database"
-    "sqlite" -> "Embedded project database"
+    "sqlite" -> "Project-local SQLite databases"
+    "valkey" -> "Redis-compatible in-memory cache"
     "connector" -> "Public domain connection"
     else -> "Optional project runtime"
 }
@@ -5231,7 +5236,7 @@ private fun ProjectTypeScreen(
                 Text(
                     text = "Choose the option that matches the files you want to run on this phone.",
                     modifier = Modifier.padding(top = 8.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
@@ -5268,7 +5273,7 @@ private fun ProjectTypeScreen(
                         "You can select your existing project folder after setup."
                     },
                     modifier = Modifier.padding(top = 12.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -5342,9 +5347,9 @@ private fun ProjectTemplateCard(
                 role = Role.RadioButton,
             ),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (selected) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) Color(0xFFF8ECEC) else PaperRaised,
+            containerColor = if (selected) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.surface,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
@@ -5355,8 +5360,8 @@ private fun ProjectTemplateCard(
             Surface(
                 modifier = Modifier.size(40.dp),
                 shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, if (selected) Oxblood else PaleStone),
-                color = WarmPaper,
+                border = BorderStroke(1.dp, if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
+                color = LinkoraTheme.colors.canvas,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -5364,7 +5369,7 @@ private fun ProjectTemplateCard(
                 ) {
                     Text(
                         text = project.code,
-                        color = if (selected) Oxblood else Charcoal,
+                        color = if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.textPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
@@ -5380,7 +5385,7 @@ private fun ProjectTemplateCard(
                 Text(
                     text = project.description,
                     modifier = Modifier.padding(top = 3.dp),
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
@@ -5403,7 +5408,7 @@ private fun ProjectTemplateCard(
                         else -> "NO RUNTIME NEEDED"
                     },
                     modifier = Modifier.padding(top = 8.dp),
-                    color = if (selectable) DustyOlive else MutedText,
+                    color = if (selectable) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
@@ -5414,8 +5419,8 @@ private fun ProjectTemplateCard(
                 enabled = selectable,
                 onClick = null,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = Oxblood,
-                    unselectedColor = StrongBorder,
+                    selectedColor = LinkoraTheme.colors.brand,
+                    unselectedColor = LinkoraTheme.colors.borderStrong,
                 ),
             )
         }
@@ -5460,7 +5465,7 @@ private fun WebSignInScreen(
             Text(
                 text = "Your browser handles the password. After approval, it returns you to this app automatically.",
                 modifier = Modifier.padding(top = 8.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
@@ -5469,8 +5474,8 @@ private fun WebSignInScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, PaleStone),
-                colors = CardDefaults.cardColors(containerColor = PaperRaised),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                colors = CardDefaults.cardColors(containerColor = LinkoraTheme.colors.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -5483,12 +5488,12 @@ private fun WebSignInScreen(
                     Text(
                         text = selectedProject.description,
                         modifier = Modifier.padding(top = 8.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 16.dp),
-                        color = PaleStone,
+                        color = LinkoraTheme.colors.border,
                     )
                     SummaryRow(
                         label = "Runtime",
@@ -5705,7 +5710,7 @@ private fun WorkspaceScreen(
                         "Start the project, then open its preview."
                 },
                 modifier = Modifier.padding(top = 6.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
@@ -5775,7 +5780,7 @@ private fun WorkspaceScreen(
                     Text(
                         text = workspace.visibleLocation,
                         modifier = Modifier.padding(top = 2.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -5795,8 +5800,8 @@ private fun WorkspaceScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, PaleStone),
-                colors = CardDefaults.cardColors(containerColor = PaperRaised),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                colors = CardDefaults.cardColors(containerColor = LinkoraTheme.colors.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -5814,9 +5819,9 @@ private fun WorkspaceScreen(
                             )
                         }
                         Surface(
-                            color = Color(0xFFEEF0E8),
+                            color = LinkoraTheme.colors.actionSurface,
                             shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, DustyOlive),
+                            border = BorderStroke(1.dp, LinkoraTheme.colors.success),
                         ) {
                             Text(
                                 text = when (workspace.kind) {
@@ -5825,7 +5830,7 @@ private fun WorkspaceScreen(
                                     ProjectKind.Php -> phpRuntimeState.phase.name.uppercase()
                                 },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                color = DustyOlive,
+                                color = LinkoraTheme.colors.success,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
@@ -5834,11 +5839,11 @@ private fun WorkspaceScreen(
                     }
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 16.dp),
-                        color = PaleStone,
+                        color = LinkoraTheme.colors.border,
                     )
                     Text(
                         text = "SAVED TO",
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -5846,7 +5851,7 @@ private fun WorkspaceScreen(
                     Text(
                         text = workspace.visibleLocation,
                         modifier = Modifier.padding(top = 7.dp),
-                        color = Charcoal,
+                        color = LinkoraTheme.colors.textPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -5888,9 +5893,9 @@ private fun WorkspaceScreen(
                 workspace.files.forEach { fileName ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = PaperRaised,
+                        color = LinkoraTheme.colors.surface,
                         shape = MaterialTheme.shapes.small,
-                        border = BorderStroke(1.dp, PaleStone),
+                        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
@@ -5898,7 +5903,7 @@ private fun WorkspaceScreen(
                         ) {
                             Text(
                                 text = fileName.substringAfterLast('.', "FILE").uppercase(),
-                                color = Oxblood,
+                                color = LinkoraTheme.colors.brand,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
