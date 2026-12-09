@@ -253,6 +253,126 @@ async function request(path, options = {}) {
   }
 }
 
+async function checkPanelAuth() {
+  try {
+    const status = await request("/api/auth/status", { timeoutMs: 5000, skipAuthRedirect: true });
+    state.panelAuth.checked = true;
+    state.panelAuth.pairingRequired = status.pairingRequired !== false;
+    state.panelAuth.pairingOpen = !!status.pairingOpen;
+    const httpsEnabled = status.httpsEnabled !== false && status.tlsRequired !== false;
+    state.panelAuth.httpsEnabled = httpsEnabled;
+    state.panelAuth.tlsRequired = httpsEnabled;
+    state.panelAuth.transportScheme = status.transportScheme || (httpsEnabled ? "https" : "http");
+    state.panelAuth.warnings = Array.isArray(status.warnings) ? status.warnings : [];
+    const nextFp = httpsEnabled ? (status.tlsFingerprint || "") : "";
+    if (!httpsEnabled || (nextFp && state.panelAuth.tlsFingerprint && nextFp !== state.panelAuth.tlsFingerprint)) {
+      state.panelAuth.tlsVerified = false;
+    }
+    state.panelAuth.tlsFingerprint = nextFp;
+    if (status.authenticated || !state.panelAuth.pairingRequired) {
+      state.panelAuth.authenticated = true;
+      state.panelAuth.sessionId = status.sessionId || null;
+      state.panelAuth.clientName = status.clientName || (state.panelAuth.pairingRequired ? "LAN browser" : "");
+      state.panelAuth.expiresAtEpochMs = status.expiresAtEpochMs || null;
+      state.panelAuth.error = null;
+      return true;
+    }
+    clearPanelAuth(status.message || null);
+    state.panelAuth.pairingRequired = true;
+    state.panelAuth.pairingOpen = !!status.pairingOpen;
+    state.panelAuth.httpsEnabled = httpsEnabled;
+    state.panelAuth.tlsRequired = httpsEnabled;
+    state.panelAuth.transportScheme = status.transportScheme || (httpsEnabled ? "https" : "http");
+    state.panelAuth.warnings = Array.isArray(status.warnings) ? status.warnings : [];
+    state.panelAuth.tlsFingerprint = nextFp;
+    return false;
+  } catch (error) {
+    state.panelAuth.checked = true;
+    state.panelAuth.authenticated = false;
+    state.panelAuth.error = error.message || "The Linkora app is unavailable.";
+    return false;
+  }
+}
+
+async function pairPanelBrowser() {
+  if (!state.panelAuth.pairingRequired) {
+    await checkPanelAuth();
+    render();
+    return;
+  }
+  if (state.panelAuth.httpsEnabled) {
+    if (window.location.protocol !== "https:") {
+      state.panelAuth.error = "Use HTTPS is enabled on the phone. Open the https:// address shown on your phone before pairing.";
+      render();
+      return;
+    }
+    if (!state.panelAuth.tlsVerified) {
+      state.panelAuth.error = "Confirm that your browser's certificate SHA-256 fingerprint matches the phone screen before pairing.";
+      render();
+      return;
+    }
+  }
+  const code = (state.panelAuth.codeDraft || "").trim();
+  const clientName = (state.panelAuth.nameDraft || "").trim() || "LAN browser";
+  if (!code) {
+    state.panelAuth.error = "Enter the 8-character pairing code shown on your phone.";
+    render();
+    return;
+  }
+  state.panelAuth.submitting = true;
+  state.panelAuth.error = null;
+  render();
+  try {
+    const result = await request("/api/auth/pair", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ code, clientName }),
+      timeoutMs: 8000,
+      skipAuthRedirect: true,
+    });
+    savePanelToken(result.sessionToken || "");
+    const httpsEnabled = result.httpsEnabled !== false && state.panelAuth.httpsEnabled;
+    state.panelAuth.checked = true;
+    state.panelAuth.authenticated = true;
+    state.panelAuth.pairingRequired = true;
+    state.panelAuth.httpsEnabled = httpsEnabled;
+    state.panelAuth.tlsRequired = httpsEnabled;
+    state.panelAuth.transportScheme = result.transportScheme || (httpsEnabled ? "https" : "http");
+    state.panelAuth.sessionId = result.sessionId || null;
+    state.panelAuth.clientName = result.clientName || clientName;
+    state.panelAuth.tlsFingerprint = httpsEnabled ? (result.tlsFingerprint || state.panelAuth.tlsFingerprint) : "";
+    if (Array.isArray(result.warnings)) state.panelAuth.warnings = result.warnings;
+    state.panelAuth.expiresAtEpochMs = result.expiresAtEpochMs || null;
+    state.panelAuth.codeDraft = "";
+    state.panelAuth.error = null;
+    showNotice(result.message || (httpsEnabled ? "Browser paired with this phone over HTTPS." : "Browser paired with this phone over unencrypted HTTP."));
+    await refresh(true);
+  } catch (error) {
+    state.panelAuth.error = error.message || "Pairing failed. Generate a fresh code on your phone.";
+    showNotice(state.panelAuth.error, true);
+  } finally {
+    state.panelAuth.submitting = false;
+    render();
+  }
+}
+
+async function logoutPanelBrowser() {
+  try {
+    await request("/api/auth/logout", {
+      method: "POST",
+      headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+      body: "{}",
+      timeoutMs: 5000,
+      skipAuthRedirect: true,
+    });
+  } catch (_) {
+    // Clear local session regardless of transport error.
+  }
+  clearPanelAuth("Signed out. Pair again using a new code from your phone.");
+  showNotice("Signed out of this browser session.");
+  render();
+}
+
 async function refresh(showLoading = false) {
   if (state.loading) {
     state.refreshQueued = true;
