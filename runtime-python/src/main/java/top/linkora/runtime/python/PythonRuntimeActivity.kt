@@ -268,52 +268,67 @@ class PythonRuntimeActivity : Activity() {
             setTextColor(palette.textPrimary)
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
-        }, fullWidth())
-        root.addView(TextView(this).apply {
-            text = "Python scripts run with this runtime app's UID and permissions, including its network access. Only run code you trust; this is not an additional sandbox. Imported script storage is limited to 64 MiB."
-            textSize = 14f
-            setPadding(0, dp(8), 0, dp(18))
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Choose Python script"
+            maxLines = 2
+        }
+        controlCard.addView(scriptTitleView, fullWidth())
+        messageView = TextView(this).apply {
+            text = "8 MiB per script · 64 MiB total"
+            textSize = 12.5f
+            setTextColor(palette.textSecondary)
+            setPadding(0, dp(4), 0, dp(14))
+        }
+        controlCard.addView(messageView, fullWidth())
+
+        chooseButton = styledButton("Choose script (.py)", primary = true).apply {
             setOnClickListener {
                 startActivityForResult(
                     Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .setType("*/*")
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),
+                        .addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                        ),
                     PICK_SCRIPT_REQUEST,
                 )
             }
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Run last script"
+        }
+        controlCard.addView(chooseButton, fullWidth())
+
+        val row = buttonRow()
+        runLastButton = styledButton("Run last", primary = false).apply {
             setOnClickListener {
-                startRuntimeService(
-                    Intent(this@PythonRuntimeActivity, PythonRuntimeService::class.java)
-                        .setAction(PythonRuntimeService.ACTION_RUN_STORED_SCRIPT),
-                )
-                statusView.text = "Starting the last imported Python script..."
+                val firstId = storedScripts.firstOrNull()?.id
+                val rawArgs = collectArguments()
+                if (firstId != null && rawArgs.isNotEmpty()) {
+                    runStoredScript(firstId, storedScripts.first().name)
+                } else {
+                    lastRunStartedAtMs = System.currentTimeMillis()
+                    lastRunDurationMs = null
+                    startRuntimeService(
+                        Intent(this@PythonRuntimeActivity, PythonRuntimeService::class.java)
+                            .setAction(PythonRuntimeService.ACTION_RUN_STORED_SCRIPT),
+                    )
+                    setBadge("Starting", STATE_ACCENT)
+                    messageView.text = "Starting last script..."
+                    scheduleAutoRefresh()
+                }
             }
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Stop Python process"
+        }
+        stopButton = styledButton("Stop", primary = false, danger = true).apply {
             setOnClickListener {
+                lastRunStartedAtMs = null
                 startRuntimeService(
                     Intent(this@PythonRuntimeActivity, PythonRuntimeService::class.java)
                         .setAction(PythonRuntimeService.ACTION_STOP),
                 )
-                statusView.text = "Stopping Python process..."
+                setBadge("Stopping", STATE_ACCENT)
+                messageView.text = "Stopping..."
+                mainHandler.postDelayed({ refresh() }, 500L)
             }
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Refresh status and logs"
+        }
+        refreshButton = styledButton("Refresh", primary = false).apply {
             setOnClickListener { refresh() }
-        }, fullWidth())
-        statusView = TextView(this).apply {
-            text = "Checking runtime..."
-            textSize = 16f
-            setPadding(0, dp(12), 0, dp(12))
         }
         root.addView(statusView, fullWidth())
         logView = TextView(this).apply {
