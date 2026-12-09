@@ -15,6 +15,36 @@
  	make_relative_path(ret_path, PGSHAREDIR, PGBINDIR, my_exec_path);
  }
  
+@@ -963,6 +971,14 @@
+ void
+ get_lib_path(const char *my_exec_path, char *ret_path)
+ {
++	const char *override = getenv("LINKORA_PGLIBDIR");
++
++	if (override && is_absolute_path(override))
++	{
++		strlcpy(ret_path, override, MAXPGPATH);
++		return;
++	}
++
+ 	make_relative_path(ret_path, LIBDIR, PGBINDIR, my_exec_path);
+ }
+ 
+@@ -972,6 +988,14 @@
+ void
+ get_pkglib_path(const char *my_exec_path, char *ret_path)
+ {
++	const char *override = getenv("LINKORA_PGLIBDIR");
++
++	if (override && is_absolute_path(override))
++	{
++		strlcpy(ret_path, override, MAXPGPATH);
++		return;
++	}
++
+ 	make_relative_path(ret_path, PKGLIBDIR, PGBINDIR, my_exec_path);
+ }
+ 
 --- a/src/common/exec.c
 +++ b/src/common/exec.c
 @@ -312,20 +312,33 @@

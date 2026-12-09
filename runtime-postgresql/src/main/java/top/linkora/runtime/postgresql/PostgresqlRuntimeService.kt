@@ -264,7 +264,16 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
             "-c", "log_min_messages=warning",
         ).directory(dataRoot)
             .redirectErrorStream(true)
-            .apply { environment()["LD_LIBRARY_PATH"] = moduleLibDir.absolutePath }
+            .apply {
+                environment().apply {
+                    put("LINKORA_PGSHAREDIR", shareDir.absolutePath)
+                    put("LINKORA_PGLIBDIR", moduleLibDir.absolutePath)
+                    put("LINKORA_POSTGRES_EXEC", executable("postgres"))
+                    put("LD_LIBRARY_PATH", moduleLibDir.absolutePath)
+                    put("HOME", service.filesDir.absolutePath)
+                    put("LANG", "C")
+                }
+            }
             .start()
         server = process
         runningPort = port
@@ -461,6 +470,7 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
             .apply {
                 environment().apply {
                     put("LINKORA_PGSHAREDIR", shareDir.absolutePath)
+                    put("LINKORA_PGLIBDIR", moduleLibDir.absolutePath)
                     put("LINKORA_POSTGRES_EXEC", executable("postgres"))
                     put("LD_LIBRARY_PATH", moduleLibDir.absolutePath)
                     put("PGDATA", dataDir.absolutePath)

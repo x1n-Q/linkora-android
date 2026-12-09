@@ -319,7 +319,7 @@
         },
         {
           "path": "scripts/patches/postgresql-18.7-android-runtime-paths.patch",
-          "sha256": "adccd60e95c75954a5e6c9300f3b7df734e89bf70ff81ca5f309bbeb89c513c3"
+          "sha256": "daecc5b943301b965ffc864868e98dd376f24271749f4e26edbab519184c05ce"
         },
         {
           "path": "scripts/patches/postgresql-18.7-android-no-sysv-shmem.patch",
