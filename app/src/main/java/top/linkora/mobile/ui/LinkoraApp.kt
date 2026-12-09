@@ -2696,23 +2696,19 @@ private fun CleanSettingsScreen(
                 CleanSettingsRow(
                     icon = Icons.Rounded.AccountCircle,
                     title = signedIn?.session?.email ?: "Not signed in",
-                    subtitle = if (signedIn == null) {
-                        "Only needed for a Linkora address"
-                    } else {
-                        "Linkora hostname access is available"
-                    },
+                    subtitle = if (signedIn == null) "Optional · Hostname publishing" else "Linkora hostname ready",
                     value = if (signedIn == null) "Sign in" else "Sign out",
                     onClick = if (signedIn == null) onSignIn else onSignOut,
                     last = true,
                 )
             }
         }
-        item { Text("General", style = MaterialTheme.typography.headlineSmall) }
+        item { SystemSectionLabel("Host") }
         item {
             CleanListGroup {
                 CleanSettingsRow(
                     icon = Icons.Rounded.SystemUpdateAlt,
-                    title = "App updates",
+                    title = "Updates",
                     subtitle = appUpdateState.message,
                     value = appUpdateLabel(appUpdateState),
                     onClick = { showUpdateDialog = true },
@@ -2720,14 +2716,14 @@ private fun CleanSettingsScreen(
                 CleanSettingsRow(
                     icon = Icons.Rounded.Notifications,
                     title = "Runtime notification",
-                    subtitle = "Shows running projects and memory",
+                    subtitle = "Foreground status bar",
                     value = "On",
                     onClick = null,
                 )
                 CleanSettingsRow(
                     icon = Icons.Rounded.Info,
-                    title = "About Linkora",
-                    subtitle = "Android project runtime",
+                    title = "Version",
+                    subtitle = "arm64-v8a · Android",
                     value = appUpdateState.currentVersion,
                     onClick = null,
                     last = true,
@@ -2798,7 +2794,7 @@ private fun AppUpdateDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "Installed version ${state.currentVersion}",
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                 )
@@ -2814,7 +2810,7 @@ private fun AppUpdateDialog(
                     if (release.notes.isNotBlank()) {
                         Text(
                             release.notes,
-                            color = MutedText,
+                            color = LinkoraTheme.colors.textSecondary,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 7,
                             overflow = TextOverflow.Ellipsis,
@@ -2824,8 +2820,8 @@ private fun AppUpdateDialog(
                 if (state.phase == AppUpdatePhase.Checking) {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Oxblood,
-                        trackColor = PaleStone,
+                        color = LinkoraTheme.colors.brand,
+                        trackColor = LinkoraTheme.colors.border,
                     )
                 }
                 if (state.phase == AppUpdatePhase.Downloading) {
@@ -2833,26 +2829,26 @@ private fun AppUpdateDialog(
                     if (progress == null) {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
-                            color = Oxblood,
-                            trackColor = PaleStone,
+                            color = LinkoraTheme.colors.brand,
+                            trackColor = LinkoraTheme.colors.border,
                         )
                     } else {
                         LinearProgressIndicator(
                             progress = { progress },
                             modifier = Modifier.fillMaxWidth(),
-                            color = Oxblood,
-                            trackColor = PaleStone,
+                            color = LinkoraTheme.colors.brand,
+                            trackColor = LinkoraTheme.colors.border,
                         )
                     }
                 }
                 Text(
                     state.message,
-                    color = if (state.phase == AppUpdatePhase.Failed) Oxblood else MutedText,
+                    color = if (state.phase == AppUpdatePhase.Failed) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
                     "Downloads come from the official GitHub release and are verified before Android opens the installer.",
-                    color = MutedText,
+                    color = LinkoraTheme.colors.textSecondary,
                     fontSize = 12.sp,
                 )
             }
@@ -2861,7 +2857,7 @@ private fun AppUpdateDialog(
             Button(
                 onClick = { primaryAction?.invoke() },
                 enabled = primaryAction != null,
-                colors = ButtonDefaults.buttonColors(containerColor = Oxblood),
+                colors = ButtonDefaults.buttonColors(containerColor = LinkoraTheme.colors.brandButton, contentColor = LinkoraTheme.colors.onBrandButton),
             ) {
                 Text(primaryLabel)
             }
@@ -2869,9 +2865,9 @@ private fun AppUpdateDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Close") }
         },
-        containerColor = PaperRaised,
-        titleContentColor = Charcoal,
-        textContentColor = Charcoal,
+        containerColor = LinkoraTheme.colors.surface,
+        titleContentColor = LinkoraTheme.colors.textPrimary,
+        textContentColor = LinkoraTheme.colors.textPrimary,
     )
 }
 
@@ -2895,8 +2891,12 @@ private fun CleanProjectScreen(
     nodeRuntimeState: NodeRuntimeState,
     phpRuntimeState: PhpRuntimeState,
     mariaDbRuntimeState: MariaDbRuntimeState,
+    valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState = top.linkora.mobile.valkey.ValkeyRuntimeState(),
     projectRuntimePackState: RuntimePackState,
     mariaDbPackState: RuntimePackState,
+    valkeyPackState: RuntimePackState = RuntimePackState.Missing,
+    sqlitePackState: RuntimePackState,
+    dynamicDatabaseProviders: List<top.linkora.mobile.database.DatabaseProviderCard>,
     onSectionChange: (ProjectSection) -> Unit,
     onPreview: () -> Unit,
     onOpenFiles: () -> Unit,
@@ -2917,7 +2917,11 @@ private fun CleanProjectScreen(
     onStartMariaDb: () -> Unit,
     onRestartMariaDb: () -> Unit,
     onStopMariaDb: () -> Unit,
+    onStartValkey: () -> Unit = {},
+    onOpenValkeyExplorer: () -> Unit = {},
     onOpenDatabaseExplorer: () -> Unit,
+    onOpenSqliteExplorer: () -> Unit,
+    onOpenExternalDatabaseProvider: (top.linkora.mobile.database.DatabaseProviderCard) -> Unit,
     onManageRuntimes: () -> Unit,
 ) {
     val running = when (workspace.kind) {
@@ -2986,7 +2990,7 @@ private fun CleanProjectScreen(
                             ProjectKind.Node -> "Node.js project"
                             ProjectKind.Php -> "PHP project"
                         },
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         fontSize = 13.sp,
                     )
                     Text(
@@ -3028,8 +3032,12 @@ private fun CleanProjectScreen(
                         },
                     )
                 }
-                item { Text("Project", style = MaterialTheme.typography.headlineSmall) }
+                item { SystemSectionLabel("Workspace") }
                 item {
+                    val showMariaDb = workspace.kind != ProjectKind.Static && mariaDbPackState == RuntimePackState.Ready
+                    val showValkey = workspace.kind != ProjectKind.Static && valkeyPackState == RuntimePackState.Ready
+                    val showSqlite = sqlitePackState == RuntimePackState.Ready
+                    val visibleDynamicDbs = dynamicDatabaseProviders.filter { it.openAction != null }
                     CleanListGroup {
                         CleanActionRow(
                             icon = Icons.Rounded.Folder,
@@ -3039,11 +3047,14 @@ private fun CleanProjectScreen(
                         )
                         CleanActionRow(
                             icon = Icons.Rounded.Terminal,
-                            title = "Runtime logs",
-                            subtitle = if (logs.isEmpty()) "No output yet" else "${logs.size} recent lines",
+                            title = "Logs",
+                            subtitle = if (logs.isEmpty()) "No output" else "${logs.size} lines",
                             onClick = { onSectionChange(ProjectSection.Logs) },
+                            last = !showMariaDb && !showValkey && !showSqlite && visibleDynamicDbs.isEmpty(),
                         )
-                        if (workspace.kind != ProjectKind.Static) {
+                        if (showMariaDb) {
+                            val mariaDbHost = mariaDbRuntimeState.credentials?.host ?: "127.0.0.1"
+                            val mariaDbPort = mariaDbRuntimeState.credentials?.port ?: 3307
                             CleanActionRow(
                                 icon = Icons.Rounded.Storage,
                                 title = "Database",
