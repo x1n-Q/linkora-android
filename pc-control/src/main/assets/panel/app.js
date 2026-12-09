@@ -3562,6 +3562,101 @@ view.addEventListener("click", event => {
   if (databaseRefresh) { loadDatabaseTables(true); return; }
   const databaseTable = event.target.closest("[data-database-table]");
   if (databaseTable) { openDatabaseTable(databaseTable.dataset.databaseTable, databaseTable); return; }
+  const openSqlite = event.target.closest("[data-open-project-sqlite]");
+  if (openSqlite) { openProjectSqlite(openSqlite.dataset.openProjectSqlite); return; }
+  const engineButton = event.target.closest("[data-database-engine]");
+  if (engineButton) {
+    const requested = engineButton.dataset.databaseEngine;
+    state.databaseEngine = requested === "sqlite"
+      ? "sqlite"
+      : (requested === "postgresql" ? "postgresql" : (requested === "valkey" ? "valkey" : "mariadb"));
+    render();
+    if (state.databaseEngine === "sqlite") loadSqliteDatabases(true);
+    else if (state.databaseEngine === "postgresql") loadPostgresTables(true);
+    else if (state.databaseEngine === "valkey") {
+      if (databaseProviderAvailability().valkey.runtime?.running) loadValkeyKeys(true);
+    }
+    else loadDatabaseTables();
+    return;
+  }
+  const openPostgresDb = event.target.closest("[data-open-postgres-db]");
+  if (openPostgresDb) {
+    state.databaseEngine = "postgresql";
+    location.hash = "#database";
+    return;
+  }
+  const openValkeyDb = event.target.closest("[data-open-valkey-db]");
+  if (openValkeyDb) {
+    state.databaseEngine = "valkey";
+    location.hash = "#database";
+    if (databaseProviderAvailability().valkey.runtime?.running) loadValkeyKeys(false);
+    return;
+  }
+  const valkeyAction = event.target.closest("[data-valkey-action]");
+  if (valkeyAction) { runValkeyServerAction(valkeyAction.dataset.valkeyAction); return; }
+  const valkeyRefresh = event.target.closest("[data-valkey-refresh]");
+  if (valkeyRefresh) { loadValkeyKeys(true); return; }
+  const valkeySelectKey = event.target.closest("[data-valkey-select-key]");
+  if (valkeySelectKey) { inspectValkeyKey(valkeySelectKey.dataset.valkeySelectKey); return; }
+  const valkeySet = event.target.closest("[data-valkey-set]");
+  if (valkeySet) { saveValkeyKey(); return; }
+  const valkeyDelete = event.target.closest("[data-valkey-delete]");
+  if (valkeyDelete) { deleteValkeyKey(valkeyDelete.dataset.valkeyDelete); return; }
+  const valkeyPreset = event.target.closest("[data-valkey-preset]");
+  if (valkeyPreset) { runValkeyCommand(valkeyPreset.dataset.valkeyPreset); return; }
+  const valkeyRunCmd = event.target.closest("[data-valkey-run-cmd]");
+  if (valkeyRunCmd) { runValkeyCommand(); return; }
+  const valkeyLogs = event.target.closest("[data-valkey-logs]");
+  if (valkeyLogs) { loadValkeyLogs(); return; }
+  const v2RunArtifact = event.target.closest("[data-v2-run-artifact]");
+  if (v2RunArtifact) {
+    runV2StoredArtifact(v2RunArtifact.dataset.v2Pkg, v2RunArtifact.dataset.v2RunArtifact);
+    return;
+  }
+  const v2Refresh = event.target.closest("[data-v2-refresh-pkg]");
+  if (v2Refresh) {
+    refresh(false).then(() => loadV2ProjectDetails(v2Refresh.dataset.v2RefreshPkg, true));
+    return;
+  }
+  const v2Button = event.target.closest("[data-v2-action]");
+  if (v2Button) {
+    runV2RuntimeAction(v2Button.dataset.v2Pkg, v2Button.dataset.v2Action);
+    return;
+  }
+  const pgAction = event.target.closest("[data-pg-action]");
+  if (pgAction) { runPostgresServerAction(pgAction.dataset.pgAction); return; }
+  const pgRefresh = event.target.closest("[data-pg-refresh]");
+  if (pgRefresh) { loadPostgresTables(true); return; }
+  const pgTable = event.target.closest("[data-pg-table-name]");
+  if (pgTable) { openPostgresTable(pgTable.dataset.pgTableSchema || "public", pgTable.dataset.pgTableName); return; }
+  const pgPreset = event.target.closest("[data-pg-preset]");
+  if (pgPreset) { runPostgresSql(pgPreset.dataset.pgPreset); return; }
+  const pgRun = event.target.closest("[data-pg-run]");
+  if (pgRun) { runPostgresSql(); return; }
+  const pgLogs = event.target.closest("[data-pg-logs]");
+  if (pgLogs) { loadPostgresLogs(); return; }
+  const sqliteRefresh = event.target.closest("[data-sqlite-refresh]");
+  if (sqliteRefresh) { loadSqliteDatabases(true); return; }
+  const sqliteCancel = event.target.closest("[data-sqlite-cancel]");
+  if (sqliteCancel) { cancelSqliteOperation(); return; }
+  const sqliteCreate = event.target.closest("[data-sqlite-create]");
+  if (sqliteCreate) { createSqliteDatabase(); return; }
+  const sqliteDb = event.target.closest("[data-sqlite-db]");
+  if (sqliteDb) { selectSqliteDatabase(sqliteDb.dataset.sqliteDb); return; }
+  const sqliteTable = event.target.closest("[data-sqlite-table]");
+  if (sqliteTable) { openSqliteTable(sqliteTable.dataset.sqliteTable); return; }
+  const sqliteToggleWrite = event.target.closest("[data-sqlite-toggle-write]");
+  if (sqliteToggleWrite) { toggleSqliteWriteMode(); return; }
+  const sqliteRun = event.target.closest("[data-sqlite-run]");
+  if (sqliteRun) { runSqliteQuery(); return; }
+  const panelPairSubmit = event.target.closest("[data-panel-pair-submit]");
+  if (panelPairSubmit) { pairPanelBrowser(); return; }
+  const panelAuthRecheck = event.target.closest("[data-panel-auth-recheck]");
+  if (panelAuthRecheck) { checkPanelAuth().then(ok => { if (ok) refresh(true); else render(); }); return; }
+  const panelLogout = event.target.closest("[data-panel-logout]");
+  if (panelLogout) { logoutPanelBrowser(); return; }
+  const sqliteRestore = event.target.closest("[data-sqlite-restore-backup]");
+  if (sqliteRestore) { restoreSqliteBackup(sqliteRestore.dataset.sqliteRestoreBackup); return; }
   const button = event.target.closest("[data-action]");
   if (button) runAction(button.dataset.action, button);
 });
