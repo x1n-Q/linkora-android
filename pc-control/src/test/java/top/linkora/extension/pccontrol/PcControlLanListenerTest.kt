@@ -512,7 +512,10 @@ class PcControlLanListenerTest {
             }
             override fun transportState(state: String) = ""
         }
-        val response = PcControlLanListener(link = { link }).handle(request("GET", "/api/overview"))
+        val response = PcControlLanListener(
+            link = { link },
+            initialTlsFingerprint = TEST_TLS_FINGERPRINT,
+        ).handle(request("GET", "/api/overview"))
 
         assertEquals(top.linkora.pccontrol.contract.transport.PcControlPaths.OVERVIEW, relayedPath)
         assertEquals(200, response.status)
@@ -591,6 +594,39 @@ class PcControlLanListenerTest {
             ),
         )
         assertEquals(200, response.status)
+    }
+
+    @Test
+    fun sqlitePanelRoutesRequirePostAndPanelOriginHeader() {
+        val routes = listOf(
+            "/api/sqlite/databases" to top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SQLITE_DATABASES,
+            "/api/sqlite/create" to top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SQLITE_CREATE,
+            "/api/sqlite/tables" to top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SQLITE_TABLES,
+            "/api/sqlite/table" to top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SQLITE_TABLE,
+            "/api/sqlite/query" to top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SQLITE_QUERY,
+            "/api/sqlite/import" to top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SQLITE_IMPORT,
+        )
+        val lanListener = listener()
+        for ((route, contractPath) in routes) {
+            assertEquals(contractPath, PcControlLanListener.panelRoute(route))
+
+            val getResponse = lanListener.handle(request("GET", route))
+            assertEquals("GET must be rejected for $route", 405, getResponse.status)
+
+            val missingHeader = lanListener.handle(request("POST", route, body = "{}"))
+            assertEquals("Missing panel header must be rejected for $route", 403, missingHeader.status)
+            assertTrue(String(missingHeader.body).contains("panel_origin"))
+
+            val authorized = lanListener.handle(
+                request(
+                    method = "POST",
+                    path = route,
+                    headers = mapOf("x-linkora-panel" to "1"),
+                    body = "{}",
+                ),
+            )
+            assertEquals("Authorized POST must forward for $route", 200, authorized.status)
+        }
     }
 
     @Test
@@ -735,6 +771,7 @@ class PcControlLanListenerTest {
     private companion object {
         const val ACTION_START = PcControlLanService.ACTION_START
         const val ACTION_STOP = PcControlLanService.ACTION_STOP
+        val TEST_TLS_FINGERPRINT = "a".repeat(64)
 
         fun request(
             method: String,
@@ -760,6 +797,7 @@ class PcControlLanListenerTest {
             return PcControlLanListener(
                 link = { link },
                 assetLoader = { asset?.toByteArray() },
+                initialTlsFingerprint = TEST_TLS_FINGERPRINT,
             )
         }
     }
