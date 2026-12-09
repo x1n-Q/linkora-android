@@ -792,3 +792,107 @@ private fun SqliteEmptyCard(title: String, body: String) {
     }
 }
 
+@Composable
+private fun SqliteNotice(text: String, error: Boolean) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = if (error) LinkoraTheme.colors.brand.copy(alpha = 0.07f) else LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, if (error) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(12.dp),
+            color = if (error) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun SqliteActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (primary) LinkoraTheme.colors.brandButton else LinkoraTheme.colors.surface,
+            contentColor = if (primary) LinkoraTheme.colors.onBrandButton else LinkoraTheme.colors.textPrimary,
+            disabledContainerColor = LinkoraTheme.colors.disabledSurface,
+            disabledContentColor = LinkoraTheme.colors.disabledText,
+        ),
+        border = if (primary) null else BorderStroke(1.dp, LinkoraTheme.colors.border),
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun SqliteBackupsCard(
+    backups: List<SqliteBackupEntry>,
+    targetDatabase: String,
+    isLoading: Boolean,
+    onRestoreBackup: (SqliteBackupEntry) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Verified backups", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Consistent SQLite backups saved before overwrite or replace. Restores apply to $targetDatabase.",
+                color = LinkoraTheme.colors.textSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            backups.take(6).forEach { backup ->
+                HorizontalDivider(color = LinkoraTheme.colors.border)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = backup.name,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = formatSqliteBytes(backup.sizeBytes),
+                            color = LinkoraTheme.colors.textSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    SqliteActionButton(
+                        label = "Restore",
+                        onClick = { onRestoreBackup(backup) },
+                        enabled = !isLoading,
+                        primary = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatSqliteBytes(bytes: Long): String = when {
+    bytes >= 1_048_576L -> "%.1f MB".format(bytes / 1_048_576.0)
+    bytes >= 1_024L -> "%.1f KB".format(bytes / 1_024.0)
+    else -> "$bytes B"
+}
