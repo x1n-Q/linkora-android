@@ -2002,7 +2002,360 @@ function renderProcesses() {
 }
 function renderStorage() {
   const s = state.data.storage || {};
-  return `<div class="section-head"><div><h2>Phone storage</h2><p>${esc(s.scopeNote || "Storage visible to Linkora")}</p></div></div><section class="panel"><dl class="facts"><dt>Total</dt><dd>${bytes(s.volumeTotalBytes)}</dd><dt>Available</dt><dd>${bytes(s.volumeAvailableBytes)}</dd><dt>Linkora private data</dt><dd>${bytes(s.appPrivateBytes)}</dd><dt>Node projects</dt><dd>${bytes(s.nodeProjectsBytes)}</dd><dt>PHP projects</dt><dd>${bytes(s.phpProjectsBytes)}</dd><dt>MariaDB data</dt><dd>${bytes(s.mariaDbDataBytes)}</dd><dt>Runtime downloads</dt><dd>${bytes(s.runtimeDownloadsBytes)}</dd><dt>Cache</dt><dd>${bytes(s.cacheBytes)}</dd></dl></section>`;
+  const usedBytes = Math.max(0, (s.volumeTotalBytes || 0) - (s.volumeAvailableBytes || 0));
+  return `<div class="section-head"><div><h2>Storage</h2><p>Device volume capacity and Linkora-owned data</p></div></div>
+    <div class="grid overview-layout">
+      <section class="panel">
+        <div class="panel-title-row"><h3>Device storage</h3><span>${percent(usedBytes, s.volumeTotalBytes)}% used</span></div>
+        <div class="bar" style="margin-bottom:14px;"><span style="width:${percent(usedBytes, s.volumeTotalBytes)}%"></span></div>
+        <dl class="facts">
+          <dt>Total</dt><dd>${bytes(s.volumeTotalBytes)}</dd>
+          <dt>Used</dt><dd>${bytes(usedBytes)}</dd>
+          <dt>Available</dt><dd>${bytes(s.volumeAvailableBytes)}</dd>
+        </dl>
+      </section>
+      <section class="panel">
+        <div class="panel-title-row"><h3>Linkora data</h3></div>
+        <dl class="facts">
+          <dt>App private data</dt><dd>${bytes(s.appPrivateBytes)}</dd>
+          <dt>Node projects</dt><dd>${bytes(s.nodeProjectsBytes)}</dd>
+          <dt>PHP projects</dt><dd>${bytes(s.phpProjectsBytes)}</dd>
+          <dt>MariaDB data</dt><dd>${bytes(s.mariaDbDataBytes)}</dd>
+          <dt>Runtime downloads</dt><dd>${bytes(s.runtimeDownloadsBytes)}</dd>
+          <dt>Cache</dt><dd>${bytes(s.cacheBytes)}</dd>
+        </dl>
+      </section>
+    </div>`;
+}
+function databaseProviderAvailability() {
+  const database = state.data.database || {};
+  const runtimes = state.data.runtimes?.runtimes || [];
+  const sqliteRuntime = runtimes.find(r => r.id === "sqlite");
+  const mariaRuntime = runtimes.find(r => r.id === "database" || r.id === "mariadb");
+  const valkeyRuntime = runtimes.find(r => r.id === "valkey");
+  const postgresRuntime = installedPostgresRuntime();
+  const sqlitePack = state.sqlite.pack || (sqliteRuntime ? {
+    state: sqliteRuntime.installState === "installed" ? "ready" : (sqliteRuntime.installState === "not_installed" ? "missing" : sqliteRuntime.installState),
+    ready: sqliteRuntime.installState === "installed",
+    version: sqliteRuntime.version || "",
+    message: sqliteRuntime.message || "",
+  } : null);
+  const mariaState = database.installState || mariaRuntime?.installState || "not_installed";
+  const mariaReady = mariaState === "installed";
+  const sqliteReady = sqlitePack?.ready === true;
+  const valkeyState = valkeyRuntime?.installState || "not_installed";
+  const valkeyReady = valkeyState === "installed";
+  const postgresReady = !!postgresRuntime;
+  return {
+    mariadb: {
+      ready: mariaReady,
+      state: mariaState,
+      message: database.message || mariaRuntime?.message || "",
+      version: database.version || mariaRuntime?.version || "",
+    },
+    sqlite: {
+      ready: sqliteReady,
+      state: sqlitePack?.state || "missing",
+      message: sqlitePack?.message || "",
+      version: sqlitePack?.version || "",
+      pack: sqlitePack,
+    },
+    valkey: {
+      ready: valkeyReady,
+      state: valkeyState,
+      runtime: valkeyRuntime,
+      version: valkeyRuntime?.version || "",
+      message: valkeyRuntime?.message || "",
+    },
+    postgresql: {
+      ready: postgresReady,
+      state: postgresReady ? "installed" : "not_installed",
+      runtime: postgresRuntime,
+      version: postgresRuntime?.version || "",
+      message: postgresRuntime?.message || "",
+    },
+  };
+}
+function renderDatabaseEngineSwitcher(availability) {
+  const buttons = [];
+  if (availability.sqlite.ready) {
+    buttons.push(`<button class="button ${state.databaseEngine === "sqlite" ? "" : "secondary"}" type="button" data-database-engine="sqlite">SQLite (project files)</button>`);
+  }
+  if (availability.mariadb.ready) {
+    buttons.push(`<button class="button ${state.databaseEngine === "mariadb" ? "" : "secondary"}" type="button" data-database-engine="mariadb">MariaDB (SQL server)</button>`);
+  }
+  if (availability.valkey.ready) {
+    buttons.push(`<button class="button ${state.databaseEngine === "valkey" ? "" : "secondary"}" type="button" data-database-engine="valkey">Valkey (key-value)</button>`);
+  }
+  if (availability.postgresql.ready) {
+    buttons.push(`<button class="button ${state.databaseEngine === "postgresql" ? "" : "secondary"}" type="button" data-database-engine="postgresql">PostgreSQL (SQL server)</button>`);
+  }
+  if (buttons.length <= 1) return "";
+  return `<div class="action-row sqlite-engine-switch">${buttons.join("")}</div>`;
+}
+function renderDatabaseEmptyState(availability) {
+  const diagnostics = [];
+  if (availability.sqlite.state === "invalid" || availability.sqlite.state === "incompatible") {
+    diagnostics.push(`<div class="notice error sqlite-inline-notice"><strong>SQLite (${esc(availability.sqlite.state)}):</strong> ${esc(availability.sqlite.message || "Verification failed on the phone.")}</div>`);
+  }
+  if (availability.mariadb.state === "invalid" || availability.mariadb.state === "incompatible") {
+    diagnostics.push(`<div class="notice error sqlite-inline-notice"><strong>MariaDB (${esc(availability.mariadb.state)}):</strong> ${esc(availability.mariadb.message || "Verification failed on the phone.")}</div>`);
+  }
+  return `<div class="section-head"><div><h2>Databases</h2><p>Optional project database files and local database servers on this Android phone.</p></div>${badge("No provider installed", false)}</div>
+    ${diagnostics.join("")}
+    <section class="panel">
+      <h3>No verified database provider is installed</h3>
+      <p class="status-copy">Database modules are optional. Linkora never installs modules automatically or starts a database server until you install and explicitly start one on the phone.</p>
+      <div class="panel-footer"><a class="button secondary button-link" href="#runtimes">View runtime status</a></div>
+    </section>
+    <div class="database-browser-space"></div>
+    <section class="panel">
+      <h3>Database models in Linkora</h3>
+      <dl class="facts">
+        <dt>SQLite</dt><dd>Project-scoped <code>.db</code> / <code>.sqlite</code> files inside each project folder. No server process or open port is required.</dd>
+        <dt>MariaDB &amp; PostgreSQL</dt><dd>Local relational SQL servers with manual start/stop lifecycle, authentication, databases, tables, and SQL. Controls appear only after a verified runtime module is installed.</dd>
+        <dt>Valkey</dt><dd>In-memory key-value server with keys, values, expiry (TTL), and memory controls rather than SQL tables. Shown only once a verified runtime module passes validation.</dd>
+        <dt>App client libraries</dt><dd>PHP and Node.js database libraries (such as PDO, sqlite3, pg, or Redis/Valkey clients) are separate from standalone database modules.</dd>
+      </dl>
+      <p class="status-copy">Open <strong>Marketplace</strong> or <strong>Runtimes</strong> in the Linkora app on your phone to install a compatible database module.</p>
+    </section>`;
+}
+function renderSqliteDatabase(availability) {
+  const sq = state.sqlite;
+  const pack = availability.sqlite.pack;
+  const packReady = availability.sqlite.ready;
+  const packBadge = packReady
+    ? badge(sq.allowWrite ? "Writes enabled" : "Read only", !sq.allowWrite)
+    : badge(pack?.state === "invalid" ? "Verification failed" : pack?.state === "incompatible" ? "Unsupported" : "Not installed", false);
+  const projects = state.data.projects?.projects || [
+    { kind: "static", name: "Static project" },
+    { kind: "node", name: "Node.js project" },
+    { kind: "php", name: "PHP project" },
+  ];
+  const currentKind = selectedSqliteKind();
+  const projectOptions = projects.map(p => `<option value="${esc(p.kind)}" ${p.kind === currentKind ? "selected" : ""}>${esc(p.name)} (${esc(p.kind)})</option>`).join("");
+  const databases = sq.databases || [];
+  const dbButtons = databases.map(db => `<button class="database-table-item ${db.path === sq.selectedDatabase ? "active" : ""}" type="button" data-sqlite-db="${esc(db.path)}"><span>${esc(db.path)}</span><small>${esc(bytes(db.sizeBytes))}</small></button>`).join("");
+  const tables = sq.tables?.tables || [];
+  const tableItems = tables.map(item => `<button class="database-table-item ${sq.selectedTable === item.name ? "active" : ""}" type="button" data-sqlite-table="${esc(item.name)}"><span>${esc(item.name)}</span><small>${esc(item.type)}</small></button>`).join("");
+  const backups = sq.backups || [];
+  const backupRows = backups.slice(0, 8).map(item => `<tr><td><code>${esc(item.name)}</code></td><td>${esc(bytes(item.sizeBytes))}</td><td><button class="button secondary" type="button" data-sqlite-restore-backup="${esc(item.name)}" ${sq.loading || !sq.selectedDatabase ? "disabled" : ""}>Restore</button></td></tr>`);
+  const backupsPanel = backups.length && sq.selectedDatabase
+    ? `<div class="database-browser-space"></div><section class="panel"><div class="panel-title-row"><div><h3>Verified SQLite backups</h3><p class="status-copy">Created via SQLite online backup before overwrite or replace. Restores apply to <code>${esc(sq.selectedDatabase)}</code>.</p></div></div>${table(["Backup", "Size", "Action"], backupRows)}</section>`
+    : "";
+  const preview = sq.tablePreview
+    ? `<div class="database-preview-head"><div><p class="eyebrow">Table preview</p><h3>${esc(sq.tablePreview.table)}</h3><p>${esc((sq.tablePreview.rows || []).length)} row${(sq.tablePreview.rows || []).length === 1 ? "" : "s"}${sq.tablePreview.truncated ? " shown, result truncated" : ""} (${esc(sq.tablePreview.durationMs)} ms)</p></div><button class="button secondary" type="button" data-sqlite-table="${esc(sq.tablePreview.table)}">Refresh table</button></div>
+      <div class="database-result">${table((sq.tablePreview.columns || []).map(col => col.type ? `${col.name} (${col.type})` : col.name), (sq.tablePreview.rows || []).map(row => `<tr>${row.map(value => `<td class="${value == null ? "database-null" : ""}">${value == null ? "NULL" : esc(value)}</td>`).join("")}</tr>`))}</div>`
+    : empty(tables.length ? "Choose a table to preview its rows." : "No tables in this database yet.");
+  const queryRows = sq.queryResult
+    ? (sq.queryResult.rows || []).map(row => `<tr>${row.map(value => `<td class="${value == null ? "database-null" : ""}">${value == null ? "NULL" : esc(value)}</td>`).join("")}</tr>`)
+    : [];
+  const queryOutput = sq.queryResult
+    ? ((sq.queryResult.columns || []).length
+      ? `<p class="status-copy">${esc(sq.queryResult.message || "")}${sq.queryResult.truncated ? " (truncated)" : ""}</p><div class="database-result">${table(sq.queryResult.columns, queryRows)}</div>`
+      : `<p class="status-copy">${esc(sq.queryResult.message || "Query completed.")}</p>`)
+    : "";
+  const statusBanner = sq.error
+    ? `<div class="notice error sqlite-inline-notice">${esc(sq.error)}</div>`
+    : sq.message
+      ? `<div class="notice sqlite-inline-notice">${esc(sq.message)}</div>`
+      : "";
+  const body = !packReady
+    ? `<section class="panel"><h3>${esc(pack?.state === "invalid" ? "SQLite failed verification" : pack?.state === "incompatible" ? "SQLite is unsupported on this device" : "SQLite is not installed")}</h3><p class="status-copy">${esc(pack?.message || "Install the verified SQLite pack on the phone before browsing project databases.")}</p><div class="panel-footer"><button class="button secondary" type="button" data-sqlite-refresh>Recheck</button><a class="button secondary button-link" href="#runtimes">View runtimes</a></div></section>`
+    : `<section class="panel sqlite-controls">
+        <div class="sqlite-toolbar">
+          <label class="field">Project<select data-sqlite-project>${projectOptions}</select></label>
+          <div class="sqlite-create-row">
+            <label class="field">New project database<input type="text" placeholder="app.db" value="${esc(sq.newDbName || "")}" data-sqlite-new-name ${sq.loading ? "disabled" : ""}></label>
+            <button class="button secondary" type="button" data-sqlite-create ${sq.loading ? "disabled" : ""}>Create</button>
+            <button class="button secondary" type="button" data-sqlite-refresh ${sq.loading ? "disabled" : ""}>Refresh</button>
+            ${sq.loading ? `<button class="button danger" type="button" data-sqlite-cancel>Cancel</button>` : ""}
+          </div>
+        </div>
+        <div class="sqlite-db-list">${sq.loading && sq.databases == null ? '<div class="loading compact">Reading project databases...</div>' : (dbButtons || empty("No SQLite databases in this project yet. Create one above or import a .db/.sqlite file."))}</div>
+        <div class="database-import-inline database-page-import" data-sqlite-import-area><div><strong>Import .sql or .db file</strong><small>${sq.selectedDatabase ? `Import a .sql dump (max 16 MB) into ${esc(sq.selectedDatabase)} or a verified .db/.sqlite/.sqlite3 file (max 32 MB). Overwrites save a verified backup first.` : "Import a verified .db, .sqlite, or .sqlite3 database file (max 32 MB) into this project."}</small></div>${sq.selectedDatabase ? `<label class="database-replace"><input type="checkbox" data-sqlite-import-replace> Replace tables (.sql only; saves verified backup)</label>` : ""}<label class="button secondary file-button">Choose file<input type="file" accept=".sql,.db,.sqlite,.sqlite3,text/sql,application/sql,application/octet-stream" data-sqlite-import></label><span class="database-import-status" data-sqlite-import-status>Overwriting an existing database requires confirmation and creates a verified backup.</span></div>
+      </section>
+      ${statusBanner}
+      ${sq.selectedDatabase ? `<div class="database-browser-space"></div>
+      <div class="database-browser-grid">
+        <section class="panel database-table-panel">
+          <div class="panel-title-row"><div><h3>${esc(sq.selectedDatabase)}</h3><p class="status-copy">${tables.length} table${tables.length === 1 ? "" : "s"}${sq.tables?.limited ? ", first 200 shown" : ""}</p></div></div>
+          <label class="field database-search">Find a table<input type="search" placeholder="Search table names" data-sqlite-search></label>
+          <div class="database-table-list">${sq.loading && !sq.tables ? '<div class="loading compact">Reading tables...</div>' : (tableItems || empty("No tables found."))}</div>
+        </section>
+        <section class="panel database-preview-panel">
+          ${sq.loading && sq.selectedTable && !sq.tablePreview ? '<div class="loading compact">Reading table...</div>' : preview}
+          <div class="sqlite-query-panel">
+            <div class="panel-title-row">
+              <div><h3>SQLite query</h3><p class="status-copy">${sq.allowWrite ? "Writes enabled for this project database." : "Read-only by default. Enable writes explicitly before modifying data."}</p></div>
+              <button class="button ${sq.allowWrite ? "danger" : "secondary"}" type="button" data-sqlite-toggle-write ${sq.loading ? "disabled" : ""}>${sq.allowWrite ? "Switch read-only" : "Enable writes"}</button>
+            </div>
+            <label class="field">SQL<textarea class="sqlite-sql-input" rows="5" data-sqlite-sql ${sq.loading ? "disabled" : ""}>${esc(sq.sql || "")}</textarea></label>
+            <div class="action-row">
+              <button class="button" type="button" data-sqlite-run ${sq.loading ? "disabled" : ""}>${sq.allowWrite ? "Run SQL (writes enabled)" : "Run read-only query"}</button>
+              ${sq.loading ? `<button class="button secondary" type="button" data-sqlite-cancel>Cancel</button>` : ""}
+            </div>
+            ${queryOutput}
+          </div>
+        </section>
+      </div>` : ""}
+      ${backupsPanel}`;
+  return `<div class="section-head"><div><h2>Database browser</h2><p>Project-scoped SQLite database files on this Android phone (no background server required).</p></div>${packBadge}</div>
+    ${renderDatabaseEngineSwitcher(availability)}
+    <div class="database-browser-space"></div>${body}`;
+}
+function renderPostgresqlDatabase(availability) {
+  const runtime = availability.postgresql.runtime;
+  const pg = state.postgres;
+  const running = !!runtime?.running;
+  const tables = pg.tables || [];
+  const tableItems = tables.map(item => {
+    const key = `${item.schema}.${item.name}`;
+    const active = pg.selectedTable === key;
+    return `<button class="database-table-item ${active ? "active" : ""}" type="button" data-pg-table-schema="${esc(item.schema)}" data-pg-table-name="${esc(item.name)}"><span>${esc(key)}</span><small>${esc(item.type || "TABLE")}</small></button>`;
+  }).join("");
+  const preview = pg.tablePreview
+    ? `<div class="database-preview-head"><div><p class="eyebrow">Table preview</p><h3>${esc(pg.tablePreview.schema)}.${esc(pg.tablePreview.table)}</h3><p>${esc((pg.tablePreview.rows || []).length)} row${(pg.tablePreview.rows || []).length === 1 ? "" : "s"}${pg.tablePreview.truncated ? " shown, first 100" : ""}</p></div><button class="button secondary" type="button" data-pg-table-schema="${esc(pg.tablePreview.schema)}" data-pg-table-name="${esc(pg.tablePreview.table)}">Refresh table</button></div>
+      <div class="database-result">${table(pg.tablePreview.columns || [], (pg.tablePreview.rows || []).map(row => `<tr>${row.map(value => `<td class="${value == null ? "database-null" : ""}">${value == null ? "NULL" : esc(value)}</td>`).join("")}</tr>`))}</div>`
+    : empty(tables.length ? "Choose a table to preview up to 100 rows." : "No user tables in PostgreSQL yet. Run a CREATE TABLE query below or refresh.");
+  const statusBanner = pg.error
+    ? `<div class="notice error sqlite-inline-notice">${esc(pg.error)}</div>`
+    : pg.message
+      ? `<div class="notice sqlite-inline-notice">${esc(pg.message)}</div>`
+      : "";
+  const browser = !running
+    ? `<section class="panel">${empty("PostgreSQL is stopped. Start it explicitly to browse tables and run SQL from Server Management.")}<div class="panel-footer"><button class="button" type="button" data-pg-action="start" ${pg.loading ? "disabled" : ""}>Start PostgreSQL</button><button class="button secondary" type="button" data-pg-logs ${pg.loading ? "disabled" : ""}>View logs</button></div></section>`
+    : `<div class="database-browser-grid">
+        <section class="panel database-table-panel">
+          <div class="panel-title-row"><div><h3>Tables</h3><p class="status-copy">${tables.length} table${tables.length === 1 ? "" : "s"}</p></div><button class="button secondary" type="button" data-pg-refresh ${pg.loading ? "disabled" : ""}>Refresh</button></div>
+          <div class="database-table-list">${pg.loading && pg.tables == null ? '<div class="loading compact">Reading PostgreSQL tables...</div>' : (tableItems || empty("No tables found."))}</div>
+        </section>
+        <section class="panel database-preview-panel">
+          ${preview}
+          <div class="sqlite-query-panel">
+            <div class="panel-title-row">
+              <div><h3>PostgreSQL SQL console</h3><p class="status-copy">Executes via SCRAM-authenticated loopback <code>psql</code>.</p></div>
+              <div class="action-row">
+                <button class="button secondary" type="button" data-pg-preset="SELECT version();" ${pg.loading ? "disabled" : ""}>Version</button>
+                <button class="button secondary" type="button" data-pg-preset="SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY 1;" ${pg.loading ? "disabled" : ""}>Databases</button>
+              </div>
+            </div>
+            <label class="field">SQL<textarea class="sqlite-sql-input" rows="4" data-pg-sql ${pg.loading ? "disabled" : ""}>${esc(pg.sql || "")}</textarea></label>
+            <div class="action-row">
+              <button class="button" type="button" data-pg-run ${pg.loading ? "disabled" : ""}>Run SQL</button>
+              <button class="button secondary" type="button" data-pg-logs ${pg.loading ? "disabled" : ""}>Server logs</button>
+            </div>
+            ${pg.queryOutput != null ? `<pre class="log project-log">${esc(pg.queryOutput)}</pre>` : ""}
+          </div>
+        </section>
+      </div>`;
+  const logsPanel = pg.logs != null
+    ? `<div class="database-browser-space"></div><section class="panel"><div class="panel-title-row"><h3>PostgreSQL server logs</h3><button class="button secondary" type="button" data-pg-logs ${pg.loading ? "disabled" : ""}>Refresh logs</button></div><pre class="log project-log">${esc(pg.logs)}</pre></section>`
+    : "";
+  return `<div class="section-head"><div><h2>Database browser</h2><p>Independent PostgreSQL v2 runtime on this Android phone (loopback SCRAM-SHA-256).</p></div>${running ? badge("Running") : badge("Stopped", false)}</div>
+    ${renderDatabaseEngineSwitcher(availability)}
+    <div class="database-browser-space"></div>
+    <section class="panel database-summary">
+      <dl class="facts">
+        <dt>Engine</dt><dd>PostgreSQL (v2 module)</dd>
+        <dt>Version</dt><dd>${esc(runtime?.version || "--")}</dd>
+        <dt>Package</dt><dd><code>${esc(runtime?.packageName || "--")}</code></dd>
+        <dt>Binding</dt><dd>${running ? `127.0.0.1:${esc(runtime?.port || 5432)}` : "Not listening"}</dd>
+        <dt>Access</dt><dd>Loopback only · SCRAM-SHA-256 · Private storage</dd>
+      </dl>
+      <div class="action-row">
+        <button class="button" type="button" data-pg-action="start" ${running || pg.loading ? "disabled" : ""}>Start</button>
+        <button class="button secondary" type="button" data-pg-action="restart" ${!running || pg.loading ? "disabled" : ""}>Restart</button>
+        <button class="button danger" type="button" data-pg-action="stop" ${!running || pg.loading ? "disabled" : ""}>Stop</button>
+      </div>
+    </section>
+    ${statusBanner}
+    <div class="database-browser-space"></div>
+    ${browser}
+    ${logsPanel}`;
+}
+function renderValkeyDatabase(availability) {
+  const vk = state.valkey;
+  const rt = availability.valkey.runtime || {};
+  const running = !!rt.running;
+  const endpoint = rt.port ? `127.0.0.1:${rt.port}` : "127.0.0.1:6379";
+  const banner = vk.error
+    ? `<div class="notice error sqlite-inline-notice">${esc(vk.error)}</div>`
+    : vk.message
+      ? `<div class="notice sqlite-inline-notice">${esc(vk.message)}</div>`
+      : "";
+  const allKeys = vk.keys || [];
+  const q = (vk.search || "").trim().toLowerCase();
+  const filteredKeys = allKeys.filter(item => !q || String(item.key || "").toLowerCase().includes(q));
+  const keyItems = filteredKeys.map(item => {
+    const active = vk.selectedKey?.key === item.key;
+    const ttl = item.ttlSeconds != null && item.ttlSeconds >= 0 ? `${item.ttlSeconds}s` : "No TTL";
+    return `<button class="database-table-item ${active ? "active" : ""}" type="button" data-valkey-select-key="${esc(item.key)}"><span>${esc(item.key)}</span><small>${esc(String(item.type || "string").toUpperCase())} · ${esc(ttl)}</small></button>`;
+  }).join("");
+  const selected = vk.selectedKey;
+  const preview = selected
+    ? `<div class="database-preview-head"><div><p class="eyebrow">${esc(String(selected.type || "string").toUpperCase())}</p><h3>${esc(selected.key)}</h3><p>${selected.ttlSeconds != null && selected.ttlSeconds >= 0 ? `Expires in ${esc(selected.ttlSeconds)}s` : "Persistent (no TTL)"}</p></div><div class="action-row"><button class="button secondary" type="button" data-copy-text="${esc(selected.value || "")}">Copy</button><button class="button danger" type="button" data-valkey-delete="${esc(selected.key)}" ${vk.loading ? "disabled" : ""}>Delete</button></div></div><pre class="log project-log">${esc(selected.value || "(empty)")}</pre>`
+    : empty(allKeys.length ? "Select a key to inspect its value." : "No keys stored yet. Add a key or run SET below.");
+  const presets = ["PING", "DBSIZE", "INFO memory", "SET hello world", "GET hello"]
+    .map(cmd => `<button class="button secondary" type="button" data-valkey-preset="${esc(cmd)}" ${vk.loading ? "disabled" : ""}>${esc(cmd)}</button>`)
+    .join("");
+  const workspace = !running
+    ? `<section class="panel">${empty("Valkey is stopped. Start it to browse keys and run commands on this phone.")}<div class="panel-footer"><button class="button" type="button" data-valkey-action="start" ${vk.loading ? "disabled" : ""}>Start Valkey</button><button class="button secondary" type="button" data-valkey-logs ${vk.loading ? "disabled" : ""}>View logs</button></div></section>`
+    : `<div class="database-browser-grid">
+        <section class="panel database-table-panel">
+          <div class="panel-title-row"><div><h3>Keys</h3><p class="status-copy">${vk.keyCount != null ? `${esc(vk.keyCount)} total` : `${allKeys.length} loaded`}</p></div><button class="button secondary" type="button" data-valkey-refresh ${vk.loading ? "disabled" : ""}>Refresh</button></div>
+          <label class="field database-search">Filter keys<input type="search" placeholder="Search keys" value="${esc(vk.search || "")}" data-valkey-search></label>
+          <div class="database-table-list">${vk.loading && !vk.keys ? '<div class="loading compact">Scanning keys...</div>' : (keyItems || empty(q ? `No keys match "${q}".` : "No keys found."))}</div>
+        </section>
+        <section class="panel database-preview-panel">
+          ${preview}
+          <div class="database-browser-space"></div>
+          <div class="panel-title-row"><div><h3>Set string key</h3></div></div>
+          <div class="sqlite-toolbar">
+            <label class="field">Key<input type="text" placeholder="session:demo" value="${esc(vk.newKey || "")}" data-valkey-key ${vk.loading ? "disabled" : ""}></label>
+            <label class="field">Value<input type="text" placeholder="hello" value="${esc(vk.newValue || "")}" data-valkey-value ${vk.loading ? "disabled" : ""}></label>
+            <label class="field">TTL sec (optional)<input type="number" min="1" placeholder="60" value="${esc(vk.newTtl || "")}" data-valkey-ttl ${vk.loading ? "disabled" : ""}></label>
+          </div>
+          <div class="action-row" style="margin-top:10px;"><button class="button" type="button" data-valkey-set ${vk.loading ? "disabled" : ""}>Save key</button></div>
+        </section>
+      </div>
+      <div class="database-browser-space"></div>
+      <section class="panel">
+        <div class="panel-title-row"><div><h3>Command console</h3><p class="status-copy">Safe allowlisted RESP2 commands</p></div></div>
+        <div class="action-row" style="margin-bottom:10px;">${presets}</div>
+        <div class="sqlite-toolbar">
+          <label class="field" style="flex:1;">Command<input type="text" placeholder="PING" value="${esc(vk.cmd || "")}" data-valkey-cmd ${vk.loading ? "disabled" : ""}></label>
+        </div>
+        <div class="action-row" style="margin-top:10px;">
+          <button class="button" type="button" data-valkey-run-cmd ${vk.loading ? "disabled" : ""}>Run command</button>
+          <button class="button secondary" type="button" data-valkey-logs ${vk.loading ? "disabled" : ""}>Refresh logs</button>
+          ${vk.cmdOutput != null ? `<button class="button secondary" type="button" data-copy-text="${esc(vk.cmdOutput)}">Copy output</button>` : ""}
+        </div>
+        ${vk.cmdOutput != null ? `<p class="status-copy" style="margin-top:8px;">${vk.cmdElapsedMs != null ? `Completed in ${esc(vk.cmdElapsedMs)} ms` : "Output"}</p><pre class="log project-log">${esc(vk.cmdOutput)}</pre>` : ""}
+      </section>`;
+  const logsBlock = vk.logs != null
+    ? `<div class="database-browser-space"></div><section class="panel"><div class="panel-title-row"><div><h3>Valkey logs</h3></div><button class="button secondary" type="button" data-valkey-logs ${vk.loading ? "disabled" : ""}>Refresh</button></div><pre class="log project-log">${esc(vk.logs || "No Valkey log output yet.")}</pre></section>`
+    : "";
+  return `<div class="section-head"><div><h2>Valkey</h2><p>In-memory Redis-compatible key-value server on this Android phone.</p></div>${running ? badge("Running") : badge("Stopped", false)}</div>
+    ${renderDatabaseEngineSwitcher(availability)}
+    <div class="database-browser-space"></div>
+    ${banner}
+    <section class="panel database-summary">
+      <dl class="facts">
+        <dt>Engine</dt><dd>Valkey ${esc(rt.version || "9.2.1")}</dd>
+        <dt>Binding</dt><dd>${running ? `<code>${esc(endpoint)}</code>` : "Not listening"}</dd>
+        <dt>Keys</dt><dd>${vk.keyCount != null ? esc(vk.keyCount) : "--"}</dd>
+        <dt>Memory</dt><dd>${vk.usedMemoryHuman ? esc(vk.usedMemoryHuman) : (rt.memoryMb != null ? `${esc(rt.memoryMb)} MB` : "--")}</dd>
+        <dt>Access</dt><dd>Loopback only · password-protected</dd>
+      </dl>
+      <div class="action-row">
+        <button class="button" type="button" data-valkey-action="start" ${running || vk.loading ? "disabled" : ""}>Start</button>
+        <button class="button secondary" type="button" data-valkey-action="restart" ${!running || vk.loading ? "disabled" : ""}>Restart</button>
+        <button class="button danger" type="button" data-valkey-action="stop" ${!running || vk.loading ? "disabled" : ""}>Stop</button>
+      </div>
+    </section>
+    <div class="database-browser-space"></div>
+    ${workspace}${logsBlock}`;
 }
 function renderDatabase() {
   const database = state.data.database || {};
