@@ -1266,20 +1266,87 @@ private fun CleanNavigationItem(
         modifier = modifier
             .height(50.dp)
             .clickable(onClick = onClick),
-        color = if (selected) OxbloodSoft else Color.Transparent,
-        contentColor = if (selected) Oxblood else MutedText,
-        shape = RoundedCornerShape(6.dp),
+        color = if (selected) LinkoraTheme.colors.brandSoft else Color.Transparent,
+        contentColor = if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
+        shape = RoundedCornerShape(8.dp),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(
                 text = label,
                 modifier = Modifier.padding(top = 2.dp),
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SystemSectionLabel(
+    label: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, start = 2.dp, end = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label.uppercase(),
+            color = LinkoraTheme.colors.textSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+        )
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel,
+                modifier = Modifier.clickable(onClick = onAction),
+                color = LinkoraTheme.colors.brand,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SystemTelemetryTile(
+    label: String,
+    value: String,
+    highlight: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        color = LinkoraTheme.colors.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+            Text(
+                text = label.uppercase(),
+                color = LinkoraTheme.colors.textSecondary,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+            )
+            Text(
+                text = value,
+                modifier = Modifier.padding(top = 3.dp),
+                color = if (highlight) LinkoraTheme.colors.success else LinkoraTheme.colors.textPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
