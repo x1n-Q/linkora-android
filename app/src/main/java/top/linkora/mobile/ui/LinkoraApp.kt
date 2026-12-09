@@ -1357,11 +1357,26 @@ private fun CleanProjectsScreen(
     projectState: ProjectWorkspaceState,
     nodeRuntimeState: NodeRuntimeState,
     phpRuntimeState: PhpRuntimeState,
+    mariaDbRuntimeState: MariaDbRuntimeState,
+    valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState = top.linkora.mobile.valkey.ValkeyRuntimeState(),
+    runtimePackState: RuntimePackUiState,
+    localNetworkUrl: String?,
     serverManagementAvailable: Boolean,
     pcControlState: PcControlUiState,
+    databaseHubSnapshot: DatabaseHubSnapshot,
+    discoveredV2Runtimes: List<top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider>,
     installedExtensions: List<MarketplaceInstalledItem>,
     installedExtensionCount: Int,
     onOpenProject: () -> Unit,
+    onOpenProjectLogs: () -> Unit,
+    onPreviewProject: () -> Unit,
+    onStartProject: () -> Unit,
+    onStopProject: () -> Unit,
+    onToggleMariaDb: (Boolean) -> Unit,
+    onToggleValkey: (Boolean) -> Unit = {},
+    onOpenDatabases: () -> Unit,
+    onOpenExternalDatabaseProvider: (top.linkora.mobile.database.DatabaseProviderCard) -> Unit,
+    onOpenV2Runtime: (top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider) -> Unit,
     onNewProject: () -> Unit,
     onOpenFolder: () -> Unit,
     onRetryProject: () -> Unit,
@@ -1369,24 +1384,61 @@ private fun CleanProjectsScreen(
     onOpenPcControl: () -> Unit,
     onOpenExtension: (MarketplaceInstalledItem) -> Unit,
     onCustomizeExtensions: () -> Unit,
+    onOpenModules: () -> Unit,
 ) {
     val workspace = (projectState as? ProjectWorkspaceState.Ready)?.workspace
     val running = when (workspace?.kind) {
         ProjectKind.Static -> true
         ProjectKind.Node -> nodeRuntimeState.isRunning
         ProjectKind.Php -> phpRuntimeState.isRunning
-        null -> false
+        null -> phpRuntimeState.isRunning || nodeRuntimeState.isRunning
     }
+    val memoryMb = when (workspace?.kind) {
+        ProjectKind.Node -> nodeRuntimeState.memoryMb
+        ProjectKind.Php -> phpRuntimeState.memoryMb
+        else -> phpRuntimeState.memoryMb ?: nodeRuntimeState.memoryMb
+    }
+    val context = LocalContext.current
+    val homePrefs = remember(context) { context.getSharedPreferences("linkora_ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var runtimesExpanded by rememberSaveable {
+        mutableStateOf(homePrefs.getBoolean("home_runtimes_expanded", true))
+    }
+    val portLabel = when {
+        !running -> "Idle"
+        workspace != null -> ":${workspace.localUrl.substringAfterLast(':').substringBefore('/')}"
+        phpRuntimeState.isRunning -> ":8787"
+        nodeRuntimeState.isRunning -> ":3000"
+        else -> "Running"
+    }
+    val lanHost = pcControlState.lanAddress
+        ?: localNetworkUrl?.removePrefix("http://")?.substringBefore(':')
+    val lanShort = lanHost?.let { host ->
+        val parts = host.split('.')
+        if (parts.size == 4) ".${parts[2]}.${parts[3]}" else host
+    } ?: "Local"
+    val mariaDbReady = runtimePackState.mariaDb.state == RuntimePackState.Ready
+    val mariaDbHost = mariaDbRuntimeState.credentials?.host ?: "127.0.0.1"
+    val mariaDbPort = mariaDbRuntimeState.credentials?.port ?: 3307
+    val valkeyReady = runtimePackState.valkey.state == RuntimePackState.Ready
+    val dynamicDbProviders = databaseHubSnapshot.readyProviders.filter { provider ->
+        provider.id != DatabaseProviderHub.PROVIDER_SQLITE &&
+            provider.id != DatabaseProviderHub.PROVIDER_MARIADB &&
+            provider.id != DatabaseProviderHub.PROVIDER_VALKEY
+    }
+    val dynamicDbPackages = dynamicDbProviders.map { it.packageName }.toSet()
+    val standaloneV2Runtimes = discoveredV2Runtimes.filter { it.packageName !in dynamicDbPackages }
+    val dbCapable = databaseHubSnapshot.readyProviders.isNotEmpty()
+    val hasServices = serverManagementAvailable || mariaDbReady || valkeyReady || dynamicDbProviders.isNotEmpty()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Projects", style = MaterialTheme.typography.headlineLarge)
