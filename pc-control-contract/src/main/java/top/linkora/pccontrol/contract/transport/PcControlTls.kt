@@ -255,3 +255,132 @@ object PcControlTls {
             derSequence(basicConstraintsExt, keyUsageExt, extKeyUsageExt, sanExt),
         )
 
+        val tbsCert = derSequence(
+            derExplicitTag(0, derInteger(BigInteger.valueOf(2))), // v3
+            derInteger(serial),
+            sigAlgId,
+            name,
+            validity,
+            name,
+            spki,
+            extensions,
+        )
+
+        val signatureBytes = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(keyPair.private, random)
+            update(tbsCert)
+        }.sign()
+
+        val fullCertDer = derSequence(
+            tbsCert,
+            sigAlgId,
+            derBitString(signatureBytes, unusedBits = 0),
+        )
+        return CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(fullCertDer)) as X509Certificate
+    }
+
+    private fun derExtension(oid: IntArray, critical: Boolean, value: ByteArray): ByteArray =
+        if (critical) {
+            derSequence(derOid(oid), byteArrayOf(0x01, 0x01, 0xFF.toByte()), derOctetString(value))
+        } else {
+            derSequence(derOid(oid), derOctetString(value))
+        }
+
+    private fun derSequence(vararg elements: ByteArray): ByteArray =
+        derWrap(0x30, concat(*elements))
+
+    private fun derSet(vararg elements: ByteArray): ByteArray =
+        derWrap(0x31, concat(*elements))
+
+    private fun derExplicitTag(tagNumber: Int, inner: ByteArray): ByteArray =
+        derWrap(0xA0 or tagNumber, inner)
+
+    private fun derContextPrimitive(tagNumber: Int, value: ByteArray): ByteArray =
+        derWrap(0x80 or tagNumber, value)
+
+    private fun derInteger(value: BigInteger): ByteArray =
+        derWrap(0x02, value.toByteArray())
+
+    private fun derOctetString(bytes: ByteArray): ByteArray =
+        derWrap(0x04, bytes)
+
+    private fun derUtf8String(text: String): ByteArray =
+        derWrap(0x0C, text.toByteArray(Charsets.UTF_8))
+
+    private fun derBitString(bytes: ByteArray, unusedBits: Int): ByteArray {
+        val out = ByteArray(bytes.size + 1)
+        out[0] = unusedBits.toByte()
+        bytes.copyInto(out, 1)
+        return derWrap(0x03, out)
+    }
+
+    private fun derTime(date: Date): ByteArray {
+        val utc = TimeZone.getTimeZone("UTC")
+        val yearFormat = SimpleDateFormat("yyyy", Locale.US).apply { timeZone = utc }
+        val year = yearFormat.format(date).toInt()
+        return if (year in 1950..2049) {
+            val fmt = SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US).apply { timeZone = utc }
+            derWrap(0x17, fmt.format(date).toByteArray(Charsets.US_ASCII))
+        } else {
+            val fmt = SimpleDateFormat("yyyyMMddHHmmss'Z'", Locale.US).apply { timeZone = utc }
+            derWrap(0x18, fmt.format(date).toByteArray(Charsets.US_ASCII))
+        }
+    }
+
+    private fun derOid(arcs: IntArray): ByteArray {
+        require(arcs.size >= 2)
+        val out = ByteArrayOutputStream()
+        out.write(arcs[0] * 40 + arcs[1])
+        for (i in 2 until arcs.size) {
+            var v = arcs[i]
+            val stack = IntArray(5)
+            var len = 0
+            stack[len++] = v and 0x7F
+            v = v ushr 7
+            while (v > 0) {
+                stack[len++] = (v and 0x7F) or 0x80
+                v = v ushr 7
+            }
+            for (j in len - 1 downTo 0) out.write(stack[j])
+        }
+        return derWrap(0x06, out.toByteArray())
+    }
+
+    private fun derWrap(tag: Int, content: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(content.size + 6)
+        out.write(tag)
+        val len = content.size
+        when {
+            len < 0x80 -> out.write(len)
+            len <= 0xFF -> {
+                out.write(0x81)
+                out.write(len)
+            }
+            len <= 0xFFFF -> {
+                out.write(0x82)
+                out.write(len ushr 8)
+                out.write(len and 0xFF)
+            }
+            else -> {
+                out.write(0x83)
+                out.write(len ushr 16)
+                out.write((len ushr 8) and 0xFF)
+                out.write(len and 0xFF)
+            }
+        }
+        out.write(content)
+        return out.toByteArray()
+    }
+
+    private fun concat(vararg parts: ByteArray): ByteArray {
+        val total = parts.sumOf { it.size }
+        val out = ByteArray(total)
+        var offset = 0
+        for (part in parts) {
+            part.copyInto(out, offset)
+            offset += part.size
+        }
+        return out
+    }
+}
