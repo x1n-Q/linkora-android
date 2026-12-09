@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +87,7 @@ data class MarketplaceInstalledItem(
 )
 
 private enum class MarketplaceSection(val label: String) {
-    Discover("Discover"),
+    Discover("All"),
     Runtimes("Runtimes"),
     Extensions("Extensions"),
     Installed("Installed"),
@@ -105,6 +106,13 @@ private data class MarketplacePalette(
     val warning: Color,
 )
 
+private fun MarketplaceListing.isInstalledIn(installed: List<MarketplaceInstalledItem>): Boolean =
+    installed.any { item ->
+        item.id == id ||
+            item.packageName == id ||
+            (packageName != null && item.packageName == packageName)
+    }
+
 @Composable
 fun MarketplaceScreen(
     state: MarketplaceUiState,
@@ -114,6 +122,7 @@ fun MarketplaceScreen(
     onRefresh: () -> Unit,
     onInstall: (MarketplaceListing) -> Unit,
     onOpen: (MarketplaceListing, MarketplaceInstalledItem) -> Unit,
+    onOpenInstalled: (MarketplaceInstalledItem) -> Unit = {},
 ) {
     val colors = marketplacePalette(MaterialTheme.colorScheme)
     MarketplaceSystemBars(colors.background.luminance() < 0.5f)
@@ -124,7 +133,11 @@ fun MarketplaceScreen(
     val catalog = (state as? MarketplaceUiState.Ready)?.catalog
     val selected = catalog?.modules?.firstOrNull { it.id == selectedId }
     val selectedInstalled = selected?.let { listing ->
-        installed.firstOrNull { it.id == listing.id || it.packageName == listing.packageName }
+        installed.firstOrNull {
+            it.id == listing.id ||
+                it.packageName == listing.id ||
+                (listing.packageName != null && it.packageName == listing.packageName)
+        }
     }
     BackHandler(enabled = selected != null) { selectedId = null }
 
@@ -136,7 +149,7 @@ fun MarketplaceScreen(
         when {
             selected != null -> MarketplaceDetails(
                 listing = selected,
-                installed = installed.any { it.id == selected.id || it.packageName == selected.id },
+                installed = selected.isInstalledIn(installed),
                 installable = selected.id in installableIds,
                 installing = selected.id in installingIds,
                 installedOpenAction = selectedInstalled?.openAction,
@@ -154,6 +167,7 @@ fun MarketplaceScreen(
                 onQueryChange = { query = it },
                 onSectionChange = { sectionName = it.name },
                 onSelect = { selectedId = it.id },
+                onOpenInstalled = onOpenInstalled,
                 onRefresh = onRefresh,
             )
         }
@@ -170,17 +184,18 @@ private fun MarketplaceCatalog(
     onQueryChange: (String) -> Unit,
     onSectionChange: (MarketplaceSection) -> Unit,
     onSelect: (MarketplaceListing) -> Unit,
+    onOpenInstalled: (MarketplaceInstalledItem) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val catalog = (state as? MarketplaceUiState.Ready)?.catalog
-    val installedIds = installed.flatMap { listOf(it.id, it.packageName) }.toSet()
+    val remoteWarning = (state as? MarketplaceUiState.Ready)?.remoteCatalogWarning
     val normalizedQuery = query.trim().lowercase()
     val visible = catalog?.modules.orEmpty().filter { listing ->
         val typeMatches = when (section) {
             MarketplaceSection.Discover -> true
             MarketplaceSection.Runtimes -> listing.type == MarketplaceModuleType.Runtime
             MarketplaceSection.Extensions -> listing.type == MarketplaceModuleType.Extension
-            MarketplaceSection.Installed -> listing.id in installedIds
+            MarketplaceSection.Installed -> listing.isInstalledIn(installed)
         }
         val queryMatches = normalizedQuery.isEmpty() || listOf(
             listing.name,
@@ -193,23 +208,28 @@ private fun MarketplaceCatalog(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
                     painter = painterResource(R.drawable.ic_linkora_mark),
                     contentDescription = "Linkora",
-                    modifier = Modifier.size(width = 25.dp, height = 34.dp),
+                    modifier = Modifier.size(width = 20.dp, height = 26.dp),
                 )
                 Text(
-                    "Linkora Marketplace",
+                    "Modules",
                     modifier = Modifier.padding(start = 9.dp).weight(1f),
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                 )
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh marketplace")
+                IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Refresh modules",
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -219,23 +239,31 @@ private fun MarketplaceCatalog(
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Search runtimes and extensions") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                shape = RoundedCornerShape(8.dp),
+                placeholder = { Text("Search runtimes & extensions", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                shape = RoundedCornerShape(10.dp),
             )
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = colors.elevated,
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(1.dp, colors.border),
             ) {
-                MarketplaceSection.entries.forEach { candidate ->
-                    MarketplaceTab(
-                        label = candidate.label,
-                        selected = candidate == section,
-                        colors = colors,
-                        onClick = { onSectionChange(candidate) },
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    MarketplaceSection.entries.forEach { candidate ->
+                        MarketplaceTab(
+                            label = candidate.label,
+                            selected = candidate == section,
+                            colors = colors,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSectionChange(candidate) },
+                        )
+                    }
                 }
             }
         }
