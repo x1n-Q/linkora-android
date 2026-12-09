@@ -2657,6 +2657,191 @@ function render() {
   document.body.classList.remove("menu-open");
 }
 
+async function valkeyPost(payload) {
+  if (!state.online) throw new Error("Phone is disconnected. Click Reconnect first.");
+  return request("/api/valkey/action", {
+    method: "POST",
+    headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+async function waitForValkeyState(expectedRunning, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 400));
+    try {
+      const res = await valkeyPost({ action: "status" });
+      if (!!res.running === expectedRunning) return res;
+    } catch (_) {
+      // retry until deadline
+    }
+  }
+  return null;
+}
+
+async function runValkeyServerAction(action) {
+  if (state.valkey.loading || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = `valkey:${action}`;
+  state.valkey.loading = true;
+  state.valkey.error = null;
+  state.valkey.message = null;
+  render();
+  try {
+    await valkeyPost({ action });
+    const expectedRunning = action === "stop" ? false : true;
+    const settled = await waitForValkeyState(expectedRunning);
+    await refresh(true);
+    if (expectedRunning && settled?.running) {
+      state.valkey.message = `Valkey is running on ${settled.endpoint || "127.0.0.1:6379"}.`;
+      await loadValkeyKeys(false, true);
+    } else if (!expectedRunning) {
+      state.valkey.keys = null;
+      state.valkey.selectedKey = null;
+      state.valkey.keyCount = null;
+      state.valkey.usedMemoryHuman = null;
+      state.valkey.message = "Valkey stopped.";
+    } else {
+      state.valkey.error = "Valkey did not reach running state yet. Check logs.";
+    }
+  } catch (err) {
+    state.valkey.error = err.message || `Valkey ${action} failed.`;
+  } finally {
+    state.pendingAction = null;
+    state.valkey.loading = false;
+    render();
+  }
+}
+
+async function loadValkeyKeys(showBanner = false, skipBusyGuard = false) {
+  if (!skipBusyGuard && state.valkey.loading) return;
+  if (!state.online) return;
+  state.valkey.loading = true;
+  if (showBanner) { state.valkey.error = null; state.valkey.message = null; }
+  render();
+  try {
+    const res = await valkeyPost({ action: "keys", pattern: "*", limit: 100 });
+    state.valkey.keys = Array.isArray(res.keys) ? res.keys : [];
+    state.valkey.keyCount = res.keyCount ?? state.valkey.keys.length;
+    state.valkey.usedMemoryHuman = res.usedMemoryHuman || null;
+    state.valkey.error = null;
+  } catch (err) {
+    state.valkey.error = err.message || "Could not scan Valkey keys.";
+  } finally {
+    state.valkey.loading = false;
+    render();
+  }
+}
+
+async function inspectValkeyKey(key) {
+  if (!key || state.valkey.loading) return;
+  state.valkey.loading = true;
+  state.valkey.error = null;
+  render();
+  try {
+    const res = await valkeyPost({ action: "get", key });
+    state.valkey.selectedKey = {
+      key: res.key,
+      type: res.type,
+      ttlSeconds: res.ttlSeconds,
+      value: res.value,
+    };
+  } catch (err) {
+    state.valkey.error = err.message || "Could not inspect key.";
+  } finally {
+    state.valkey.loading = false;
+    render();
+  }
+}
+
+async function saveValkeyKey() {
+  if (state.valkey.loading) return;
+  const key = (state.valkey.newKey || "").trim();
+  if (!key) { state.valkey.error = "Enter a key name."; render(); return; }
+  const ttlNum = parseInt(String(state.valkey.newTtl || "").trim(), 10);
+  const payload = { action: "set", key, value: state.valkey.newValue || "" };
+  if (Number.isFinite(ttlNum) && ttlNum > 0) payload.ttlSeconds = ttlNum;
+  state.valkey.loading = true;
+  state.valkey.error = null;
+  state.valkey.message = null;
+  render();
+  try {
+    const res = await valkeyPost(payload);
+    state.valkey.newKey = "";
+    state.valkey.newValue = "";
+    state.valkey.newTtl = "";
+    state.valkey.message = res.message || `Saved key "${key}".`;
+    await loadValkeyKeys(false, true);
+    const detail = await valkeyPost({ action: "get", key });
+    state.valkey.selectedKey = { key: detail.key, type: detail.type, ttlSeconds: detail.ttlSeconds, value: detail.value };
+  } catch (err) {
+    state.valkey.error = err.message || "Could not save key.";
+  } finally {
+    state.valkey.loading = false;
+    render();
+  }
+}
+
+async function deleteValkeyKey(key) {
+  if (!key || state.valkey.loading) return;
+  state.valkey.loading = true;
+  state.valkey.error = null;
+  state.valkey.message = null;
+  render();
+  try {
+    const res = await valkeyPost({ action: "delete", key });
+    if (state.valkey.selectedKey?.key === key) state.valkey.selectedKey = null;
+    state.valkey.message = res.message || `Deleted key "${key}".`;
+    await loadValkeyKeys(false, true);
+  } catch (err) {
+    state.valkey.error = err.message || "Could not delete key.";
+  } finally {
+    state.valkey.loading = false;
+    render();
+  }
+}
+
+async function runValkeyCommand(overrideCmd = null) {
+  if (state.valkey.loading) return;
+  const cmd = (overrideCmd != null ? overrideCmd : (state.valkey.cmd || "")).trim();
+  if (overrideCmd != null) state.valkey.cmd = overrideCmd;
+  if (!cmd) { state.valkey.error = "Enter a Valkey command."; render(); return; }
+  state.valkey.loading = true;
+  state.valkey.error = null;
+  state.valkey.message = null;
+  render();
+  try {
+    const res = await valkeyPost({ action: "command", command: cmd });
+    state.valkey.cmdOutput = res.output ?? "";
+    state.valkey.cmdElapsedMs = res.elapsedMs ?? null;
+    if (/^(SET|DEL|EXPIRE|INCR|DECR|HSET|LPUSH|RPUSH|SADD)\b/i.test(cmd)) {
+      await loadValkeyKeys(false, true);
+    }
+  } catch (err) {
+    state.valkey.error = err.message || "Command failed.";
+  } finally {
+    state.valkey.loading = false;
+    render();
+  }
+}
+
+async function loadValkeyLogs() {
+  if (state.valkey.loading) return;
+  state.valkey.loading = true;
+  state.valkey.error = null;
+  render();
+  try {
+    const res = await valkeyPost({ action: "logs" });
+    state.valkey.logs = Array.isArray(res.lines) ? res.lines.join("\n") : "";
+  } catch (err) {
+    state.valkey.error = err.message || "Could not load Valkey logs.";
+  } finally {
+    state.valkey.loading = false;
+    render();
+  }
+}
+
 async function runAction(action, button) {
   button.disabled = true;
   try {
