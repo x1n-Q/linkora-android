@@ -3811,21 +3811,44 @@ view.addEventListener("input", event => {
     button.hidden = !!query && !button.dataset.databaseTable.toLowerCase().includes(query);
   });
 });
+view.addEventListener("change", event => {
+  if (event.target.matches("[data-panel-tls-verified]")) {
+    state.panelAuth.tlsVerified = !!event.target.checked;
+    if (state.panelAuth.tlsVerified) state.panelAuth.error = null;
+    render();
+    return;
+  }
+  if (event.target.matches("[data-logs-source]")) {
+    state.logsUi.source = event.target.value || "all";
+    render();
+  }
+});
 document.querySelector("#refresh").addEventListener("click", async () => {
   await refresh(false);
-  if (state.view === "project") await loadPublishing(true);
-  if (state.view === "database") await loadDatabaseTables(true);
+  if (!state.panelAuth.authenticated) return;
+  if (state.view === "project") {
+    if (state.projectKind && state.projectKind.startsWith("v2:")) {
+      await loadV2ProjectDetails(state.projectKind.slice(3), true);
+    } else {
+      await loadPublishing(true);
+    }
+  }
+  if (state.view === "database") {
+    if (state.databaseEngine === "sqlite") await loadSqliteDatabases(true);
+    else if (state.databaseEngine === "postgresql") await loadPostgresTables(true);
+    else await loadDatabaseTables(true);
+  }
 });
 document.querySelector("#menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
-themeToggle.addEventListener("click", () => {
-  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
-});
-const followSystemTheme = event => {
-  try {
-    if (!localStorage.getItem("linkora-panel-theme")) applyTheme(event.matches ? "dark" : "light");
-  } catch (_) {
-    applyTheme(event.matches ? "dark" : "light");
-  }
+if (themeSwitcher) {
+  themeSwitcher.addEventListener("click", event => {
+    const btn = event.target.closest("[data-theme-mode]");
+    if (!btn) return;
+    applyTheme(btn.dataset.themeMode, true);
+  });
+}
+const followSystemTheme = () => {
+  if (readThemeMode() === "system") applyTheme("system", false);
 };
 if (typeof systemTheme.addEventListener === "function") systemTheme.addEventListener("change", followSystemTheme);
 else if (typeof systemTheme.addListener === "function") systemTheme.addListener(followSystemTheme);
