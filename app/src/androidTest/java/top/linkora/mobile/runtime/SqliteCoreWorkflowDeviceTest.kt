@@ -1207,3 +1207,71 @@ class SqliteCoreWorkflowDeviceTest {
             assertEquals(403, oldCodeAStatus)
             assertEquals("panel_pairing_closed", oldCodeAJson.getString("error"))
 
+            // 2. Toggle Use HTTPS OFF -> fresh controller (restart) -> ON (same TLS fingerprint)
+            val winB = afterReenableA.openPairingWindow(allowManagement = true)
+            val (pairBStatus, pairBJson) = callOn(
+                afterReenableA,
+                PcControlPaths.PANEL_AUTH_PAIR,
+                JSONObject().put("code", winB.code).put("clientName", "RestartHttps"),
+                top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(200, pairBStatus)
+            val tokenB = pairBJson.getString("sessionToken")
+            val staleCodeB = afterReenableA.openPairingWindow(allowManagement = true).code
+
+            assertTrue(afterReenableA.setUseHttps(false))
+            val restartedB = PcControlTransportController(context)
+            assertFalse(restartedB.panelSecurityConfig().useHttps)
+            assertEquals("", restartedB.listener().tlsFingerprint)
+            assertTrue(restartedB.panelSessions().isEmpty())
+            assertTrue(restartedB.activePairingWindow() == null)
+
+            assertTrue(restartedB.setUseHttps(true))
+            val afterReenableB = PcControlTransportController(context)
+            afterReenableB.handleListenerState(
+                PcControlRelay.encodeListenerState(
+                    PcControlRelay.ListenerState(
+                        state = "listening",
+                        address = "192.168.100.69",
+                        reason = "",
+                        tlsFingerprint = tlsFp,
+                        transportScheme = "https",
+                    ),
+                ),
+            )
+            val (oldSessionBStatus, oldSessionBJson) = callOn(
+                afterReenableB,
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, tokenB),
+            )
+            assertEquals(401, oldSessionBStatus)
+            assertEquals("panel_session_revoked", oldSessionBJson.getString("error"))
+
+            val (oldCodeBStatus, oldCodeBJson) = callOn(
+                afterReenableB,
+                PcControlPaths.PANEL_AUTH_PAIR,
+                JSONObject().put("code", staleCodeB).put("clientName", "StaleCodeB"),
+                top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(403, oldCodeBStatus)
+            assertEquals("panel_pairing_closed", oldCodeBJson.getString("error"))
+        } finally {
+            val cleanup = PcControlTransportController(context)
+            cleanup.setUseHttps(priorConfig.useHttps)
+            cleanup.setRequireBrowserPairing(priorConfig.requirePairing)
+            cleanup.handleListenerState(
+                PcControlRelay.encodeListenerState(
+                    PcControlRelay.ListenerState(
+                        state = priorListener.state,
+                        address = priorListener.address,
+                        reason = priorListener.reason,
+                        tlsFingerprint = priorListener.tlsFingerprint,
+                        transportScheme = priorListener.transportScheme,
+                    ),
+                ),
+            )
+            sessionStore.setEnabled(priorEnabled)
+        }
+    }
+}
