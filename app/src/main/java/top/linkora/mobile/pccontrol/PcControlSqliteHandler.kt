@@ -125,3 +125,119 @@ internal class PcControlSqliteHandler(
         )
     }
 
+    private fun handleListTables(body: String): PanelSqliteResult = executeGuarded(
+        auditType = PcControlAuditTypes.READ,
+        subject = "sqlite:tables",
+    ) {
+        val json = parseBody(body)
+        val kind = parseProjectKind(json.optString("kind"))
+        val database = json.optString("database")
+        val result = repository.listTables(kind = kind, relativePath = database, limits = limits)
+        PcControlJson.obj(
+            "kind" to PcControlJson.string(kind.id),
+            "database" to PcControlJson.string(result.databasePath),
+            "tables" to PcControlJson.array(
+                result.tables.map { table ->
+                    PcControlJson.obj(
+                        "name" to PcControlJson.string(table.name),
+                        "type" to PcControlJson.string(table.type),
+                    )
+                },
+            ),
+            "limited" to PcControlJson.bool(result.limited),
+            "durationMs" to PcControlJson.num(result.durationMs),
+        )
+    }
+
+    private fun handleReadTable(body: String): PanelSqliteResult = executeGuarded(
+        auditType = PcControlAuditTypes.READ,
+        subject = "sqlite:table",
+    ) {
+        val json = parseBody(body)
+        val kind = parseProjectKind(json.optString("kind"))
+        val database = json.optString("database")
+        val table = json.optString("table")
+        val preview = repository.readTable(
+            kind = kind,
+            relativePath = database,
+            tableName = table,
+            limits = limits,
+        )
+        val columnsJson = preview.columns.map { col ->
+            PcControlJson.obj(
+                "name" to PcControlJson.string(col.name),
+                "type" to PcControlJson.string(col.type),
+            )
+        }
+        val (boundedRows, payloadTruncated) = boundRowPayloads(
+            columnsJson = columnsJson,
+            rows = preview.rows,
+        )
+        PcControlJson.obj(
+            "kind" to PcControlJson.string(kind.id),
+            "database" to PcControlJson.string(preview.databasePath),
+            "table" to PcControlJson.string(preview.tableName),
+            "columns" to PcControlJson.array(columnsJson),
+            "rows" to PcControlJson.array(boundedRows),
+            "truncated" to PcControlJson.bool(preview.truncated || payloadTruncated),
+            "rowLimit" to PcControlJson.num(limits.maxRows.toLong()),
+            "columnLimit" to PcControlJson.num(limits.maxColumns.toLong()),
+            "durationMs" to PcControlJson.num(preview.durationMs),
+        )
+    }
+
+    private fun handleRunQuery(body: String): PanelSqliteResult {
+        val json = try {
+            parseBody(body)
+        } catch (error: IllegalArgumentException) {
+            return PanelSqliteResult(
+                status = 400,
+                body = errorJson("panel_sqlite_invalid", error.message ?: "Invalid SQLite request."),
+                auditType = PcControlAuditTypes.REJECTED,
+                auditOutcome = PcControlAuditOutcomes.ERROR,
+                auditSubject = "sqlite:query",
+            )
+        }
+        val allowWrite = json.optBoolean("allowWrite", false)
+        val writeConfirmed = json.optBoolean("writeConfirmed", false)
+        val auditType = if (allowWrite) PcControlAuditTypes.COMMAND else PcControlAuditTypes.READ
+        return executeGuarded(
+            auditType = auditType,
+            subject = if (allowWrite) "sqlite:query:write" else "sqlite:query:read",
+        ) {
+            val kind = parseProjectKind(json.optString("kind"))
+            val database = json.optString("database")
+            val sql = json.optString("sql")
+            if (allowWrite && !writeConfirmed) {
+                throw SqlitePolicyException(
+                    "Confirm write mode explicitly before running SQLite write statements.",
+                )
+            }
+            val mode = if (allowWrite) SqliteAccessMode.ReadWrite else SqliteAccessMode.ReadOnly
+            val result = repository.runQuery(
+                kind = kind,
+                relativePath = database,
+                rawSql = sql,
+                mode = mode,
+                limits = limits,
+            )
+            val columnsJson = result.columns.map(PcControlJson::string)
+            val (boundedRows, payloadTruncated) = boundRowPayloads(
+                columnsJson = columnsJson,
+                rows = result.rows,
+            )
+            PcControlJson.obj(
+                "kind" to PcControlJson.string(kind.id),
+                "database" to PcControlJson.string(result.databasePath),
+                "readOnly" to PcControlJson.bool(result.readOnly),
+                "columns" to PcControlJson.array(columnsJson),
+                "rows" to PcControlJson.array(boundedRows),
+                "truncated" to PcControlJson.bool(result.truncated || payloadTruncated),
+                "rowLimit" to PcControlJson.num(limits.maxRows.toLong()),
+                "columnLimit" to PcControlJson.num(limits.maxColumns.toLong()),
+                "durationMs" to PcControlJson.num(result.durationMs),
+                "message" to PcControlJson.string(result.message),
+            )
+        }
+    }
+
