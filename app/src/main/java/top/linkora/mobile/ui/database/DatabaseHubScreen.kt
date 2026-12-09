@@ -367,3 +367,182 @@ private fun ProjectScopeSelectorCard(
     }
 }
 
+@Composable
+private fun ReadyProviderCard(
+    provider: DatabaseProviderCard,
+    selectedProjectKind: ProjectKind,
+    mariaDbRuntimeState: MariaDbRuntimeState,
+    valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState,
+    onOpenSqlite: () -> Unit,
+    onStartMariaDb: () -> Unit,
+    onRestartMariaDb: () -> Unit,
+    onStopMariaDb: () -> Unit,
+    onOpenMariaDbExplorer: () -> Unit,
+    onStartValkey: () -> Unit,
+    onRestartValkey: () -> Unit,
+    onStopValkey: () -> Unit,
+    onOpenValkeyExplorer: () -> Unit,
+    onOpenExternalProvider: () -> Unit = {},
+) {
+    val isServerProvider = provider.id == DatabaseProviderHub.PROVIDER_MARIADB ||
+        provider.id == DatabaseProviderHub.PROVIDER_VALKEY
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = provider.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${provider.model.label} · v${provider.version.removePrefix("v")}",
+                        color = LinkoraTheme.colors.textSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                Text(
+                    text = when {
+                        isServerProvider && provider.isServerRunning -> "Running"
+                        isServerProvider -> "Stopped"
+                        else -> "Ready"
+                    },
+                    color = if (isServerProvider && !provider.isServerRunning) {
+                        LinkoraTheme.colors.textSecondary
+                    } else {
+                        LinkoraTheme.colors.success
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            Text(
+                text = provider.statusSummary,
+                color = LinkoraTheme.colors.textPrimary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = provider.capabilitiesSummary,
+                color = LinkoraTheme.colors.textSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            when (provider.id) {
+                DatabaseProviderHub.PROVIDER_SQLITE -> {
+                    val projectLabel = when (selectedProjectKind) {
+                        ProjectKind.Static -> "Static"
+                        ProjectKind.Node -> "Node.js"
+                        ProjectKind.Php -> "PHP"
+                    }
+                    HubButton(
+                        label = "Open SQLite ($projectLabel)",
+                        onClick = onOpenSqlite,
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = true,
+                    )
+                }
+
+                DatabaseProviderHub.PROVIDER_MARIADB -> {
+                    val busy = mariaDbRuntimeState.isBusy
+                    val running = mariaDbRuntimeState.isRunning
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!running) {
+                            HubButton(
+                                label = if (busy) "Starting..." else "Start server",
+                                onClick = onStartMariaDb,
+                                modifier = Modifier.weight(1f),
+                                enabled = !busy,
+                                primary = true,
+                            )
+                        } else {
+                            HubButton(
+                                label = "Explore",
+                                onClick = onOpenMariaDbExplorer,
+                                modifier = Modifier.weight(1f),
+                                enabled = !busy,
+                                primary = true,
+                            )
+                            HubButton(
+                                label = "Restart",
+                                onClick = onRestartMariaDb,
+                                enabled = !busy,
+                                primary = false,
+                            )
+                            HubButton(
+                                label = "Stop",
+                                onClick = onStopMariaDb,
+                                enabled = !busy,
+                                primary = false,
+                            )
+                        }
+                    }
+                }
+
+                DatabaseProviderHub.PROVIDER_VALKEY -> {
+                    val busy = valkeyRuntimeState.isBusy
+                    val running = valkeyRuntimeState.isRunning
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!running) {
+                            HubButton(
+                                label = if (busy) "Starting..." else "Start server",
+                                onClick = onStartValkey,
+                                modifier = Modifier.weight(1f),
+                                enabled = !busy,
+                                primary = true,
+                            )
+                        } else {
+                            HubButton(
+                                label = "Explore",
+                                onClick = onOpenValkeyExplorer,
+                                modifier = Modifier.weight(1f),
+                                enabled = !busy,
+                                primary = true,
+                            )
+                            HubButton(
+                                label = "Restart",
+                                onClick = onRestartValkey,
+                                enabled = !busy,
+                                primary = false,
+                            )
+                            HubButton(
+                                label = "Stop",
+                                onClick = onStopValkey,
+                                enabled = !busy,
+                                primary = false,
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    if (provider.openAction != null) {
+                        HubButton(
+                            label = "Open ${provider.displayName}",
+                            onClick = onOpenExternalProvider,
+                            modifier = Modifier.fillMaxWidth(),
+                            primary = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
