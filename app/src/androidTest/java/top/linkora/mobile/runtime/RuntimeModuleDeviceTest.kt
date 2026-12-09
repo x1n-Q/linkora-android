@@ -297,6 +297,8 @@ class RuntimeModuleDeviceTest {
     private fun contextPermission(): String =
         if (context.packageName.endsWith(".pccontrolqa")) {
             "top.linkora.permission.BIND_MODULE_QA"
+        } else if (context.packageName.endsWith(".runtimeqa")) {
+            "top.linkora.permission.BIND_MODULE_RUNTIME_QA"
         } else {
             "top.linkora.permission.BIND_MODULE"
         }
