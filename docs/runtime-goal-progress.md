@@ -356,3 +356,106 @@ pins, and Marketplace publication remain open blockers.
   35+, and Core runtime registry/launch remain untested. Candidate builds are not
   production releases. Do not promote the runtime while those criteria are open.
 
+## Reconnaissance
+
+- Initial Python reconnaissance found no runtime module. A code-free pack, verified
+  CPython build, package, host regression and existing-framework device adapter now
+  exist; Core project integration and all on-device execution remain unvalidated.
+- Nginx 1.30.8 was source-verified with the pinned upstream detached-signature key,
+  cross-compiled for ARM64/API 26, packaged as an independent code-free APK, and passed
+  host source, package, proxy, private-log/redaction, graceful-reload, stop and restart
+  regressions. AndroidTest source compiles; NGINX device execution remains untested.
+- PostgreSQL: implementation, source pin, APK and host policy tests are now present;
+  the Android runtime behavior remains unvalidated because the emulator process will
+  not attach under software TCG.
+
+## Valkey
+
+- Architecture decision: standalone server/CLI executable is a code-free runtime
+  pack candidate, not a Binder module. Package identity remains
+  `top.linkora.runtime.valkey`; Core registration/trust and production installation
+  are unchanged and unclaimed.
+- Upstream source: Valkey 9.2.1 release, signed commit
+  `d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef`, tree
+  `8c2c66205ac30e6ae7beb012276d1a4c89b6a0fc`; GitHub web-flow primary key
+  fingerprint `968479A1AFF927E37D1A566BB5690EEEBB952194`. The locally generated
+  commit archive SHA-256 is `632e1b59438c89bc872254d9c31556cc29a571eb21b76eb69a12c2cc152083a4`.
+- Target: ARM64/API 26, NDK 28.2.13676358, standalone PIE with Android linker.
+  The digest-pinned patch replaces unsupported Bionic pthread cancellation with
+  cooperative IO-thread shutdown, disables the crash-time fast memory scan on
+  Android, and avoids glibc-only process title symbols. Android links `libm`,
+  `libdl`, pthread; it does not link Linux-only `librt`.
+- Native compile: PASS through `scripts/build-runtime-candidate.sh valkey`. Source release and commit signatures were verified using
+  GitHub's API and then locally with GPG against the pinned fingerprint. ARM64
+  payload SHA-256 `c8ecc8670fdc2e404c794b4416566705ecd38875b1f8d0f6273467a06367c182`
+  (3,419,904 bytes).
+- APK packaging and verification: PASS through the isolated shared candidate pipeline. Candidate
+  `runtime-valkey/build/outputs/apk/debug/LinkoraValkeyCandidate-debug.apk`,
+  SHA-256 `81b52b72de71bb47e7387bafd7a29944ae58c01db33077e7550490943af4dfc8`.
+  Verifier checked package/version, signature, `hasCode=false`, no components,
+  ARM64 PIE/linker, notice and exact payload bytes. The package remains local-debug
+  signed and is not a production/Core-trusted release.
+- Host regression: PASS after correcting the test to inspect `NOAUTH` text rather
+  than rely on valkey-cli's exit code for RESP error replies. It checks authenticated
+  access, IPv4 loopback binding, CRUD/hash, expiry, AOF persistence across restart,
+  maxmemory/noeviction and host RSS. Host RSS is not Android resource evidence.
+- Shared pipeline integration: PASS. Version, APK identity, signed commit/tree, archive
+  hash, NDK/API/ABI, compatibility patch digest, isolated Gradle project, verifier and
+  regression command are sourced from `runtime-build-config.json`. Candidate payloads
+  stage in a per-run temporary root; package identity remains
+  `top.linkora.runtime.valkey`. The standalone Gradle project is not added to Core's
+  root Gradle project list.
+- ADB adapter: added a `valkey` profile to the existing code-free-pack runner.
+  Instrumentation covers generated-password authentication, loopback CRUD/expiry, AOF
+  persistence across restart, process lifecycle, private-directory writes and
+  noeviction memory limits. Package visibility is QA-only in
+  `app/src/qa/AndroidManifest.xml`. `:app:compileQaAndroidTestKotlin` passes; this is
+  test-source compilation only.
+- Emulator and physical-device execution: UNTESTED. No Android process lifecycle,
+  sandbox, on-device persistence or resource results are claimed. API 31 emulator
+  remains TCG-limited; the TECNO test is deferred because original isolated QA-host
+  restoration was previously held by Play Protect. Do not replace or clear that
+  package until restoration can be safely verified. Production signing/registration,
+  Core trust, API 35+ and low-memory coverage remain outstanding.
+- Keep this runtime PARTIAL and scheduled updates disabled until Android execution
+  and release trust criteria are satisfied.
+
+## Go
+
+- Architecture decision: a code-free runtime-pack candidate demonstrates an
+  Android-compatible Go-produced executable. It is not an on-device Go compiler,
+  JAR-like interpreter, or arbitrary-project runner. Core registration/trust and
+  package identity changes are outside this task; package remains
+  `top.linkora.runtime.go`.
+- Existing candidate pins Go 1.27.4 source archive SHA-256
+  `73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099` and
+  Linux/AMD64 host toolchain SHA-256
+  `7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840`. Both
+  match the official Go downloads listing. Central-config, isolated-payload,
+  release-monitor, shared runner, CI manual choice, and device-test integration
+  are implemented. Scheduled monitoring stays disabled while unvalidated.
+- Target: Android ARM64/API 26, CGO disabled. The build cross-compiles a fixed
+  Go `net/http` compatibility sample; it does not compile user projects on-device.
+  API 26 minimum compatibility still requires Android runtime evidence.
+- Full shared candidate pipeline passed on 2026-12-07. Go cross-compilation created
+  an ARM64 PIE using Android's `/system/bin/linker64`; APK packaging produced
+  `runtime-go/build/outputs/apk/debug/LinkoraGoRuntime-debug.apk`. The verifier
+  confirmed package `top.linkora.runtime.go`, code-free manifest/no components,
+  payload and license bytes. APK SHA-256:
+  `c96892daaccb5711bd1295f409abbbdfe647c84aa9b5f057853fb4a70e10e937`; payload
+  SHA-256: `c4c7118d13bc83d44bb814e78e9120854254e1294b63a4fabf765609f7209c38`.
+  Official source SHA-256 is
+  `73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099`; official
+  Linux/AMD64 host toolchain SHA-256 is
+  `7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840`.
+- Host regression passed unit tests, loopback `/healthz` and `/version`, POST
+  rejection, file logging, and graceful SIGTERM. `:app:compileQaAndroidTestKotlin`
+  passed. These are separate from Android execution; no device assertions ran.
+- Android emulator, physical device, filesystem/lifecycle/resource behavior,
+  package discovery, Core execution/trust and API 35+ remain untested. Keep Go
+  release scheduling disabled until complete validation.
+- Live Go release-monitor `--mode manual --dry-run` returned `status=current` for
+  1.27.4 in supported series 1.27, verified official source and Linux/AMD64
+  toolchain digests, reported the 2026-11-10 security release notes, and changed
+  no manifest files.
+
