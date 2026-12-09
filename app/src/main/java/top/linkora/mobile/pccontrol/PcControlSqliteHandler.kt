@@ -466,3 +466,94 @@ internal class PcControlSqliteHandler(
     } catch (error: SqliteTimeoutException) {
         PanelSqliteResult(
             status = 504,
+            body = errorJson("panel_sqlite_timeout", error.message ?: "The SQLite query timed out."),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.ERROR,
+            auditSubject = "$subject:timeout",
+        )
+    } catch (error: SqliteQueryException) {
+        PanelSqliteResult(
+            status = 400,
+            body = errorJson("panel_sqlite_query", error.message ?: "SQLite could not run that query."),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.ERROR,
+            auditSubject = "$subject:query",
+        )
+    } catch (error: IllegalArgumentException) {
+        PanelSqliteResult(
+            status = 400,
+            body = errorJson("panel_sqlite_invalid", error.message ?: "Invalid SQLite request."),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.ERROR,
+            auditSubject = "$subject:invalid",
+        )
+    } catch (_: Exception) {
+        PanelSqliteResult(
+            status = 500,
+            body = errorJson("panel_sqlite_internal", "The phone could not complete the SQLite operation."),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.ERROR,
+            auditSubject = "$subject:internal",
+        )
+    }
+
+    private fun parseBody(body: String): JSONObject = runCatching {
+        if (body.isBlank()) JSONObject() else JSONObject(body)
+    }.getOrElse {
+        throw IllegalArgumentException("The SQLite request body was malformed JSON.")
+    }
+
+    private fun parseProjectKind(raw: String): ProjectKind =
+        ProjectKind.entries.firstOrNull { it.id == raw.trim() }
+            ?: throw IllegalArgumentException("Choose a supported project type.")
+
+    private fun packJson(inspection: RuntimePackInspection): String = PcControlJson.obj(
+        "state" to PcControlJson.string(packStateWire(inspection.state)),
+        "ready" to PcControlJson.bool(inspection.state == RuntimePackState.Ready),
+        "version" to PcControlJson.string(inspection.spec.runtimeVersion),
+        "message" to PcControlJson.string(inspection.message),
+    )
+
+    private fun packStateWire(state: RuntimePackState): String = when (state) {
+        RuntimePackState.Ready -> "ready"
+        RuntimePackState.Missing -> "missing"
+        RuntimePackState.Invalid -> "invalid"
+        RuntimePackState.Incompatible -> "incompatible"
+        RuntimePackState.Checking -> "checking"
+    }
+
+    private fun boundRowPayloads(
+        columnsJson: List<String>,
+        rows: List<List<String?>>,
+    ): Pair<List<String>, Boolean> {
+        var payloadBytes = columnsJson.sumOf { it.toByteArray(Charsets.UTF_8).size }
+        val encodedRows = mutableListOf<String>()
+        var truncated = false
+        for (row in rows) {
+            if (encodedRows.size >= limits.maxRows) {
+                truncated = true
+                break
+            }
+            val encoded = PcControlJson.array(
+                row.map { value -> value?.let(PcControlJson::string) ?: "null" },
+            )
+            val rowBytes = encoded.toByteArray(Charsets.UTF_8).size + 1
+            if (payloadBytes + rowBytes > MAX_RESPONSE_PAYLOAD_BYTES) {
+                truncated = true
+                break
+            }
+            encodedRows += encoded
+            payloadBytes += rowBytes
+        }
+        return encodedRows to truncated
+    }
+
+    private fun errorJson(code: String, message: String): String = PcControlJson.obj(
+        "error" to PcControlJson.string(code),
+        "message" to PcControlJson.string(message),
+    )
+
+    internal companion object {
+        const val MAX_RESPONSE_PAYLOAD_BYTES = 36_000
+    }
+}
