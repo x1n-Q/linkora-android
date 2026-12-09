@@ -584,10 +584,26 @@ object PcControlLanStateHolder {
     var reason: String = ""
         private set
 
-    fun publish(nextState: String, nextAddress: String, nextReason: String) {
+    @Volatile
+    var tlsFingerprint: String = ""
+        private set
+
+    @Volatile
+    var transportScheme: String = "https"
+        private set
+
+    fun publish(
+        nextState: String,
+        nextAddress: String,
+        nextReason: String,
+        nextTlsFingerprint: String = "",
+        nextTransportScheme: String = "https",
+    ) {
         state = nextState
         address = nextAddress
         reason = nextReason
+        tlsFingerprint = nextTlsFingerprint
+        transportScheme = nextTransportScheme
     }
 }
 
