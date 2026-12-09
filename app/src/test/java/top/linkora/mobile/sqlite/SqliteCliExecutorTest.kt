@@ -116,3 +116,127 @@ class SqliteCliExecutorTest {
         assertEquals(listOf(listOf("alpha"), listOf("beta")), readRes.rows)
     }
 
+    @Test
+    fun executorEnforcesReadonlyAtVfsLevelEvenIfPolicyBypassed() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("ro-project")
+        val repo = readyRepository(sqlite3!!, projectRoot)
+        repo.createDatabase(ProjectKind.Static, "ro.db")
+        val dbFile = File(projectRoot, "ro.db")
+
+        val executor = SqliteCliExecutor()
+        try {
+            executor.execute(
+                executable = sqlite3,
+                databaseFile = dbFile,
+                sql = "CREATE TABLE should_fail(id INTEGER);",
+                mode = SqliteAccessMode.ReadOnly,
+                tempDirectory = tempFolder.newFolder("ro-tmp"),
+            )
+            fail("Expected SqlitePolicyException from sqlite3 -readonly")
+        } catch (_: SqlitePolicyException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun executorMapsLockedDatabaseToSqliteBusyException() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("lock-project")
+        val repo = readyRepository(sqlite3!!, projectRoot)
+        repo.createDatabase(ProjectKind.Static, "locked.db")
+        val dbFile = File(projectRoot, "locked.db")
+        repo.runQuery(
+            kind = ProjectKind.Static,
+            relativePath = "locked.db",
+            rawSql = "PRAGMA journal_mode = DELETE; CREATE TABLE t(x INTEGER);",
+            mode = SqliteAccessMode.ReadWrite,
+        )
+
+        val locker = ProcessBuilder(sqlite3.absolutePath, dbFile.absolutePath).start()
+        try {
+            val writer = locker.outputStream.bufferedWriter(Charsets.UTF_8)
+            writer.write("BEGIN EXCLUSIVE; INSERT INTO t VALUES (1); SELECT 'LOCKED';\n")
+            writer.flush()
+            val line = locker.inputStream.bufferedReader(Charsets.UTF_8).readLine()
+            assertEquals("LOCKED", line?.trim())
+
+            val shortLimits = SqliteExecutionLimits.REMOTE.copy(
+                busyTimeoutMs = 100,
+                timeoutMs = 2_000L,
+            )
+            try {
+                repo.runQuery(
+                    kind = ProjectKind.Static,
+                    relativePath = "locked.db",
+                    rawSql = "INSERT INTO t VALUES (2);",
+                    mode = SqliteAccessMode.ReadWrite,
+                    limits = shortLimits,
+                )
+                fail("Expected SqliteBusyException while exclusive lock is held")
+            } catch (_: SqliteBusyException) {
+                // expected
+            }
+        } finally {
+            locker.destroyForcibly()
+            locker.waitFor(2, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun executorEnforcesConcurrencyTimeoutAndCancellationBounds() {
+        val sleeperScript = tempFolder.newFile("fake-sqlite.sh").apply {
+            writeText(
+                """
+                #!/usr/bin/env bash
+                sleep 5
+                """.trimIndent(),
+            )
+            setExecutable(true)
+        }
+        val dummyDb = tempFolder.newFile("dummy.db")
+        val tmpDir = tempFolder.newFolder("exec-tmp")
+
+        // 1. Timeout kills subprocess cleanly
+        val timeoutExecutor = SqliteCliExecutor(maxConcurrentJobs = 2)
+        try {
+            timeoutExecutor.execute(
+                executable = sleeperScript,
+                databaseFile = dummyDb,
+                sql = "SELECT 1;",
+                mode = SqliteAccessMode.ReadOnly,
+                tempDirectory = tmpDir,
+                limits = SqliteExecutionLimits.REMOTE.copy(timeoutMs = 200L),
+            )
+            fail("Expected SqliteTimeoutException")
+        } catch (_: SqliteTimeoutException) {
+            // expected
+        }
+
+        // 2. Concurrency limit rejects excess concurrent jobs
+        val limitedExecutor = SqliteCliExecutor(maxConcurrentJobs = 1, acquireWaitMs = 100L)
+        val started = CountDownLatch(1)
+        val firstError = AtomicReference<Throwable?>()
+        val worker = Thread {
+            try {
+                started.countDown()
+                limitedExecutor.execute(
+                    executable = sleeperScript,
+                    databaseFile = dummyDb,
+                    sql = "SELECT 1;",
+                    mode = SqliteAccessMode.ReadOnly,
+                    tempDirectory = tmpDir,
+                    limits = SqliteExecutionLimits.LOCAL.copy(timeoutMs = 3_000L),
+                )
+            } catch (error: Throwable) {
+                firstError.set(error)
+            }
+        }
+        worker.start()
+        assertTrue(started.await(1, TimeUnit.SECONDS))
+        Thread.sleep(150)
+
