@@ -4385,13 +4385,86 @@ private fun PcControlSettingsScreen(
     onSetEnabled: (Boolean) -> Unit,
     onReconnect: () -> Unit,
     onConfigurePersistence: () -> Unit,
+    onOpenPairing: () -> Unit,
+    onClosePairing: () -> Unit,
+    onRevokePanelSession: (String) -> Unit,
+    onRevokeAllPanelSessions: () -> Unit,
+    onRotateTls: () -> Unit,
+    onSetRequireBrowserPairing: (Boolean) -> Unit,
+    onSetUseHttps: (Boolean) -> Unit,
 ) {
     val canEnable = state.status !in setOf(
         PcControlStatus.NotInstalled,
         PcControlStatus.SignatureMismatch,
     )
+    val scheme = if (state.useHttps) "https" else "http"
+    var confirmDisablePairing by remember { mutableStateOf(false) }
+    var confirmDisableHttps by remember { mutableStateOf(false) }
+
+    if (confirmDisablePairing) {
+        AlertDialog(
+            onDismissRequest = { confirmDisablePairing = false },
+            containerColor = LinkoraTheme.colors.surface,
+            titleContentColor = LinkoraTheme.colors.textPrimary,
+            textContentColor = LinkoraTheme.colors.textPrimary,
+            title = { Text("Disable browser pairing?") },
+            text = {
+                Text(
+                    "Any LAN device will be able to access the dashboard without a one-time code. Active sessions and pairing codes will be revoked.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDisablePairing = false
+                        onSetRequireBrowserPairing(false)
+                    },
+                ) {
+                    Text("Disable pairing", color = LinkoraTheme.colors.brand, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDisablePairing = false }) {
+                    Text("Keep on", color = LinkoraTheme.colors.textPrimary)
+                }
+            },
+        )
+    }
+
+    if (confirmDisableHttps) {
+        AlertDialog(
+            onDismissRequest = { confirmDisableHttps = false },
+            containerColor = LinkoraTheme.colors.surface,
+            titleContentColor = LinkoraTheme.colors.textPrimary,
+            textContentColor = LinkoraTheme.colors.textPrimary,
+            title = { Text("Switch to plain HTTP?") },
+            text = {
+                Text(
+                    "Panel traffic will be unencrypted on your LAN. The listener restarts on http:// and revokes active sessions and pairing codes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDisableHttps = false
+                        onSetUseHttps(false)
+                    },
+                ) {
+                    Text("Switch to HTTP", color = LinkoraTheme.colors.brand, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDisableHttps = false }) {
+                    Text("Keep HTTPS", color = LinkoraTheme.colors.textPrimary)
+                }
+            },
+        )
+    }
+
     Scaffold(
-        containerColor = WarmPaper,
+        containerColor = LinkoraTheme.colors.canvas,
         topBar = {
             Surface(modifier = Modifier.fillMaxWidth(), color = PaperRaised) {
                 Row(
