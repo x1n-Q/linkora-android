@@ -3726,6 +3726,85 @@ uploadKind.addEventListener("change", () => {
 uploadProjectButton.addEventListener("click", () => uploadProject(uploadProjectButton));
 projectDialog.querySelectorAll("[data-project-dialog-close]").forEach(button => button.addEventListener("click", () => closeProjectDialog()));
 view.addEventListener("input", event => {
+  if (event.target.matches("[data-projects-search]")) {
+    const pos = event.target.selectionStart;
+    state.projectsUi.search = event.target.value;
+    render();
+    const input = view.querySelector("[data-projects-search]");
+    if (input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (_) {} }
+    return;
+  }
+  if (event.target.matches("[data-runtimes-search]")) {
+    const pos = event.target.selectionStart;
+    state.runtimesUi.search = event.target.value;
+    render();
+    const input = view.querySelector("[data-runtimes-search]");
+    if (input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (_) {} }
+    return;
+  }
+  if (event.target.matches("[data-logs-search]")) {
+    const pos = event.target.selectionStart;
+    state.logsUi.search = event.target.value;
+    render();
+    const input = view.querySelector("[data-logs-search]");
+    if (input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (_) {} }
+    return;
+  }
+  if (event.target.matches("[data-panel-pair-code]")) {
+    state.panelAuth.codeDraft = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-panel-pair-name]")) {
+    state.panelAuth.nameDraft = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-sqlite-new-name]")) {
+    state.sqlite.newDbName = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-sqlite-sql]")) {
+    state.sqlite.sql = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-pg-sql]")) {
+    state.postgres.sql = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-valkey-search]")) {
+    state.valkey.search = event.target.value;
+    const query = event.target.value.trim().toLowerCase();
+    view.querySelectorAll("[data-valkey-select-key]").forEach(button => {
+      button.hidden = !!query && !button.dataset.valkeySelectKey.toLowerCase().includes(query);
+    });
+    return;
+  }
+  if (event.target.matches("[data-valkey-key]")) {
+    state.valkey.newKey = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-valkey-value]")) {
+    state.valkey.newValue = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-valkey-ttl]")) {
+    state.valkey.newTtl = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-valkey-cmd]")) {
+    state.valkey.cmd = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-v2-args-pkg]")) {
+    state.v2.argsByPkg[event.target.dataset.v2ArgsPkg] = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-sqlite-search]")) {
+    const query = event.target.value.trim().toLowerCase();
+    view.querySelectorAll("[data-sqlite-table]").forEach(button => {
+      button.hidden = !!query && !button.dataset.sqliteTable.toLowerCase().includes(query);
+    });
+    return;
+  }
   if (!event.target.matches("[data-database-search]")) return;
   const query = event.target.value.trim().toLowerCase();
   view.querySelectorAll("[data-database-table]").forEach(button => {
