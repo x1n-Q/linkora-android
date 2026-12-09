@@ -546,3 +546,148 @@ private fun ReadyProviderCard(
     }
 }
 
+@Composable
+private fun DiagnosticProviderCard(
+    provider: DatabaseProviderCard,
+    onOpenRuntimeManager: () -> Unit,
+) {
+    val heading = when (provider.packState) {
+        RuntimePackState.Invalid -> "${provider.displayName} failed verification"
+        RuntimePackState.Incompatible -> "${provider.displayName} is incompatible"
+        else -> provider.displayName
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.brand),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(heading, style = MaterialTheme.typography.titleMedium, color = LinkoraTheme.colors.brand)
+            Text(
+                text = provider.statusSummary,
+                color = LinkoraTheme.colors.textPrimary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            HubButton(
+                label = "Open runtimes",
+                onClick = onOpenRuntimeManager,
+                primary = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MarketplaceSuggestionCard(
+    suggestion: DatabaseMarketplaceSuggestion,
+    installing: Boolean,
+    onInstall: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = suggestion.listing.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${suggestion.model.label} · ${suggestion.listing.trust.label} · v${suggestion.listing.version.removePrefix("v")}",
+                        color = LinkoraTheme.colors.textSecondary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                HubButton(
+                    label = if (installing) "Downloading..." else "Install",
+                    onClick = onInstall,
+                    enabled = !installing,
+                    primary = true,
+                )
+            }
+            Text(
+                text = suggestion.listing.summary,
+                color = LinkoraTheme.colors.textPrimary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DatabaseModelsGuideCard(
+    guides: List<DatabaseModelGuide>,
+    driverSeparationNote: String,
+    showRuntimeManagerShortcut: Boolean,
+    onOpenMarketplace: () -> Unit,
+    onOpenRuntimeManager: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Database types in Linkora", style = MaterialTheme.typography.titleMedium)
+            guides.forEachIndexed { index, guide ->
+                if (index > 0) HorizontalDivider(color = LinkoraTheme.colors.border)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = guide.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (guide.availableNow) guide.modelLabel else "${guide.modelLabel} · Future module",
+                            color = LinkoraTheme.colors.textSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    Text(
+                        text = guide.summary,
+                        color = LinkoraTheme.colors.textSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            HorizontalDivider(color = LinkoraTheme.colors.border)
+            Text(
+                text = driverSeparationNote,
+                color = LinkoraTheme.colors.textSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (showRuntimeManagerShortcut) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HubButton("Browse Marketplace", onOpenMarketplace, primary = false)
+                    HubButton("Runtimes", onOpenRuntimeManager, primary = false)
+                }
+            }
+        }
+    }
+}
+
