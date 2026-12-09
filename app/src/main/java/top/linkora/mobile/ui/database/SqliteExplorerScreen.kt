@@ -332,3 +332,123 @@ fun SqliteExplorerScreen(
                     item { SqliteNotice(message, error = false) }
                 }
 
+                if (state.selectedDatabase != null) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SqliteActionButton(
+                                label = "Tables",
+                                onClick = { onSetTab(SqliteExplorerTab.Tables) },
+                                modifier = Modifier.weight(1f),
+                                primary = state.tab == SqliteExplorerTab.Tables,
+                            )
+                            SqliteActionButton(
+                                label = "SQL",
+                                onClick = { onSetTab(SqliteExplorerTab.Sql) },
+                                modifier = Modifier.weight(1f),
+                                primary = state.tab == SqliteExplorerTab.Sql,
+                            )
+                            SqliteActionButton(
+                                label = "Import",
+                                onClick = onChooseSqlImport,
+                                enabled = !state.isLoading,
+                                primary = false,
+                            )
+                        }
+                    }
+
+                    when (state.tab) {
+                        SqliteExplorerTab.Tables -> {
+                            if (state.selectedTable == null) {
+                                item {
+                                    Text(
+                                        text = "Tables in ${state.selectedDatabase}",
+                                        style = MaterialTheme.typography.titleLarge,
+                                    )
+                                }
+                                if (!state.isLoading && state.tables.isEmpty()) {
+                                    item {
+                                        SqliteEmptyCard(
+                                            title = "No tables yet",
+                                            body = "Open the SQL tab to create tables or inspect schema details.",
+                                        )
+                                    }
+                                }
+                                items(state.tables, key = { "${it.type}:${it.name}" }) { table ->
+                                    SqliteTableRow(
+                                        table = table,
+                                        onClick = { onSelectTable(table.name) },
+                                    )
+                                }
+                            } else {
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = state.selectedTable,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "Read-only preview",
+                                                color = LinkoraTheme.colors.textSecondary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                        SqliteActionButton("All tables", onShowAllTables, primary = false)
+                                    }
+                                }
+                                state.tablePreview?.let { preview ->
+                                    item {
+                                        SqliteResultGrid(
+                                            columns = preview.columns.map { col ->
+                                                if (col.type.isBlank()) col.name else "${col.name} (${col.type})"
+                                            },
+                                            rows = preview.rows,
+                                            emptyText = "No rows in ${preview.tableName}.",
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        SqliteExplorerTab.Sql -> {
+                            item {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = LinkoraTheme.colors.surface,
+                                    shape = MaterialTheme.shapes.small,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (state.allowWrites) LinkoraTheme.colors.brand else LinkoraTheme.colors.border,
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (state.allowWrites) "Writes enabled" else "Read-only mode",
+                                                color = if (state.allowWrites) LinkoraTheme.colors.brand else LinkoraTheme.colors.success,
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            Text(
+                                                text = if (state.allowWrites) {
+                                                    "DDL, DML, and transactions are enabled for ${state.selectedDatabase}."
+                                                } else {
+                                                    "Default read-only protection. SELECT, WITH, EXPLAIN, and safe PRAGMA queries only."
+                                                },
+                                                modifier = Modifier.padding(top = 2.dp),
+                                                color = LinkoraTheme.colors.textSecondary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
