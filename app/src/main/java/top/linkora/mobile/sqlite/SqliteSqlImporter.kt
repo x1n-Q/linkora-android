@@ -236,3 +236,134 @@ object SqliteSqlImporter {
             }
         }
 
+        fun append(ch: Char) {
+            if (ch == '\u0000') {
+                throw SqlitePolicyException("The SQL file contains invalid NUL bytes.")
+            }
+            statement.append(ch)
+            if (statement.length > MAX_STATEMENT_CHARS) {
+                throw SqlitePolicyException(
+                    "One SQL statement exceeds the ${MAX_STATEMENT_CHARS / 1_048_576} MB limit.",
+                )
+            }
+        }
+
+        fun emit() {
+            flushWord()
+            val sql = statement.toString().trim()
+            statement.setLength(0)
+            headWords.clear()
+            inTriggerHeader = false
+            triggerDepth = 0
+            if (sql.isNotEmpty()) consume(sql)
+        }
+
+        while (true) {
+            val code = input.read()
+            if (code < 0) break
+            var ch = code.toChar()
+
+            // Strip UTF-8 BOM if present at start of file
+            if (!seenFirstLine) {
+                seenFirstLine = true
+                if (ch == '\uFEFF') continue
+            }
+
+            if (lineComment) {
+                if (ch == '\n' || ch == '\r') {
+                    lineComment = false
+                    append('\n')
+                }
+                continue
+            }
+            if (blockComment) {
+                if (ch == '*') {
+                    val next = input.read()
+                    if (next == '/'.code) {
+                        blockComment = false
+                        append(' ')
+                    } else if (next >= 0) {
+                        input.unread(next)
+                    }
+                }
+                continue
+            }
+            if (inBracket) {
+                append(ch)
+                if (ch == ']') inBracket = false
+                continue
+            }
+            if (quote != null) {
+                append(ch)
+                if (ch == quote) {
+                    val next = input.read()
+                    if (next == quote.code) {
+                        append(next.toChar())
+                    } else {
+                        quote = null
+                        if (next >= 0) input.unread(next)
+                    }
+                }
+                continue
+            }
+
+            when {
+                ch.isLetter() || ch == '_' -> {
+                    currentWord.append(ch)
+                    append(ch)
+                }
+                ch.isDigit() && currentWord.isNotEmpty() -> {
+                    currentWord.append(ch)
+                    append(ch)
+                }
+                else -> {
+                    flushWord()
+                    when (ch) {
+                        '\'', '"', '`' -> {
+                            quote = ch
+                            append(ch)
+                        }
+                        '[' -> {
+                            inBracket = true
+                            append(ch)
+                        }
+                        ';' -> {
+                            if (inTriggerHeader && triggerDepth > 0) {
+                                append(';')
+                            } else {
+                                emit()
+                            }
+                        }
+                        '-' -> {
+                            val next = input.read()
+                            if (next == '-'.code) {
+                                lineComment = true
+                            } else {
+                                append(ch)
+                                if (next >= 0) input.unread(next)
+                            }
+                        }
+                        '/' -> {
+                            val next = input.read()
+                            if (next == '*'.code) {
+                                blockComment = true
+                            } else {
+                                append(ch)
+                                if (next >= 0) input.unread(next)
+                            }
+                        }
+                        else -> append(ch)
+                    }
+                }
+            }
+        }
+        flushWord()
+        if (quote != null || inBracket || blockComment) {
+            throw SqliteQueryException("The SQL file ends inside an unterminated quote or comment.")
+        }
+        if (inTriggerHeader && triggerDepth > 0) {
+            throw SqliteQueryException("The SQL file ends inside an unfinished CREATE TRIGGER block.")
+        }
+        emit()
+    }
+
