@@ -92,6 +92,11 @@ class PostgresqlRuntimeDeviceTest {
             assertEquals("ok", persisted["status"])
             assertTrue(persisted["output"].orEmpty().contains("committed"))
 
+            val logs = LinkoraModuleWire.decode(
+                runtime.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))),
+            )
+            assertEquals("ok", logs["status"])
+
             assertEquals("stopped", LinkoraModuleWire.decode(runtime.stop(null))["status"])
             val finalStatus = LinkoraModuleWire.decode(runtime.status(null))
             assertEquals("stopped", finalStatus["status"])
@@ -100,6 +105,16 @@ class PostgresqlRuntimeDeviceTest {
             context.unbindService(connection)
             context.stopService(startIntent.setAction(PostgresqlRuntimeService.ACTION_STOP))
         }
+    }
+
+    @Test
+    fun openActionResolvesToExportedInteractiveActivity() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val openIntent = Intent("top.linkora.runtime.postgresql.OPEN").setPackage(context.packageName)
+        val resolved = context.packageManager.resolveActivity(openIntent, 0)
+        assertTrue("OPEN action did not resolve to an activity", resolved != null)
+        assertEquals(PostgresqlRuntimeActivity::class.java.name, resolved!!.activityInfo.name)
+        assertTrue("PostgresqlRuntimeActivity must be exported for Linkora host launch", resolved.activityInfo.exported)
     }
 
     private class RuntimeConnection : ServiceConnection {

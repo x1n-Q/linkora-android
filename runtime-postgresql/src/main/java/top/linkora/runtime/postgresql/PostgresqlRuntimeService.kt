@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.Process as AndroidProcess
@@ -18,6 +19,7 @@ import top.linkora.module.contract.LinkoraPlatformContract
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.lang.Process as ChildProcess
 import java.net.ServerSocket
@@ -62,13 +64,24 @@ class PostgresqlRuntimeService : Service() {
                 val result = when (fields["action"]) {
                     "start" -> {
                         foreground("Starting PostgreSQL")
-                        manager.start(fields["port"]?.toIntOrNull(), fields["password"])
+                        val started = manager.start(fields["port"]?.toIntOrNull(), fields["password"])
+                        updateNotification("PostgreSQL is running on 127.0.0.1:${started["port"]}")
+                        started
                     }
-                    "stop" -> manager.stop()
+                    "stop" -> {
+                        val stopped = manager.stop()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopped
+                    }
                     "restart" -> {
+                        foreground("Restarting PostgreSQL")
                         manager.stop()
-                        manager.start(fields["port"]?.toIntOrNull(), fields["password"])
+                        val started = manager.start(fields["port"]?.toIntOrNull(), fields["password"])
+                        updateNotification("PostgreSQL is running on 127.0.0.1:${started["port"]}")
+                        started
                     }
+                    "status" -> manager.status()
+                    "logs" -> mapOf("status" to "ok", "output" to manager.logs())
                     "sql" -> manager.executeSql(fields.required("query"))
                     "tool" -> manager.runTool(
                         fields.required("tool"),
@@ -89,8 +102,11 @@ class PostgresqlRuntimeService : Service() {
 
         override fun stop(sessionId: String?): String {
             authorizeCaller()
-            return runCatching { LinkoraModuleWire.encode(manager.stop()) }
-                .getOrElse { errorResult(it.message ?: "PostgreSQL shutdown failed.") }
+            return runCatching {
+                val stopped = manager.stop()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                LinkoraModuleWire.encode(stopped)
+            }.getOrElse { errorResult(it.message ?: "PostgreSQL shutdown failed.") }
         }
 
     }
@@ -108,17 +124,21 @@ class PostgresqlRuntimeService : Service() {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
-            else -> {
+            ACTION_START_SERVER -> {
+                val requestedPort = intent.getIntExtra(EXTRA_PORT, -1).takeIf { it > 0 }
                 foreground("Starting PostgreSQL")
                 Thread({
-                    val outcome = runCatching { manager.start(null, null) }
-                    val message = if (outcome.isSuccess) "PostgreSQL is running on loopback"
-                    else "PostgreSQL failed to start"
+                    val outcome = runCatching { manager.start(requestedPort, null) }
+                    val message = outcome.map { "PostgreSQL is running on 127.0.0.1:${it["port"]}" }
+                        .getOrElse { "PostgreSQL failed to start" }
                     updateNotification(message)
                 }, "postgresql-start").apply {
                     isDaemon = true
                     start()
                 }
+            }
+            else -> {
+                foreground("PostgreSQL runtime ready")
             }
         }
         return START_NOT_STICKY
@@ -134,6 +154,7 @@ class PostgresqlRuntimeService : Service() {
     }
 
     private fun authorizeCaller() {
+        if (Binder.getCallingUid() == AndroidProcess.myUid()) return
         check(checkCallingPermission(BuildConfig.LINKORA_MODULE_PERMISSION) ==
             PackageManager.PERMISSION_GRANTED) {
             "The caller is not authorized to use the PostgreSQL runtime."
@@ -177,7 +198,9 @@ class PostgresqlRuntimeService : Service() {
 
     companion object {
         const val ACTION_START = "top.linkora.runtime.postgresql.START"
+        const val ACTION_START_SERVER = "top.linkora.runtime.postgresql.START_SERVER"
         const val ACTION_STOP = "top.linkora.runtime.postgresql.STOP"
+        const val EXTRA_PORT = "top.linkora.runtime.postgresql.EXTRA_PORT"
         private const val CHANNEL_ID = "postgresql-runtime"
         private const val NOTIFICATION_ID = 1807
     }
@@ -269,6 +292,7 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
     @Synchronized
     fun stop(): Map<String, String> {
         val process = server
+        val reader = outputThread
         if (process != null && process.isRunning()) {
             process.destroy()
             if (!process.waitFor(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
@@ -276,10 +300,14 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
                 process.waitFor(5, TimeUnit.SECONDS)
                 server = null
                 runningPort = null
+                outputThread = null
+                runCatching { reader?.join(1_000) }
                 error("PostgreSQL did not shut down gracefully.")
             }
             server = null
             runningPort = null
+            outputThread = null
+            runCatching { reader?.join(1_000) }
         } else if (serverIsRunning()) {
             runToolInternal("pg_ctl", listOf("-D", dataDir.absolutePath, "-m", "fast", "-w", "-t", "20", "stop"), 25_000)
         }
@@ -330,6 +358,11 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
         "dataDirectory" to dataDir.absolutePath,
         "pid" to server?.takeIf { it.isRunning() }?.let { readPid() }.orEmpty(),
     )
+
+    @Synchronized
+    fun logs(): String = logFile.takeIf(File::isFile)?.let { file ->
+        runCatching { file.readText().takeLast(MAX_RESULT_CHARS) }.getOrDefault("")
+    }.orEmpty()
 
     @Synchronized
     fun isRunning(): Boolean = server?.isRunning() == true
@@ -441,21 +474,25 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
         val output = ByteArrayOutputStream()
         var overLimit = false
         val reader = Thread({
-            process.inputStream.use { input ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    synchronized(output) {
-                        val remaining = MAX_COMMAND_OUTPUT_BYTES - output.size()
-                        if (remaining > 0) output.write(buffer, 0, minOf(count, remaining))
-                        if (count > remaining) overLimit = true
-                    }
-                    if (overLimit) {
-                        process.destroy()
-                        break
+            try {
+                process.inputStream.use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        synchronized(output) {
+                            val remaining = MAX_COMMAND_OUTPUT_BYTES - output.size()
+                            if (remaining > 0) output.write(buffer, 0, minOf(count, remaining))
+                            if (count > remaining) overLimit = true
+                        }
+                        if (overLimit) {
+                            process.destroy()
+                            break
+                        }
                     }
                 }
+            } catch (_: IOException) {
+                // Pipe closed when the child process stopped or was terminated.
             }
         }, "postgresql-command-output").apply { isDaemon = true; start() }
         if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
@@ -475,16 +512,22 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
             previous.delete()
             logFile.renameTo(previous)
         }
-        FileOutputStream(logFile, true).use { output ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                if (logFile.length() < MAX_LOG_BYTES) {
-                    output.write(buffer, 0, minOf(count, (MAX_LOG_BYTES - logFile.length()).toInt()))
-                    output.flush()
+        try {
+            input.use { stream ->
+                FileOutputStream(logFile, true).use { output ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        if (logFile.length() < MAX_LOG_BYTES) {
+                            output.write(buffer, 0, minOf(count, (MAX_LOG_BYTES - logFile.length()).toInt()))
+                            output.flush()
+                        }
+                    }
                 }
             }
+        } catch (_: IOException) {
+            // Pipe closed when PostgreSQL stopped.
         }
     }, "postgresql-server-log").apply { isDaemon = true; start() }
 

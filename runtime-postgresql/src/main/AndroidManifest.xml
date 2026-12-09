@@ -17,12 +17,13 @@
         android:label="PostgreSQL Runtime"
         android:supportsRtl="true">
         <activity
-            android:name=".PostgresqlRuntimeActivationActivity"
-            android:excludeFromRecents="true"
+            android:name=".PostgresqlRuntimeActivity"
             android:exported="true"
-            android:noHistory="true"
-            android:permission="${linkoraModulePermission}"
-            android:theme="@android:style/Theme.NoDisplay">
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="top.linkora.runtime.postgresql.OPEN" />
                 <category android:name="android.intent.category.DEFAULT" />

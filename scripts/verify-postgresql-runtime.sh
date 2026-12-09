@@ -2,18 +2,28 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+qa=false
+if [[ "${1:-}" == "--qa" ]]; then
+  qa=true
+  shift
+fi
 apk="${1:-}"
 payload_dir="${2:-}"
 config_get() { python3 "$repo_root/scripts/runtime_build_config.py" get postgresql "$1"; }
 python3 "$repo_root/scripts/runtime_build_config.py" validate
 [[ -f "$apk" && -d "$payload_dir" ]] || {
-  echo "Usage: $0 <candidate-apk> <postgresql-payload-directory>" >&2
+  echo "Usage: $0 [--qa] <candidate-apk> <postgresql-payload-directory>" >&2
   exit 2
 }
 
 version="$(config_get version)"
 package_name="$(config_get packageName)"
 version_code="$(config_get apkVersionCode)"
+version_name="$version-$version_code"
+if [[ "$qa" == true ]]; then
+  package_name+=".qa"
+  version_name+="-qa"
+fi
 expected_runtime_sha="${LINKORA_POSTGRESQL_RUNTIME_SHA256:-}"
 expected_asset_sha="${LINKORA_POSTGRESQL_ASSET_SHA256:-}"
 [[ "$expected_runtime_sha" =~ ^[a-f0-9]{64}$ && "$expected_asset_sha" =~ ^[a-f0-9]{64}$ ]] || {
@@ -53,11 +63,14 @@ grep -Fq '/system/bin/linker64' < <(readelf -l "$native_payload")
 badging="$("$aapt" dump badging "$apk")"
 grep -Fq "package: name='$package_name'" <<<"$badging"
 grep -Fq "versionCode='$version_code'" <<<"$badging"
-grep -Fq "versionName='$version-$version_code'" <<<"$badging"
+grep -Fq "versionName='$version_name'" <<<"$badging"
 grep -Fq "native-code: 'arm64-v8a'" <<<"$badging"
 "$apksigner" verify "$apk" >/dev/null
 manifest="$("$aapt" dump xmltree "$apk" AndroidManifest.xml)"
 grep -Fq 'top.linkora.permission.BIND_MODULE' <<<"$manifest"
+if [[ "$qa" == true ]]; then
+  grep -Fq 'top.linkora.permission.BIND_MODULE_QA' <<<"$manifest"
+fi
 grep -Fq 'top.linkora.runtime.v2.BIND' <<<"$manifest"
 grep -Fq 'top.linkora.provider.ID' <<<"$manifest"
 grep -Fq 'top.linkora.runtime.postgresql' <<<"$manifest"
@@ -121,6 +134,8 @@ system_libraries = {"libc.so", "libm.so", "libdl.so"}
 for name in names:
     binary = payload / "jniLibs/arm64-v8a" / f"lib{name}.so"
     dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True)
+    if "(GNU_HASH)" not in dynamic and "(HASH)" not in dynamic:
+        raise SystemExit(f"PostgreSQL executable is missing DT_GNU_HASH/DT_HASH: {name}")
     needed = [line.split("[", 1)[1].split("]", 1)[0] for line in dynamic.splitlines()
               if "NEEDED" in line and "[" in line]
     missing = {library for library in needed
