@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -41,8 +42,13 @@ class PostgresqlRuntimeActivity : Activity() {
     private var serverRunning = false
     private var showPassword = false
     private var lastCredentials: Map<String, String>? = null
+    private var lastLogText = ""
+    private var darkMode = false
+    private var themePref = THEME_SYSTEM
+    private lateinit var palette: RuntimePalette
 
     private lateinit var statusBadgeView: TextView
+    private lateinit var themeButton: TextView
     private lateinit var endpointView: TextView
     private lateinit var messageView: TextView
     private lateinit var startButton: Button
@@ -55,6 +61,7 @@ class PostgresqlRuntimeActivity : Activity() {
     private lateinit var sqlInput: EditText
     private lateinit var runSqlButton: Button
     private lateinit var sqlOutputView: TextView
+    private lateinit var logScrollView: ScrollView
     private lateinit var logView: TextView
 
     private val connection = object : ServiceConnection {
@@ -68,7 +75,7 @@ class PostgresqlRuntimeActivity : Activity() {
             runOnUiThread {
                 serverRunning = false
                 setBadge("Disconnected", STATE_MUTED)
-                messageView.text = "PostgreSQL runtime service disconnected."
+                messageView.text = "Service disconnected."
                 updateControlStates()
             }
         }
@@ -76,7 +83,10 @@ class PostgresqlRuntimeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "PostgreSQL Runtime"
+        themePref = readThemePreference()
+        darkMode = resolveDarkMode(themePref)
+        palette = if (darkMode) DARK_PALETTE else LIGHT_PALETTE
+        title = "PostgreSQL"
         setContentView(buildContent())
         configureSystemBars()
     }
@@ -86,8 +96,8 @@ class PostgresqlRuntimeActivity : Activity() {
         val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION).setPackage(packageName)
         bound = bindService(intent, connection, Context.BIND_AUTO_CREATE)
         if (!bound) {
-            setBadge("Unavailable", STATE_ERROR)
-            messageView.text = "Could not connect to the PostgreSQL runtime service."
+            setBadge("Failed", STATE_ERROR)
+            messageView.text = "Service unavailable."
             updateControlStates()
         }
     }
@@ -104,48 +114,79 @@ class PostgresqlRuntimeActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun readThemePreference(): String =
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+
+    private fun cycleThemePreference() {
+        val next = when (themePref) {
+            THEME_SYSTEM -> THEME_DARK
+            THEME_DARK -> THEME_LIGHT
+            else -> THEME_SYSTEM
+        }
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME, next)
+            .apply()
+        recreate()
+    }
+
+    private fun resolveDarkMode(pref: String): Boolean = when (pref) {
+        THEME_DARK -> true
+        THEME_LIGHT -> false
+        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun themeButtonLabel(): String = when (themePref) {
+        THEME_DARK -> "Dark"
+        THEME_LIGHT -> "Light"
+        else -> "Auto"
+    }
+
     private fun configureSystemBars() {
-        window.statusBarColor = COLOR_PAPER_RAISED
-        window.navigationBarColor = COLOR_WARM_PAPER
+        window.statusBarColor = palette.surface
+        window.navigationBarColor = palette.canvas
+        window.decorView.setBackgroundColor(palette.canvas)
         val decor = window.decorView
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             decor.post {
                 runCatching {
+                    val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                     window.insetsController?.setSystemBarsAppearance(
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        if (darkMode) 0 else mask,
+                        mask,
                     )
                 }
             }
         } else {
             @Suppress("DEPRECATION")
-            decor.systemUiVisibility =
+            decor.systemUiVisibility = if (darkMode) {
+                0
+            } else {
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
         }
     }
 
     private fun buildContent(): View {
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(COLOR_WARM_PAPER)
+            setBackgroundColor(palette.canvas)
         }
 
-        // Top editorial header bar matching Linkora
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(COLOR_PAPER_RAISED)
+            setBackgroundColor(palette.surface)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        val titleBlock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleBlock.addView(TextView(this).apply {
             text = "PostgreSQL"
-            textSize = 18f
-            setTextColor(COLOR_CHARCOAL)
+            textSize = 19f
+            setTextColor(palette.textPrimary)
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
         })
         titleBlock.addView(TextView(this).apply {
