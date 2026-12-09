@@ -4466,13 +4466,17 @@ private fun PcControlSettingsScreen(
     Scaffold(
         containerColor = LinkoraTheme.colors.canvas,
         topBar = {
-            Surface(modifier = Modifier.fillMaxWidth(), color = PaperRaised) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.surface,
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.statusBars)
-                        .height(64.dp)
-                        .padding(horizontal = 14.dp),
+                        .height(58.dp)
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
@@ -4480,26 +4484,33 @@ private fun PcControlSettingsScreen(
                     }
                     Text(
                         "Server Management",
-                        modifier = Modifier.padding(start = 6.dp),
+                        modifier = Modifier.padding(start = 6.dp).weight(1f),
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    CleanStatusBadge(
+                        if (state.transportState == "listening") {
+                            if (state.useHttps) "HTTPS" else "HTTP"
+                        } else {
+                            state.statusLabel
+                        },
+                        state.transportState == "listening",
                     )
                 }
             }
         },
     ) { scaffoldPadding ->
+        val pcContext = LocalContext.current
+        var securityDetailsExpanded by rememberSaveable { mutableStateOf(false) }
+        val dashboardUrl = state.lanAddress?.let { "$scheme://$it:${state.lanPort}" }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(scaffoldPadding)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Text("Server Management", style = MaterialTheme.typography.headlineLarge)
-                Text(
-                    "Open a phone-hosted dashboard from any browser on the same local network.",
-                    modifier = Modifier.padding(top = 5.dp),
-                    color = MutedText,
-                )
-            }
             item {
                 CleanListGroup {
                     Row(
