@@ -396,6 +396,29 @@ class MainActivity : ComponentActivity() {
                     onSelectDatabaseTable = databaseExplorerViewModel::selectTable,
                     onUpdateDatabaseQuery = databaseExplorerViewModel::updateQuery,
                     onRunDatabaseQuery = databaseExplorerViewModel::runQuery,
+                    onChooseDatabaseImport = { mariaDbImportLauncher.launch(arrayOf("*/*")) },
+                    onConfirmDatabaseImport = databaseExplorerViewModel::confirmSqlImport,
+                    onDismissDatabaseImport = databaseExplorerViewModel::dismissSqlImport,
+                    onOpenSqliteExplorer = sqliteExplorerViewModel::openProject,
+                    onRefreshSqliteExplorer = sqliteExplorerViewModel::refresh,
+                    onSelectSqliteDatabase = sqliteExplorerViewModel::selectDatabase,
+                    onUpdateSqliteNewDatabaseName = sqliteExplorerViewModel::updateNewDatabaseName,
+                    onCreateSqliteDatabase = sqliteExplorerViewModel::createDatabase,
+                    onSetSqliteTab = sqliteExplorerViewModel::setTab,
+                    onShowSqliteTables = sqliteExplorerViewModel::showAllTables,
+                    onSelectSqliteTable = sqliteExplorerViewModel::selectTable,
+                    onUpdateSqliteQuery = sqliteExplorerViewModel::updateQuery,
+                    onSetSqliteAllowWrites = sqliteExplorerViewModel::setAllowWrites,
+                    onRunSqliteQuery = sqliteExplorerViewModel::runQuery,
+                    onChooseSqliteImport = { sqliteImportLauncher.launch(arrayOf("*/*")) },
+                    onUpdateSqliteImportTargetName = sqliteExplorerViewModel::updateImportTargetName,
+                    onSetSqliteImportReplace = sqliteExplorerViewModel::setImportReplace,
+                    onConfirmSqliteImport = sqliteExplorerViewModel::confirmSqlImport,
+                    onDismissSqliteImport = sqliteExplorerViewModel::dismissSqlImport,
+                    onRequestSqliteRestoreBackup = sqliteExplorerViewModel::requestRestoreBackup,
+                    onConfirmSqliteRestoreBackup = sqliteExplorerViewModel::confirmRestoreBackup,
+                    onDismissSqliteRestoreBackup = sqliteExplorerViewModel::dismissRestoreBackup,
+                    onCancelSqliteOperation = sqliteExplorerViewModel::cancelActiveOperation,
                 )
             }
         }
@@ -481,11 +504,19 @@ class MainActivity : ComponentActivity() {
     private fun openMarketplaceProvider(packageName: String, action: String?) {
         if (action.isNullOrBlank()) return
         val intent = Intent(action).setPackage(packageName)
-        if (intent.resolveActivity(packageManager) == null) {
-            Toast.makeText(this, "This extension does not expose an open screen.", Toast.LENGTH_SHORT).show()
+        val resolved = intent.resolveActivity(packageManager)
+            ?: packageManager.queryIntentActivities(intent, 0)
+                .firstOrNull { it.activityInfo.exported }
+                ?.activityInfo
+                ?.let { android.content.ComponentName(it.packageName, it.name) }
+        if (resolved == null) {
+            Toast.makeText(this, "This module does not expose an open screen.", Toast.LENGTH_SHORT).show()
             return
         }
-        startActivity(intent)
+        intent.component = resolved
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(this, "Could not open this module.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun configurePcControlPersistence() {
@@ -564,4 +595,21 @@ class MainActivity : ComponentActivity() {
             },
         )
     }
+
+    private fun applySystemBars(dark: Boolean) {
+        val style = if (dark) {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            )
+        }
+        enableEdgeToEdge(
+            statusBarStyle = style,
+            navigationBarStyle = style,
+        )
+        window.decorView.setBackgroundColor(if (dark) 0xFF171916.toInt() else 0xFFF7F8F6.toInt())
+    }
 }
+
