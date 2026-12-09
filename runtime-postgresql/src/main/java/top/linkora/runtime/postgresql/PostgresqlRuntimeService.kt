@@ -327,11 +327,14 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
     fun executeSql(query: String): Map<String, String> {
         require(query.isNotBlank() && query.length <= 24 * 1024) { "SQL query must contain 1 to 24576 characters." }
         check(serverIsRunning()) { "PostgreSQL is not running." }
+        val trimmed = query.trim()
+        val script = if (trimmed.endsWith(';')) "$trimmed\n" else "$trimmed;\n"
         val result = runToolInternal(
             "psql",
             listOf("-X", "-A", "-t", "-w", "-h", LOOPBACK, "-p", currentPort.toString(),
-                "-U", USERNAME, "-d", DATABASE, "--set=ON_ERROR_STOP=1", "-c", query),
+                "-U", USERNAME, "-d", DATABASE, "--set=ON_ERROR_STOP=1", "-f", "-"),
             SQL_TIMEOUT_MS,
+            stdinText = script,
         )
         return mapOf(
             "status" to if (result.exitCode == 0) "ok" else "error",
@@ -463,7 +466,12 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
         true
     }
 
-    private fun runToolInternal(name: String, args: List<String>, timeoutMs: Long): CommandResult {
+    private fun runToolInternal(
+        name: String,
+        args: List<String>,
+        timeoutMs: Long,
+        stdinText: String? = null,
+    ): CommandResult {
         val process = ProcessBuilder(listOf(executable(name)) + args)
             .directory(dataRoot)
             .redirectErrorStream(true)
@@ -508,6 +516,16 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
                 // Pipe closed when the child process stopped or was terminated.
             }
         }, "postgresql-command-output").apply { isDaemon = true; start() }
+        try {
+            process.outputStream.use { stdin ->
+                if (stdinText != null) {
+                    stdin.write(stdinText.toByteArray(Charsets.UTF_8))
+                    stdin.flush()
+                }
+            }
+        } catch (_: IOException) {
+            // Child process exited before reading stdin.
+        }
         if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
             process.destroy()
             if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
