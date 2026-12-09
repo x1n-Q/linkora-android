@@ -33,4 +33,15 @@ class PcControlDatabaseImporterTest {
             PcControlDatabaseImporter.readStatements(StringReader("INSERT INTO notes VALUES ('open);")) {}
         }
     }
+
+    @Test
+    fun mariaDbReplaceIsDisabledUntilVerifiedBackupWorkflowExists() {
+        PcControlDatabaseImporter.requireAdditiveImport(replace = false)
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            PcControlDatabaseImporter.requireAdditiveImport(replace = true)
+        }
+        org.junit.Assert.assertTrue(
+            error.message.orEmpty().contains("disabled", ignoreCase = true),
+        )
+    }
 }
