@@ -1,13 +1,17 @@
 package top.linkora.mobile.database
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.sql.Blob
 import java.sql.Clob
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
+import java.util.Locale
 import java.util.Properties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.linkora.mobile.mariadb.MariaDbCredentialStore
+import top.linkora.mobile.pccontrol.PcControlDatabaseImporter
 
 enum class DatabaseExplorerMode {
     Tables,
@@ -34,6 +39,11 @@ data class DatabaseQueryResult(
     val truncated: Boolean,
 )
 
+data class PendingMariaDbImport(
+    val uri: Uri,
+    val fileName: String,
+)
+
 data class DatabaseExplorerState(
     val mode: DatabaseExplorerMode = DatabaseExplorerMode.Tables,
     val isLoading: Boolean = false,
@@ -41,6 +51,7 @@ data class DatabaseExplorerState(
     val selectedTable: String? = null,
     val result: DatabaseQueryResult? = null,
     val query: String = "SHOW TABLES",
+    val pendingImport: PendingMariaDbImport? = null,
     val message: String? = null,
     val error: String? = null,
 )
