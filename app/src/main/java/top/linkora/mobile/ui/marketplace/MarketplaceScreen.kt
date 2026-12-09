@@ -479,26 +479,15 @@ private fun MarketplaceTab(
 }
 
 @Composable
-private fun MarketplaceTab(
-    label: String,
-    selected: Boolean,
-    colors: MarketplacePalette,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.clickable(onClick = onClick),
-        color = if (selected) colors.elevated else Color.Transparent,
-        contentColor = if (selected) colors.text else colors.muted,
-        shape = RoundedCornerShape(6.dp),
-        border = if (selected) BorderStroke(1.dp, colors.border) else null,
-    ) {
-        Text(label, modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), fontSize = 12.sp)
-    }
-}
-
-@Composable
 private fun MarketplaceSectionLabel(label: String, colors: MarketplacePalette) {
-    Text(label, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    Text(
+        label,
+        color = colors.muted,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+    )
 }
 
 @Composable
@@ -507,35 +496,42 @@ private fun MarketplaceListingRow(
     installed: Boolean,
     colors: MarketplacePalette,
     onClick: () -> Unit,
+    last: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ModuleIcon(listing, colors)
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val trustTag = when (listing.trust) {
+        MarketplaceTrust.Official -> "Official"
+        MarketplaceTrust.Reviewed -> "Reviewed"
+        MarketplaceTrust.Community -> "Community"
+        MarketplaceTrust.Unverified -> "Unverified"
+    }
+    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModuleIcon(listing, colors)
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
                 Text(
                     listing.name,
-                    modifier = Modifier.weight(1f, fill = false),
                     fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!listing.published) {
-                    Text(
-                        if (listing.trust == MarketplaceTrust.Community ||
-                            listing.trust == MarketplaceTrust.Unverified
-                        ) {
-                            listing.trust.label
-                        } else {
-                            "Preview"
-                        },
-                        modifier = Modifier.padding(start = 7.dp),
-                        color = colors.warning,
-                        fontSize = 10.sp,
-                    )
-                }
+                Text(
+                    "${listing.version} · $trustTag · v${listing.contractVersion}",
+                    modifier = Modifier.padding(top = 2.dp),
+                    color = colors.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val rightText = when {
+                installed && listing.openAction != null -> "Open"
+                installed -> "Ready"
+                !listing.published -> "Preview"
+                else -> "Install"
             }
             Text(
                 listing.summary,
