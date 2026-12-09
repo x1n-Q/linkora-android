@@ -1889,8 +1889,95 @@ function renderProject() {
     </div>`;
 }
 function renderRuntimes() {
-  const rows = (state.data.runtimes?.runtimes || []).map(r => `<tr><td><strong>${esc(r.displayName)}</strong><small>${esc(r.message)}</small></td><td>${esc(r.version || "--")}</td><td>${esc(r.installState)}</td><td>${r.running ? badge("Running") : badge(r.phase || "Stopped", false)}</td><td>${r.port || "--"}</td><td>${r.memoryMb == null ? "--" : `${esc(r.memoryMb)} MB`}</td></tr>`);
-  return `<div class="section-head"><div><h2>Runtime packs</h2><p>Installed software and current phone processes.</p></div></div>${table(["Runtime", "Version", "Install", "State", "Port", "Memory"], rows)}`;
+  const allRuntimes = state.data.runtimes?.runtimes || [];
+  const coreRuntimes = allRuntimes.filter(r => r.protocol !== 2 && r.installState !== "not_installed");
+  const v2List = installedV2Runtimes();
+  const q = (state.runtimesUi.search || "").trim().toLowerCase();
+  const filteredCore = coreRuntimes.filter(r => !q || `${r.displayName} ${r.id} ${r.version || ""}`.toLowerCase().includes(q));
+  const filteredV2 = v2List.filter(r => !q || `${r.displayName} ${r.packageName || ""} ${r.version || ""}`.toLowerCase().includes(q));
+
+  const coreRows = filteredCore.map(r => {
+    const key = `core:${r.id}`;
+    const isOpen = !!state.runtimesUi.expanded[key];
+    const st = normalizeRuntimeState(r, r.installState === "installed" ? "Ready" : "Stopped");
+    const meta = [r.version ? `v${r.version.replace(/^v/, "")}` : null, r.port ? `:${r.port}` : null, r.memoryMb != null ? `${r.memoryMb} MB` : null].filter(Boolean).join(" · ");
+    const isValkey = r.id === "valkey";
+    const valkeyBusy = !!state.valkey.loading;
+    const primaryAction = isValkey
+      ? (r.running
+          ? `<button class="button danger" type="button" data-valkey-action="stop" ${valkeyBusy ? "disabled" : ""}>Stop</button>`
+          : `<button class="button" type="button" data-valkey-action="start" ${valkeyBusy ? "disabled" : ""}>Start</button>`)
+      : "";
+    const detailActions = isValkey
+      ? `<div class="action-row"><button class="button secondary" type="button" data-valkey-action="restart" ${valkeyBusy || !r.running ? "disabled" : ""}>Restart</button><button class="button secondary" type="button" data-open-valkey-db>Open in Database</button></div>`
+      : "";
+    return `<details class="runtime-row" data-runtime-key="${esc(key)}" ${isOpen ? "open" : ""}>
+      <summary>
+        <div class="runtime-row-main">
+          <div class="runtime-row-title"><strong>${esc(r.displayName)}</strong><small>${esc(meta || r.installState)}</small></div>
+        </div>
+        <div class="runtime-row-controls">${badge(st.label, st.online)}${primaryAction}</div>
+      </summary>
+      <div class="runtime-row-body">
+        <dl class="facts"><dt>Status</dt><dd>${esc(r.message || st.label)}</dd><dt>Install</dt><dd>${esc(r.installState)}</dd><dt>Port</dt><dd>${esc(r.port || "--")}</dd><dt>Process RAM</dt><dd>${r.memoryMb == null ? "--" : `${esc(r.memoryMb)} MB`}</dd></dl>
+        ${detailActions}
+      </div>
+    </details>`;
+  });
+  const v2Rows = filteredV2.map(r => {
+    const pkg = r.packageName || "";
+    const key = `v2:${pkg}`;
+    const isQa = pkg.endsWith(".qa");
+    const caps = r.capabilities || [];
+    const isPg = caps.includes("database.postgresql");
+    const isRunnable = caps.includes("python.script.execution") || caps.includes("java.jar.execution");
+    const busy = state.v2.busyPkg === pkg;
+    const logs = state.v2.logsByPkg[pkg];
+    const err = state.v2.errorByPkg[pkg];
+    const msg = state.v2.messageByPkg[pkg];
+    const st = normalizeRuntimeState(r, "Ready");
+    const isOpen = state.runtimesUi.expanded[key] != null ? !!state.runtimesUi.expanded[key] : (logs != null || !!err);
+    const primaryAction = isPg
+      ? (r.running
+          ? `<button class="button danger" type="button" data-v2-action="stop" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Stop</button>`
+          : `<button class="button" type="button" data-v2-action="start" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Start</button>`)
+      : isRunnable
+        ? `<a class="button secondary button-link" href="#project/${encodeURIComponent(`v2:${pkg}`)}">Open</a>`
+        : `<button class="button secondary" type="button" data-v2-action="status" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Check</button>`;
+    const detailActions = isPg
+      ? `<button class="button secondary" type="button" data-v2-action="restart" data-v2-pkg="${esc(pkg)}" ${busy || !r.running ? "disabled" : ""}>Restart</button>
+         <button class="button secondary" type="button" data-v2-action="logs" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Logs</button>
+         <button class="button secondary" type="button" data-open-postgres-db>Open in Database</button>`
+      : isRunnable
+        ? `<button class="button" type="button" data-v2-action="runLast" data-v2-pkg="${esc(pkg)}" ${busy || r.running ? "disabled" : ""}>Run last</button>
+           <button class="button danger" type="button" data-v2-action="stop" data-v2-pkg="${esc(pkg)}" ${busy || !r.running ? "disabled" : ""}>Stop</button>
+           <button class="button secondary" type="button" data-v2-action="logs" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Logs</button>`
+        : "";
+    const banner = err
+      ? `<div class="notice error sqlite-inline-notice">${esc(err)}</div>`
+      : msg ? `<div class="notice sqlite-inline-notice">${esc(msg)}</div>` : "";
+    const logBlock = logs != null ? `<pre class="log project-log">${esc(logs)}</pre>` : "";
+    const meta = [`v${String(r.version || "2").replace(/^v/, "")}`, isQa ? "QA" : null, r.port ? `127.0.0.1:${r.port}` : null].filter(Boolean).join(" · ");
+    return `<details class="runtime-row" data-runtime-key="${esc(key)}" ${isOpen ? "open" : ""}>
+      <summary>
+        <div class="runtime-row-main">
+          <div class="runtime-row-title"><strong>${esc(isQa ? `${r.displayName} (QA)` : r.displayName)}</strong><small>${esc(meta)}</small></div>
+        </div>
+        <div class="runtime-row-controls">${badge(st.label, st.online)}${primaryAction}</div>
+      </summary>
+      <div class="runtime-row-body">
+        <dl class="facts"><dt>Package</dt><dd><code>${esc(pkg)}</code></dd><dt>Status</dt><dd>${esc(r.message || st.label)}</dd></dl>
+        ${detailActions ? `<div class="action-row">${detailActions}</div>` : ""}
+        ${banner}${logBlock}
+      </div>
+    </details>`;
+  });
+  const totalInstalled = coreRuntimes.length + v2List.length;
+  const allRows = [...coreRows, ...v2Rows].join("");
+  const searchBar = totalInstalled
+    ? `<div class="filter-bar"><input class="filter-search" type="search" placeholder="Search runtimes…" value="${esc(state.runtimesUi.search)}" data-runtimes-search></div>`
+    : "";
+  return `<div class="section-head"><div><h2>Runtimes</h2><p>${totalInstalled} installed</p></div></div>${searchBar}${allRows ? `<div class="runtime-list">${allRows}</div>` : empty(q ? `No runtimes match "${q}".` : "No optional runtimes installed.")}`;
 }
 function renderProcesses() {
   const data = state.data.processes || {}, rows = (data.processes || []).map(p => `<tr><td>${esc(p.pid)}</td><td><strong>${esc(p.name)}</strong><small>${esc(p.role)}</small></td><td>${esc(p.state)}</td><td>${p.rssKb == null ? "--" : bytes(p.rssKb * 1024)}</td><td>${duration(p.uptimeSeconds)}</td><td>${esc(p.command)}</td></tr>`);
