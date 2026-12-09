@@ -352,6 +352,18 @@ fun LinkoraApp(
         marketplaceState = marketplaceState,
         runtimePackState = runtimePackState,
     )
+    val databaseHubSnapshot = DatabaseProviderHub.build(
+        sqliteInspection = runtimePackState.sqlite,
+        mariaDbInspection = runtimePackState.mariaDb,
+        mariaDbRuntimeState = mariaDbRuntimeState,
+        catalog = (marketplaceState as? MarketplaceUiState.Ready)?.catalog,
+        installedPackageNames = installedMarketplaceItems.map { it.packageName }.toSet(),
+        discoveredProviders = (marketplaceState as? MarketplaceUiState.Ready)
+            ?.discoveredProviders
+            .orEmpty(),
+        valkeyInspection = runtimePackState.valkey,
+        valkeyRuntimeState = valkeyRuntimeState,
+    )
     val allInstalledExtensions = installedMarketplaceItems.filter {
         it.type == MarketplaceModuleType.Extension
     }
@@ -367,6 +379,12 @@ fun LinkoraApp(
     fun openPcControl(from: CleanRoute) {
         returnRoute = from
         route = CleanRoute.PcControl
+    }
+
+    fun openDatabaseHub(from: CleanRoute) {
+        returnRoute = from
+        workspace?.kind?.let { databaseHubProjectKind = it }
+        route = CleanRoute.DatabaseHub
     }
 
     LaunchedEffect(appMode) {
@@ -417,14 +435,17 @@ fun LinkoraApp(
             }
             CleanRoute.RuntimeManager -> route = returnRoute
             CleanRoute.PcControl -> route = returnRoute
-            CleanRoute.DatabaseExplorer -> route = CleanRoute.Project
+            CleanRoute.DatabaseHub -> route = returnRoute
+            CleanRoute.DatabaseExplorer -> route = explorerReturnRoute
+            CleanRoute.SqliteExplorer -> route = explorerReturnRoute
+            CleanRoute.ValkeyExplorer -> route = explorerReturnRoute
         }
     }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmPaper,
-        contentColor = Charcoal,
+        color = LinkoraTheme.colors.canvas,
+        contentColor = LinkoraTheme.colors.textPrimary,
     ) {
         when (route) {
             CleanRoute.Preview -> workspace?.let {
@@ -438,6 +459,16 @@ fun LinkoraApp(
                 RuntimeManagerScreen(
                     packState = runtimePackState,
                     downloadState = runtimeDownloadState,
+                    runningPackIds = buildSet {
+                        if (nodeRuntimeState.isRunning) add("node")
+                        if (phpRuntimeState.isRunning) add("php")
+                        if (mariaDbRuntimeState.isRunning) add("mariadb")
+                        if (valkeyRuntimeState.isRunning) add("valkey")
+                        if (connectorState is TunnelConnectorState.Running) add("connector")
+                    },
+                    discoveredProviders = (marketplaceState as? MarketplaceUiState.Ready)
+                        ?.discoveredProviders
+                        .orEmpty(),
                     onBack = { route = returnRoute },
                     onDownload = onDownloadRuntime,
                     onCancel = onCancelRuntimeDownload,
@@ -445,6 +476,20 @@ fun LinkoraApp(
                     onRemoveInstaller = onRemoveRuntimeInstaller,
                     pcControlState = pcControlState,
                     onOpenPcControl = { openPcControl(CleanRoute.RuntimeManager) },
+                    onOpenProvider = { provider ->
+                        onOpenInstalledProvider(
+                            MarketplaceInstalledItem(
+                                id = provider.id,
+                                name = provider.name,
+                                packageName = provider.packageName,
+                                version = provider.version,
+                                type = provider.type,
+                                status = "Installed",
+                                openAction = provider.openAction,
+                                summary = provider.summary,
+                            ),
+                        )
+                    },
                 )
             }
 
@@ -454,6 +499,13 @@ fun LinkoraApp(
                 onSetEnabled = onSetPcControlEnabled,
                 onReconnect = onReconnectPcControl,
                 onConfigurePersistence = onConfigurePcControlPersistence,
+                onOpenPairing = { onOpenPcControlPairing(true) },
+                onClosePairing = onClosePcControlPairing,
+                onRevokePanelSession = onRevokePanelSession,
+                onRevokeAllPanelSessions = onRevokeAllPanelSessions,
+                onRotateTls = onRotatePcControlTls,
+                onSetRequireBrowserPairing = onSetRequireBrowserPairing,
+                onSetUseHttps = onSetUseHttps,
             )
 
             CleanRoute.DatabaseExplorer -> {
