@@ -212,3 +212,123 @@ fun SqliteExplorerScreen(
         )
     }
 
+    Scaffold(
+        containerColor = top.linkora.mobile.ui.theme.LinkoraTheme.colors.canvas,
+        topBar = {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.surface,
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.IconButton(onClick = onBack) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                        )
+                    }
+                    Column(modifier = Modifier.padding(start = 6.dp).weight(1f)) {
+                        Text(
+                            text = "SQLite",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = state.projectName.ifBlank { "Project storage" },
+                            color = LinkoraTheme.colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (state.isPackReady) {
+                        androidx.compose.material3.IconButton(
+                            onClick = onChooseSqlImport,
+                            enabled = !state.isLoading,
+                        ) {
+                            androidx.compose.material3.Icon(
+                                androidx.compose.material.icons.Icons.Rounded.UploadFile,
+                                contentDescription = "Import",
+                            )
+                        }
+                        androidx.compose.material3.IconButton(
+                            onClick = onRefresh,
+                            enabled = !state.isLoading,
+                        ) {
+                            androidx.compose.material3.Icon(
+                                androidx.compose.material.icons.Icons.Rounded.Refresh,
+                                contentDescription = "Refresh",
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    ) { scaffoldPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(scaffoldPadding)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+
+            if (state.isLoading) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.weight(1f),
+                            color = LinkoraTheme.colors.brand,
+                            trackColor = LinkoraTheme.colors.border,
+                        )
+                        SqliteActionButton(
+                            label = "Cancel",
+                            onClick = onCancelOperation,
+                            primary = false,
+                        )
+                    }
+                }
+            }
+
+            if (!state.isPackReady) {
+                item {
+                    SqlitePackStatusCard(
+                        inspection = state.packInspection,
+                        onOpenRuntimeManager = onOpenRuntimeManager,
+                        onRefresh = onRefresh,
+                        isLoading = state.isLoading,
+                    )
+                }
+            } else {
+                item {
+                    SqliteDatabaseSelectorCard(
+                        databases = state.databases,
+                        selectedDatabase = state.selectedDatabase,
+                        newDatabaseName = state.newDatabaseName,
+                        isLoading = state.isLoading,
+                        onSelectDatabase = onSelectDatabase,
+                        onUpdateNewDatabaseName = onUpdateNewDatabaseName,
+                        onCreateDatabase = onCreateDatabase,
+                        onChooseImport = onChooseSqlImport,
+                        onRefresh = onRefresh,
+                    )
+                }
+
+                state.error?.let { error ->
+                    item { SqliteNotice(error, error = true) }
+                }
+                state.message?.let { message ->
+                    item { SqliteNotice(message, error = false) }
+                }
+
