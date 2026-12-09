@@ -549,12 +549,16 @@ class PythonRuntimeActivity : Activity() {
 
     private fun refresh() {
         val service = runtime ?: return
-        runCatching {
-            val state = LinkoraModuleWire.decode(service.status(""))
-            statusView.text = buildString {
-                append(state["status"] ?: "unknown")
-                state["scriptName"]?.takeIf(String::isNotBlank)?.let { append(" | ").append(it) }
-                state["message"]?.takeIf(String::isNotBlank)?.let { append("\n").append(it) }
+        worker.execute {
+            val outcome = runCatching {
+                val state = LinkoraModuleWire.decode(service.status(""))
+                val logs = LinkoraModuleWire.decode(
+                    service.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))),
+                )
+                val list = LinkoraModuleWire.decode(
+                    service.execute(LinkoraModuleWire.encode(mapOf("action" to "list"))),
+                )
+                Triple(state, logs, list)
             }
             val logs = LinkoraModuleWire.decode(
                 service.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))),
