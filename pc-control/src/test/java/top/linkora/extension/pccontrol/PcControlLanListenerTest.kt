@@ -79,6 +79,14 @@ class PcControlLanListenerTest {
             PcControlLanListener.panelRoute("/api/database/import"),
         )
         assertEquals(
+            top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SQLITE_BACKUPS,
+            PcControlLanListener.panelRoute("/api/sqlite/backups"),
+        )
+        assertEquals(
+            top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_V2_RUNTIME_ACTION,
+            PcControlLanListener.panelRoute("/api/v2/runtime/action"),
+        )
+        assertEquals(
             top.linkora.pccontrol.contract.transport.PcControlPaths.PANEL_SNAPSHOT,
             PcControlLanListener.panelRoute("/api/snapshot"),
         )
