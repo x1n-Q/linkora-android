@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 
 class MarketplaceCatalogTest {
     @Test
@@ -68,6 +69,37 @@ class MarketplaceCatalogTest {
     }
 
     @Test
+    fun `unpublished preview without license does not hide published modules`() {
+        val preview = JSONObject(moduleJson()).apply {
+            put("id", "community.linkora.bun-preview")
+            put("name", "Bun Runtime Pack (Source Preview)")
+            put("packageName", JSONObject.NULL)
+            put("openAction", JSONObject.NULL)
+            put("published", false)
+            remove("distribution")
+            getJSONObject("source").remove("license")
+        }.toString()
+
+        val catalog = MarketplaceCatalogParser.parse(catalogJson(moduleJson(), preview))
+
+        assertEquals(2, catalog.modules.size)
+        assertTrue(catalog.modules.first().published)
+        assertFalse(catalog.modules.last().published)
+        assertEquals("Not specified", catalog.modules.last().source.license)
+    }
+
+    @Test
+    fun `published module still requires a license`() {
+        val withoutLicense = JSONObject(moduleJson()).apply {
+            getJSONObject("source").remove("license")
+        }.toString()
+
+        assertThrows(MarketplaceFormatException::class.java) {
+            MarketplaceCatalogParser.parse(catalogJson(withoutLicense))
+        }
+    }
+
+    @Test
     fun `compatibility checks sdk abi and contract independently`() {
         val listing = MarketplaceCatalogParser.parse(catalogJson(moduleJson())).modules.single()
 
@@ -105,11 +137,11 @@ class MarketplaceCatalogTest {
         )
     }
 
-    private fun catalogJson(module: String) = """
+    private fun catalogJson(vararg modules: String) = """
         {
           "schemaVersion": 1,
           "generatedAt": "2026-12-05T00:00:00Z",
-          "modules": [$module]
+          "modules": [${modules.joinToString(",")}]
         }
     """.trimIndent()
 
