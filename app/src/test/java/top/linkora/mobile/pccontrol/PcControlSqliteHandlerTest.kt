@@ -366,3 +366,140 @@ class PcControlSqliteHandlerTest {
         assertEquals(2, JSONObject(preview.body).getJSONArray("rows").length())
     }
 
+    @Test
+    fun supportsRemoteBinaryImportOverwriteBackupAndRestore() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("bin-remote-project")
+        val stagingRoot = tempFolder.newFolder("bin-staging-project")
+        val importTmpDir = tempFolder.newFolder("bin-tmp-import")
+        val repository = SqliteRepository(
+            inspectPackProvider = {
+                RuntimePackInspection(
+                    spec = RuntimePacks.Sqlite,
+                    state = RuntimePackState.Ready,
+                    message = "SQLite ready",
+                )
+            },
+            projectRootProvider = { projectRoot },
+            projectNameProvider = { "Demo" },
+            tempDirProvider = { importTmpDir },
+            executor = SqliteCliExecutor(),
+            executableProvider = { sqlite3 },
+        )
+        val stagingRepo = SqliteRepository(
+            inspectPackProvider = {
+                RuntimePackInspection(
+                    spec = RuntimePacks.Sqlite,
+                    state = RuntimePackState.Ready,
+                    message = "SQLite ready",
+                )
+            },
+            projectRootProvider = { stagingRoot },
+            projectNameProvider = { "Staging" },
+            tempDirProvider = { importTmpDir },
+            executor = SqliteCliExecutor(),
+            executableProvider = { sqlite3 },
+        )
+        val handler = PcControlSqliteHandler(
+            repository = repository,
+            importer = PcControlSqliteImporter(repository, tempFolder.newFolder("bin-chunk-dir")),
+        )
+
+        // Create original database with initial row
+        assertEquals(
+            200,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_CREATE,
+                """{"kind":"static","name":"app.db","confirmCreate":true}""",
+            ).status,
+        )
+        assertEquals(
+            200,
+            handler.handle(
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("database", "app.db")
+                    .put("sql", "CREATE TABLE orig(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO orig VALUES (1, 'before');")
+                    .put("allowWrite", true)
+                    .put("writeConfirmed", true)
+                    .toString(),
+            ).status,
+        )
+
+        // Prepare valid replacement binary SQLite file
+        stagingRepo.createDatabase(top.linkora.mobile.project.ProjectKind.Static, "next.db")
+        stagingRepo.runQuery(
+            kind = top.linkora.mobile.project.ProjectKind.Static,
+            relativePath = "next.db",
+            rawSql = "CREATE TABLE next_tbl(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO next_tbl VALUES (7, 'after');",
+            mode = top.linkora.mobile.sqlite.SqliteAccessMode.ReadWrite,
+        )
+        val stagedBackup = stagingRepo.createVerifiedBackup(top.linkora.mobile.project.ProjectKind.Static, "next.db")
+        val binaryBytes = top.linkora.mobile.sqlite.SqlitePathGuard
+            .resolveExistingBackup(stagingRoot, stagedBackup.name)
+            .readBytes()
+
+        // 1. Overwrite without overwriteConfirmed=true fails fast (403)
+        val deniedOverwrite = handler.handle(
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            JSONObject()
+                .put("action", "begin")
+                .put("kind", "static")
+                .put("database", "app.db")
+                .put("fileName", "next.db")
+                .put("totalBytes", binaryBytes.size)
+                .put("format", "sqlite_file")
+                .put("confirmImport", true)
+                .put("overwriteConfirmed", false)
+                .toString(),
+        )
+        assertEquals(403, deniedOverwrite.status)
+
+        // 2. Overwrite with overwriteConfirmed=true succeeds and returns backupName
+        val begin = handler.handle(
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            JSONObject()
+                .put("action", "begin")
+                .put("kind", "static")
+                .put("database", "app.db")
+                .put("fileName", "next.db")
+                .put("totalBytes", binaryBytes.size)
+                .put("format", "sqlite_file")
+                .put("confirmImport", true)
+                .put("overwriteConfirmed", true)
+                .toString(),
+        )
+        assertEquals(200, begin.status)
+        val uploadId = JSONObject(begin.body).getString("uploadId")
+        val chunkSize = 4096
+        var offset = 0
+        while (offset < binaryBytes.size) {
+            val end = minOf(binaryBytes.size, offset + chunkSize)
+            val slice = binaryBytes.copyOfRange(offset, end)
+            val chunkRes = handler.handle(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "chunk")
+                    .put("uploadId", uploadId)
+                    .put("offset", offset)
+                    .put("encoding", "base64")
+                    .put("content", java.util.Base64.getEncoder().encodeToString(slice))
+                    .toString(),
+            )
+            assertEquals(200, chunkRes.status)
+            offset = end
+        }
+        val finishRes = handler.handle(
+            PcControlPaths.PANEL_SQLITE_IMPORT,
+            JSONObject().put("action", "finish").put("uploadId", uploadId).toString(),
+        )
+        assertEquals(200, finishRes.status)
+        val finishJson = JSONObject(finishRes.body)
+        assertTrue(finishJson.getBoolean("accepted"))
+        assertTrue(finishJson.getBoolean("overwritten"))
+        val backupName = finishJson.getString("backupName")
+        assertTrue(backupName.endsWith(".db"))
+
