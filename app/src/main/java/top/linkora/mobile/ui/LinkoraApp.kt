@@ -2210,12 +2210,182 @@ private fun CleanProjectListScreen(
             )
         }
         item {
-            CleanActivityRow(
-                icon = Icons.Rounded.Storage,
-                title = "Database",
-                message = mariaDbRuntimeState.message,
-                active = mariaDbRuntimeState.isRunning,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search projects & runtimes", fontSize = 13.sp) },
+                    shape = RoundedCornerShape(9.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        "all" to "All",
+                        "web" to "Web (${workspaces.size})",
+                        "runtimes" to "Runtimes (${standaloneV2Runtimes.size})",
+                    ).forEach { (id, label) ->
+                        val selected = filterTab == id
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clickable { filterTab = id },
+                            color = if (selected) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.surface,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border,
+                            ),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (filteredWorkspaces.isNotEmpty()) {
+            item {
+                CleanListGroup {
+                    filteredWorkspaces.forEachIndexed { index, inspected ->
+                        val ws = inspected.workspace
+                        val runtimeReady = when (ws.kind) {
+                            ProjectKind.Static -> true
+                            ProjectKind.Node -> runtimePackState.node.state == RuntimePackState.Ready
+                            ProjectKind.Php -> runtimePackState.php.state == RuntimePackState.Ready
+                        }
+                        val isRunning = when (ws.kind) {
+                            ProjectKind.Static -> inspected.isActive
+                            ProjectKind.Node -> nodeRuntimeState.isRunning
+                            ProjectKind.Php -> phpRuntimeState.isRunning
+                        }
+                        val badge = when (ws.kind) {
+                            ProjectKind.Static -> "HTML"
+                            ProjectKind.Node -> "NODE"
+                            ProjectKind.Php -> "PHP"
+                        }
+                        val statusText = when {
+                            !runtimeReady -> "Install"
+                            isRunning -> "Running"
+                            inspected.isActive -> "Active"
+                            else -> "Stopped"
+                        }
+                        val statusColor = when {
+                            !runtimeReady -> LinkoraTheme.colors.brand
+                            isRunning -> LinkoraTheme.colors.success
+                            inspected.isActive -> LinkoraTheme.colors.textPrimary
+                            else -> LinkoraTheme.colors.textSecondary
+                        }
+                        val subtitle = buildString {
+                            append(ws.localUrl.removePrefix("http://"))
+                            inspected.storageBytes?.takeIf { it > 0L }?.let { bytes ->
+                                append(" · ")
+                                append(formatDownloadSize(bytes))
+                            } ?: run {
+                                append(" · ")
+                                append(if (ws.isStarter) "Starter" else "Custom")
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectProject(ws.kind) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(38.dp),
+                                    color = if (isRunning) LinkoraTheme.colors.successSoft else if (inspected.isActive) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.actionSurface,
+                                    contentColor = if (isRunning) LinkoraTheme.colors.success else if (inspected.isActive) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
+                                    shape = RoundedCornerShape(9.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            badge,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                                    Text(
+                                        ws.name,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        subtitle,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        color = LinkoraTheme.colors.textSecondary,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    statusText,
+                                    color = statusColor,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            if (index < filteredWorkspaces.lastIndex) {
+                                HorizontalDivider(color = LinkoraTheme.colors.border)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (filteredRuntimes.isNotEmpty()) {
+            item { SystemSectionLabel("Standalone Runtimes") }
+            item {
+                CleanListGroup {
+                    filteredRuntimes.forEachIndexed { index, provider ->
+                        val ver = provider.version.removePrefix("v").ifBlank { "2" }
+                        val isQa = provider.packageName.endsWith(".qa")
+                        CleanActionRow(
+                            icon = Icons.Rounded.Code,
+                            title = if (isQa) "${provider.name} (QA)" else provider.name,
+                            subtitle = if (isQa) "v$ver · QA · Ready" else "v$ver · Ready",
+                            value = if (provider.openAction != null) "Open" else "Ready",
+                            onClick = {
+                                if (provider.openAction != null) {
+                                    onOpenV2Runtime(provider)
+                                }
+                            },
+                            last = index == filteredRuntimes.lastIndex,
+                        )
+                    }
+                }
+            }
+        }
+        if (filteredWorkspaces.isEmpty() && filteredRuntimes.isEmpty()) {
+            item {
+                CleanMessagePanel(
+                    message = if (query.isNotEmpty()) "No projects or runtimes match \"$query\"." else "No items in this view.",
+                )
+            }
         }
         item {
             val connectorMessage = when (connectorState) {
