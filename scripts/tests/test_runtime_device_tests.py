@@ -30,6 +30,7 @@ from run_runtime_device_tests import (
     select_devices,
     test_statuses,
     validate_instrumentation_apk,
+    validate_required_apk_entries,
 )
 
 
@@ -60,6 +61,28 @@ def minimal_dex(class_descriptors):
 
 
 class RuntimeDeviceTestsTest(unittest.TestCase):
+    def test_runtime_apk_preflight_accepts_required_nonempty_payload_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "python.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("lib/arm64-v8a/libpython_runtime.so", b"launcher")
+                archive.writestr("assets/python-runtime.zip", b"stdlib")
+            validate_required_apk_entries(apk, [
+                "lib/arm64-v8a/libpython_runtime.so",
+                "assets/python-runtime.zip",
+            ])
+
+    def test_runtime_apk_preflight_rejects_missing_or_empty_payload_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "stale-python.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("assets/python-runtime.zip", b"")
+            with self.assertRaisesRegex(DeviceTestError, "stale or incomplete"):
+                validate_required_apk_entries(apk, [
+                    "lib/arm64-v8a/libpython_runtime.so",
+                    "assets/python-runtime.zip",
+                ])
+
     def test_instrumentation_apk_preflight_accepts_class_filters_across_dex_files(self):
         with tempfile.TemporaryDirectory() as directory:
             apk = Path(directory) / "tests.apk"
@@ -156,8 +179,29 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         self.assertEqual(profiles["openjdk"]["instrumentationClasses"], [
             binder_test, "top.linkora.mobile.runtime.OpenJdkRuntimeDeviceTest",
         ])
-        self.assertEqual(profiles["sqlite"]["instrumentationClasses"], [pack_test])
-        self.assertEqual(profiles["python"]["instrumentationClasses"], [pack_test])
+        self.assertEqual(profiles["sqlite"]["instrumentationClasses"], [
+            pack_test + "#codeFreeRuntimePackIsDiscoveredAndIntegrityVerified",
+            pack_test + "#officialRuntimePackReleasePassesCoreTrustInspectionWhenInstalled",
+            pack_test + "#nativeRuntimeExecutesConfiguredVersionProbe",
+            pack_test + "#nativeRuntimeProcessCanBeStoppedAndRestarted",
+            pack_test + "#nativeRuntimeCanReadAndWriteCorePrivateFilesystem",
+            pack_test + "#nativeRuntimeDataPersistsAcrossChildProcessRestarts",
+            pack_test + "#sqliteCliBatchSupportsCrudTransactionsAndErrors",
+            pack_test + "#sqliteCliDatabasePersistsAcrossProcessRestarts",
+            "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest#coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable",
+            "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest#samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd",
+        ])
+        self.assertEqual(profiles["python"]["instrumentationClasses"], [
+            binder_test + "#installedPackageIsDiscoveredAndCompletesProtocolHandshake",
+            binder_test + "#runtimeExecutionAndStatusRespondWithinContractLimits",
+            binder_test + "#runtimePrivateFilesystemIsNotReadableByTheHost",
+            binder_test + "#providerCanBeReactivatedAndReboundAfterProcessStop",
+            "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+        ])
+        self.assertEqual(profiles["python"]["requiredApkEntries"], [
+            "lib/arm64-v8a/libpython_runtime.so",
+            "assets/python-runtime.zip",
+        ])
         self.assertEqual(profiles["nginx"]["instrumentationClasses"], [
             pack_test, "top.linkora.mobile.runtime.NginxRuntimePackDeviceTest",
         ])
@@ -326,6 +370,30 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         self.assertEqual(result["candidatePipeline"]["apkPackaging"], "passed")
         self.assertEqual(result["candidatePipeline"]["regressionTests"], "passed")
 
+    def test_python_device_build_packages_payload_bound_runtime_qa_variant_inside_candidate_pipeline(self):
+        calls = []
+
+        def fake_command(args, **kwargs):
+            calls.append((args, kwargs))
+            if "scripts/build-runtime-candidate.sh" in " ".join(str(arg) for arg in args):
+                Path(kwargs["env"]["LINKORA_CI_STAGE_FILE"]).write_text(
+                    "native-build-pass\napk-packaging-pass\napk-verification-pass\n"
+                    "qa-apk-packaging-pass\nqa-apk-verification-pass\n"
+                    "device-qa-apk-packaging-pass\ndevice-qa-apk-verification-pass\n"
+                    "regression-tests-pass\ncandidate-pass\n",
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(args, 0, stdout="candidate ok", stderr="")
+
+        profile = load_config()["profiles"]["python"]
+        with mock.patch("run_runtime_device_tests.command", side_effect=fake_command):
+            result = build_artifacts(profile)
+
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["candidatePipeline"]["deviceVariantTask"], ":runtime-python:assembleRuntimeQa")
+        self.assertEqual(result["candidatePipeline"]["deviceVariantPackaging"], "passed")
+        self.assertEqual(result["candidatePipeline"]["deviceVariantVerification"], "passed")
+
     def test_new_code_free_profiles_need_qa_only_package_visibility(self):
         android_name = "{http://schemas.android.com/apk/res/android}name"
         qa = ET.parse(ROOT / "app/src/qa/AndroidManifest.xml").getroot()
@@ -336,8 +404,9 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
             "top.linkora.runtime.sqlite", "top.linkora.runtime.python", "top.linkora.runtime.nginx",
             "top.linkora.runtime.valkey", "top.linkora.runtime.go",
         }.issubset(qa_packages))
+        self.assertIn("top.linkora.runtime.sqlite", main_packages)
         self.assertTrue({
-            "top.linkora.runtime.sqlite", "top.linkora.runtime.python", "top.linkora.runtime.nginx",
+            "top.linkora.runtime.python", "top.linkora.runtime.nginx",
             "top.linkora.runtime.valkey", "top.linkora.runtime.go",
         }.isdisjoint(main_packages))
 
@@ -357,7 +426,7 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         self.assertEqual(profile["adapter"], "sqlite-cli")
         self.assertEqual(profile["runtimeId"], "sqlite")
 
-    def test_python_profile_uses_asset_backed_code_free_pack_and_android_scenarios(self):
+    def test_python_profile_uses_binder_module_adapter_and_android_scenarios(self):
         profile = load_config()["profiles"]["python"]
         self.assertEqual(profile["model"], "code_free_runtime_pack")
         self.assertEqual(profile["packageName"], "top.linkora.runtime.python")
