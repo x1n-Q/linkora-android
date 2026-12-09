@@ -105,3 +105,92 @@ class ValkeyExplorerViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun setKey(key: String, value: String, ttlSeconds: Long?) {
+        val creds = ValkeyCredentialStore.load(getApplication())
+        _state.update { it.copy(isLoading = true, error = null, message = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    ValkeyClient.setString(creds, key, value, ttlSeconds)
+                    val stats = ValkeyClient.stats(creds)
+                    val keys = ValkeyClient.scanKeys(creds, "*", limit = 100)
+                    stats to keys
+                }
+            }
+            outcome.onSuccess { (stats, keys) ->
+                _state.update {
+                    it.copy(
+                        stats = stats,
+                        keys = keys,
+                        isLoading = false,
+                        error = null,
+                        message = "Saved key \"${key.trim()}\".",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(isLoading = false, error = err.message ?: "Could not save key.") }
+            }
+        }
+    }
+
+    fun deleteKey(key: String) {
+        val creds = ValkeyCredentialStore.load(getApplication())
+        _state.update { it.copy(isLoading = true, error = null, message = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    ValkeyClient.deleteKey(creds, key)
+                    val stats = ValkeyClient.stats(creds)
+                    val keys = ValkeyClient.scanKeys(creds, "*", limit = 100)
+                    stats to keys
+                }
+            }
+            outcome.onSuccess { (stats, keys) ->
+                _state.update {
+                    it.copy(
+                        stats = stats,
+                        keys = keys,
+                        selectedKey = null,
+                        isLoading = false,
+                        error = null,
+                        message = "Deleted key \"$key\".",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(isLoading = false, error = err.message ?: "Could not delete key.") }
+            }
+        }
+    }
+
+    fun runCommand(overrideCommand: String? = null) {
+        val cmd = (overrideCommand ?: _state.value.commandInput).trim()
+        if (overrideCommand != null) _state.update { it.copy(commandInput = overrideCommand) }
+        val creds = ValkeyCredentialStore.load(getApplication())
+        _state.update { it.copy(isLoading = true, error = null, message = null) }
+        viewModelScope.launch {
+            val started = System.currentTimeMillis()
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { ValkeyClient.executeCommand(creds, cmd) }
+            }
+            val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+            outcome.onSuccess { output ->
+                _state.update {
+                    it.copy(
+                        commandOutput = output,
+                        lastElapsedMs = elapsed,
+                        isLoading = false,
+                        error = null,
+                    )
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        lastElapsedMs = elapsed,
+                        isLoading = false,
+                        error = err.message ?: "Command failed.",
+                    )
+                }
+            }
+        }
+    }
+}
