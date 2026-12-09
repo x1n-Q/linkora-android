@@ -1612,9 +1612,56 @@ function renderProjects() {
       <dl class="project-card-facts"><div><dt>Runtime</dt><dd>${p.runtimeReady ? "Ready" : "Missing"}</dd></div><div><dt>Files</dt><dd>${esc(p.fileCount)}</dd></div><div><dt>Storage</dt><dd>${bytes(p.storageBytes)}</dd></div></dl>
       <div class="project-card-actions">${primary}<a class="button secondary button-link" href="#project/${encodeURIComponent(p.kind)}">Settings</a>${p.running ? `<button class="button danger" type="button" data-action="server/stop">Stop</button>` : ""}</div>
     </article>`;
-  }).join("");
-  return `<div class="section-head"><div><h2>Projects on this phone</h2><p>Choose a project to run, configure, or publish.</p></div><button class="button" type="button" data-open-project-dialog>Add project</button></div>
-    ${cards ? `<div class="project-cards">${cards}</div>` : `<section class="empty-projects"><h3>No projects yet</h3><p>Choose a folder from this PC and Linkora will copy it to the phone.</p><button class="button" type="button" data-open-project-dialog>Add your first project</button></section>`}`;
+  });
+  const v2Items = filteredV2.map(r => {
+    const pkg = r.packageName || "";
+    const isQa = pkg.endsWith(".qa");
+    const kindKey = `v2:${pkg}`;
+    const ext = v2RuntimeExt(r);
+    const busy = state.v2.busyPkg === pkg;
+    const st = normalizeRuntimeState(r, "Ready");
+    const primary = r.running
+      ? `<a class="button button-link" href="#project/${encodeURIComponent(kindKey)}">Manage</a>`
+      : `<button class="button" type="button" data-v2-action="runLast" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Run ${ext === ".jar" ? "JAR" : "script"}</button>`;
+    const titleLabel = isQa ? `${r.displayName} (QA)` : r.displayName;
+    if (compact) {
+      return `<tr>
+        <td><strong>${esc(titleLabel)}</strong><small>${ext === ".jar" ? "Java JAR" : "Python script"} · v${esc(String(r.version || "2").replace(/^v/, ""))}</small></td>
+        <td>${badge(st.label, st.online)}</td>
+        <td>${esc(r.message || "Ready")}</td>
+        <td><div class="action-row">${primary}<a class="button secondary button-link" href="#project/${encodeURIComponent(kindKey)}">Manage</a>${r.running ? `<button class="button danger" type="button" data-v2-action="stop" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Stop</button>` : ""}</div></td>
+      </tr>`;
+    }
+    return `<article class="project-card ${r.running ? "active" : ""}">
+      <div class="project-card-head"><div><span class="project-kind">${esc(titleLabel)}</span><h3>${esc(r.displayName)} Runtime</h3></div>${badge(st.label, st.online)}</div>
+      <p>${esc(r.message || `Installed v${String(r.version || "2").replace(/^v/, "")} runtime on this phone.`)}</p>
+      <dl class="project-card-facts"><div><dt>Runtime</dt><dd>v${esc(String(r.version || "2").replace(/^v/, ""))}</dd></div><div><dt>Type</dt><dd>${ext === ".jar" ? "Java JAR" : "Python script"}</dd></div><div><dt>State</dt><dd>${esc(st.label)}</dd></div></dl>
+      <div class="project-card-actions">${primary}<a class="button secondary button-link" href="#project/${encodeURIComponent(kindKey)}">Manage</a>${r.running ? `<button class="button danger" type="button" data-v2-action="stop" data-v2-pkg="${esc(pkg)}" ${busy ? "disabled" : ""}>Stop</button>` : ""}</div>
+    </article>`;
+  });
+  const totalCount = visibleCore.length + v2List.length;
+  const runningCount = visibleCore.filter(p => p.running).length + v2List.filter(r => r.running).length;
+  const allItems = [...coreItems, ...v2Items];
+  const filterBar = totalCount ? `<div class="filter-bar">
+    <input class="filter-search" type="search" placeholder="Search projects & runtimes…" value="${esc(state.projectsUi.search)}" data-projects-search>
+    <div class="filter-pills" role="group" aria-label="Filter projects">
+      ${[
+        ["all", `All (${totalCount})`],
+        ["running", `Running (${runningCount})`],
+        ["web", `Web (${visibleCore.length})`],
+        ["runtimes", `Runtimes (${v2List.length})`],
+      ].map(([id, label]) => `<button class="filter-pill ${f === id ? "active" : ""}" type="button" data-projects-filter="${id}">${esc(label)}</button>`).join("")}
+    </div>
+    <button class="button secondary" type="button" data-projects-toggle-view style="min-height:34px;padding:0 12px;font-size:12px;">${compact ? "Card view" : "Compact list"}</button>
+  </div>` : "";
+  const body = allItems.length
+    ? (compact ? table(["Project", "State", "Details", "Actions"], allItems) : `<div class="project-cards">${allItems.join("")}</div>`)
+    : totalCount
+      ? empty(`No projects match "${q || f}".`)
+      : `<section class="empty-projects"><h3>No projects yet</h3><p>Choose a folder or script from this PC and Linkora will copy it to the phone.</p><button class="button" type="button" data-open-project-dialog>Add your first project</button></section>`;
+  return `<div class="section-head"><div><h2>Projects on this phone</h2><p>Choose a project to run, upload scripts or JARs, configure, or publish.</p></div><button class="button" type="button" data-open-project-dialog>Add project</button></div>
+    ${filterBar}
+    ${body}`;
 }
 
 function renderPublishing(project, active, network, connector) {
@@ -1678,17 +1725,12 @@ function renderDatabaseSetup(project) {
     <p class="status-copy">${esc(database.message || "MariaDB is optional for this PHP project.")}</p>
     <ol class="setup-steps">${setupState}</ol>
     <div class="action-row project-actions">${controls}</div>
-    ${running ? `<div class="database-import-inline" data-database-import-area>
-      <div><strong>Import an existing database</strong><small>Choose a MariaDB or MySQL .sql dump, up to 64 MB.</small></div>
-      <label class="database-replace"><input type="checkbox" data-database-import-replace> Replace current tables</label>
-      <label class="button secondary file-button">Import SQL<input type="file" accept=".sql,text/sql,application/sql" data-database-import></label>
-      <span class="database-import-status" data-database-import-status>Imports run inside MariaDB on this phone.</span>
-    </div>` : ""}
-    <div class="database-layout">
-      <div>
-        <h4>Connection values</h4>
-        <dl class="facts project-facts"><dt>Host</dt><dd><code>${esc(host)}</code></dd><dt>Port</dt><dd><code>${esc(port)}</code></dd><dt>Database</dt><dd><code>${esc(databaseName)}</code></dd><dt>Username</dt><dd><code>DB_USERNAME</code> is injected securely</dd><dt>Password</dt><dd><code>DB_PASSWORD</code> is injected securely</dd><dt>Access</dt><dd>PHP on this Android phone only</dd></dl>
-        <p class="database-note">Use the environment variables in your code. Do not use the phone's LAN address for MariaDB; the database intentionally listens only on phone loopback.</p>
+    ${running ? `<details class="collapsible-panel">
+      <summary>Import SQL dump (additive, up to 64 MB)</summary>
+      <div class="database-import-inline" data-database-import-area>
+        <div><strong>Additive import only</strong><small>Existing tables are preserved inside MariaDB on this phone.</small></div>
+        <label class="button secondary file-button">Import SQL<input type="file" accept=".sql,text/sql,application/sql" data-database-import></label>
+        <span class="database-import-status" data-database-import-status>Ready for .sql import.</span>
       </div>
       <div>
         <div class="code-title"><h4>PDO connection</h4><button class="text-button copy-button" type="button" data-copy-php-database>Copy code</button></div>
