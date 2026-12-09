@@ -193,14 +193,60 @@ $database = new PDO(
     ]
 );`;
 
+const PANEL_TOKEN_STORAGE_KEY = "linkora-panel-session-token";
+function readPanelToken() {
+  try { return sessionStorage.getItem(PANEL_TOKEN_STORAGE_KEY) || ""; } catch (_) { return ""; }
+}
+function savePanelToken(token) {
+  try {
+    if (token) sessionStorage.setItem(PANEL_TOKEN_STORAGE_KEY, token);
+    else sessionStorage.removeItem(PANEL_TOKEN_STORAGE_KEY);
+  } catch (_) { /* Storage optional. */ }
+}
+function panelAuthHeaders(extra = {}) {
+  const headers = { ...extra };
+  const token = readPanelToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+function clearPanelAuth(message = null) {
+  savePanelToken("");
+  state.panelAuth.checked = true;
+  state.panelAuth.authenticated = false;
+  state.panelAuth.sessionId = null;
+  state.panelAuth.expiresAtEpochMs = null;
+  state.panelAuth.error = message;
+  state.data = {};
+  state.databaseTables = null;
+  state.databaseTable = null;
+  state.sqlite.databases = null;
+  state.sqlite.backups = [];
+  state.sqlite.tables = null;
+  state.sqlite.tablePreview = null;
+  state.sqlite.queryResult = null;
+}
 async function request(path, options = {}) {
-  const { timeoutMs = 5000, ...fetchOptions } = options;
+  const { timeoutMs = 5000, headers = {}, skipAuthRedirect = false, ...fetchOptions } = options;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(path, { cache: "no-store", ...fetchOptions, signal: controller.signal });
+    const response = await fetch(path, {
+      cache: "no-store",
+      ...fetchOptions,
+      headers: panelAuthHeaders(headers),
+      signal: controller.signal,
+    });
     const data = await response.json().catch(() => ({ message: `HTTP ${response.status}` }));
-    if (!response.ok) throw new Error(data.message || data.error || `HTTP ${response.status}`);
+    if (response.status === 401 && !skipAuthRedirect) {
+      clearPanelAuth(data.message || "Pair this browser with the pairing code shown on your phone.");
+      render();
+    }
+    if (!response.ok) {
+      const err = new Error(data.message || data.error || `HTTP ${response.status}`);
+      err.status = response.status;
+      err.code = data.error;
+      throw err;
+    }
     return data;
   } finally {
     clearTimeout(timeout);
