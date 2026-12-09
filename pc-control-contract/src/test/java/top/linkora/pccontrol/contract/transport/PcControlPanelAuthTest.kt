@@ -233,3 +233,153 @@ class PcControlPanelAuthTest {
             val winners = outcomes.filterIsInstance<PanelPairOutcome.Paired>()
             val rejected = outcomes.filterIsInstance<PanelPairOutcome.Rejected>()
 
+            assertEquals("Exactly one concurrent caller may redeem a single-use code", 1, winners.size)
+            assertEquals(threadCount - 1, rejected.size)
+            assertTrue(
+                "All losing concurrent callers must see panel_pairing_closed",
+                rejected.all { it.status == 403 && it.errorCode == "panel_pairing_closed" },
+            )
+            assertEquals(1, store.sessions.size)
+            assertNull(store.window)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun authenticateDistinguishesMissingInvalidValidExpiredRevokedAndTlsIdentityChangedSessions() {
+        val store = InMemoryPairingStore(transportId = "gen-1")
+        store.open("ABCD2345", expiresAtEpochMs = 60_000L)
+        val pairOutcome = store.redeem(
+            rawCode = "ABCD-2345",
+            rawClientName = "Curl QA",
+            tlsFingerprint = tlsFp1,
+            nowMs = 10_000L,
+            sessionTtlMs = 60_000L,
+        ) as PanelPairOutcome.Paired
+
+        fun lookup(hash: String): PcControlPanelSession? = store.sessions[hash]
+
+        // Missing
+        assertTrue(
+            PcControlPanelSessionAuthenticator.authenticate(null, "gen-1", tlsFp1, ::lookup, 15_000L)
+                is PanelSessionValidation.Missing,
+        )
+        // Malformed / unknown
+        assertTrue(
+            PcControlPanelSessionAuthenticator.authenticate("short", "gen-1", tlsFp1, ::lookup, 15_000L)
+                is PanelSessionValidation.Invalid,
+        )
+        assertTrue(
+            PcControlPanelSessionAuthenticator.authenticate(
+                "lkp_${"A".repeat(43)}",
+                "gen-1",
+                tlsFp1,
+                ::lookup,
+                15_000L,
+            ) is PanelSessionValidation.Invalid,
+        )
+        // Valid before expiry with matching transportId and TLS identity
+        val valid = PcControlPanelSessionAuthenticator.authenticate(
+            pairOutcome.sessionToken,
+            "gen-1",
+            tlsFp1,
+            ::lookup,
+            69_999L,
+        )
+        assertTrue(valid is PanelSessionValidation.Valid)
+
+        // Expired at exact TTL boundary
+        val expired = PcControlPanelSessionAuthenticator.authenticate(
+            pairOutcome.sessionToken,
+            "gen-1",
+            tlsFp1,
+            ::lookup,
+            70_000L,
+        )
+        assertTrue(expired is PanelSessionValidation.Expired)
+        assertEquals("panel_session_expired", expired.errorCode)
+
+        // Revoked via transport identity change (TLS certificate rotation)
+        val tlsRotated = PcControlPanelSessionAuthenticator.authenticate(
+            pairOutcome.sessionToken,
+            "gen-1",
+            tlsFp2,
+            ::lookup,
+            20_000L,
+        )
+        assertTrue(tlsRotated is PanelSessionValidation.Revoked)
+        assertEquals("panel_session_revoked", tlsRotated.errorCode)
+
+        // Revoked via transport generation rotation (revokeAll)
+        val rotated = PcControlPanelSessionAuthenticator.authenticate(
+            pairOutcome.sessionToken,
+            "gen-2",
+            tlsFp1,
+            ::lookup,
+            20_000L,
+        )
+        assertTrue(rotated is PanelSessionValidation.Revoked)
+        assertEquals("panel_session_revoked", rotated.errorCode)
+
+        // Revoked explicitly per-session
+        store.sessions[pairOutcome.session.tokenHash] = pairOutcome.session.copy(revoked = true)
+        val revoked = PcControlPanelSessionAuthenticator.authenticate(
+            pairOutcome.sessionToken,
+            "gen-1",
+            tlsFp1,
+            ::lookup,
+            20_000L,
+        )
+        assertTrue(revoked is PanelSessionValidation.Revoked)
+        assertEquals("panel_session_revoked", revoked.errorCode)
+    }
+
+    private class InMemoryPairingStore(private val transportId: String = "t-1") {
+        private val lock = Any()
+        var window: PanelPairingWindowState? = null
+        val sessions = mutableMapOf<String, PcControlPanelSession>()
+
+        fun open(code: String, expiresAtEpochMs: Long) = synchronized(lock) {
+            window = PanelPairingWindowState(code = code, expiresAtEpochMs = expiresAtEpochMs, attempts = 0)
+        }
+
+        fun close() = synchronized(lock) {
+            window = null
+        }
+
+        fun redeem(
+            rawCode: String,
+            rawClientName: String,
+            tlsFingerprint: String,
+            nowMs: Long,
+            transportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+            maxAttempts: Int = PcControlTransport.MAX_PAIRING_ATTEMPTS,
+            sessionTtlMs: Long = PcControlTransport.PANEL_SESSION_TTL_MS,
+        ): PanelPairOutcome = synchronized(lock) {
+            val tx = object : PanelPairingTransaction {
+                override fun readWindow(): PanelPairingWindowState? = window
+                override fun writeAttempts(attempts: Int) {
+                    window = window?.copy(attempts = attempts)
+                }
+                override fun ensureTransportId(): String = transportId
+                override fun commitPairedSessionAndConsumeWindow(session: PcControlPanelSession): Boolean {
+                    sessions[session.tokenHash] = session
+                    window = null
+                    return true
+                }
+            }
+            PcControlPanelSessionAuthenticator.redeemAtomically(
+                rawCode = rawCode,
+                rawClientName = rawClientName,
+                tlsFingerprint = tlsFingerprint,
+                nowMs = nowMs,
+                transaction = tx,
+                transportScheme = transportScheme,
+                random = SecureRandom(),
+                maxAttempts = maxAttempts,
+                sessionTtlMs = sessionTtlMs,
+            )
+        }
+    }
+}
