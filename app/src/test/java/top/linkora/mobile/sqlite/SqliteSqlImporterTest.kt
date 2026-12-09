@@ -347,3 +347,89 @@ class SqliteSqlImporterTest {
             assertTrue(error.message.orEmpty().contains(error.backupName))
         }
 
+        // Original WAL table and row are actually restored and verified!
+        assertEquals(listOf("keep_me"), setupRepo.listTables(ProjectKind.Static, "live.db").tables.map { it.name })
+        assertEquals(
+            listOf(listOf("1", "original-row")),
+            setupRepo.readTable(ProjectKind.Static, "live.db", "keep_me").rows,
+        )
+    }
+
+    @Test
+    fun importDatabaseFilePreservesBothImportAndRecoveryErrorsWhenRestoreFails() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("recover-fail-project")
+        val stagingRoot = tempFolder.newFolder("recover-fail-staging")
+        val setupRepo = readyRepository(sqlite3!!, projectRoot)
+        val stagingRepo = readyRepository(sqlite3, stagingRoot)
+
+        setupRepo.createDatabase(ProjectKind.Static, "live.db")
+        setupRepo.runQuery(
+            kind = ProjectKind.Static,
+            relativePath = "live.db",
+            rawSql = "CREATE TABLE keep_me(id INTEGER PRIMARY KEY);",
+            mode = SqliteAccessMode.ReadWrite,
+        )
+        stagingRepo.createDatabase(ProjectKind.Static, "incoming.db")
+        val stagedBackup = stagingRepo.createVerifiedBackup(ProjectKind.Static, "incoming.db")
+        val stagedFile = SqlitePathGuard.resolveExistingBackup(stagingRoot, stagedBackup.name)
+
+        // Force BOTH the overwrite .restore AND the rollback .restore to fail.
+        var restoreCalls = 0
+        val doubleFaultExecutor = object : SqliteCliExecutor() {
+            override fun restoreDatabase(
+                executable: File,
+                targetDatabase: File,
+                sourceBackupOrStaged: File,
+                tempDirectory: File,
+                timeoutMs: Long,
+                busyTimeoutMs: Int,
+            ): Long {
+                restoreCalls += 1
+                if (restoreCalls == 1) {
+                    throw SqliteQueryException("Simulated overwrite disk-full failure")
+                }
+                throw SqliteQueryException("Simulated rollback restore I/O error")
+            }
+        }
+        val faultRepo = SqliteRepository(
+            inspectPackProvider = {
+                RuntimePackInspection(
+                    spec = RuntimePacks.Sqlite,
+                    state = RuntimePackState.Ready,
+                    message = "SQLite ready",
+                )
+            },
+            projectRootProvider = { projectRoot },
+            projectNameProvider = { "Double Fault Project" },
+            tempDirProvider = { tempFolder.newFolder("tmp-${System.nanoTime()}") },
+            executor = doubleFaultExecutor,
+            executableProvider = { sqlite3 },
+        )
+
+        try {
+            faultRepo.importDatabaseFile(
+                kind = ProjectKind.Static,
+                destinationRelativePath = "live.db",
+                stagedFile = stagedFile,
+                fileName = "incoming.db",
+                overwriteConfirmed = true,
+            )
+            fail("Expected SqliteImportRecoveryException when overwrite and rollback both fail")
+        } catch (error: SqliteImportRecoveryException) {
+            assertEquals(2, restoreCalls)
+            assertTrue(!error.recoveredAndVerified)
+            assertTrue(error.importError.message.orEmpty().contains("Simulated overwrite disk-full failure"))
+            assertTrue(error.recoveryError?.message.orEmpty().contains("Simulated rollback restore I/O error"))
+            assertTrue(error.suppressedExceptions.contains(error.recoveryError))
+            val msg = error.message.orEmpty()
+            assertTrue("Message must include import error", msg.contains("Simulated overwrite disk-full failure"))
+            assertTrue("Message must include recovery error", msg.contains("Simulated rollback restore I/O error"))
+            assertTrue("Message must include backup name", msg.contains(error.backupName))
+            assertTrue("Message must warn not to assume DB is intact", msg.contains("do not assume", ignoreCase = true))
+            assertTrue("Message must not falsely claim DB was restored/verified", !msg.contains("Restored and verified"))
+        }
+    }
+}
