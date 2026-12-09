@@ -330,11 +330,83 @@ class PythonRuntimeActivity : Activity() {
         refreshButton = styledButton("Refresh", primary = false).apply {
             setOnClickListener { refresh() }
         }
-        root.addView(statusView, fullWidth())
-        logView = TextView(this).apply {
-            textSize = 13f
+        row.addView(runLastButton, rowButtonParams(0, dp(4)))
+        row.addView(stopButton, rowButtonParams(dp(4), dp(4)))
+        row.addView(refreshButton, rowButtonParams(dp(4), 0))
+        controlCard.addView(row, fullWidth(topMargin = dp(8)))
+
+        // Collapsed-by-default CLI arguments editor
+        argsToggleView = TextView(this).apply {
+            text = "Arguments (optional) ▸"
+            textSize = 12f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(palette.textSecondary)
+            setPadding(dp(2), dp(12), dp(2), dp(4))
+            setOnClickListener {
+                argsExpanded = !argsExpanded
+                argsToggleView.text = if (argsExpanded) "Arguments (optional) ▾" else "Arguments (optional) ▸"
+                argsInputView.visibility = if (argsExpanded) View.VISIBLE else View.GONE
+            }
+        }
+        controlCard.addView(argsToggleView, fullWidth())
+        argsInputView = EditText(this).apply {
+            hint = "One argument per line (passed on Run)"
+            textSize = 12.5f
             typeface = Typeface.MONOSPACE
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
+            background = roundedDrawable(palette.actionSurface, palette.border, dp(8))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            visibility = View.GONE
+        }
+        controlCard.addView(argsInputView, fullWidth(topMargin = dp(4)))
+        body.addView(controlCard, fullWidth(bottomMargin = dp(16)))
+
+        // Stored / Recent scripts card
+        recentHeaderView = sectionLabel("RECENT SCRIPTS").apply { visibility = View.GONE }
+        body.addView(recentHeaderView, fullWidth())
+        recentCardView = cardContainer().apply { visibility = View.GONE }
+        body.addView(recentCardView, fullWidth(bottomMargin = dp(16)))
+
+        // Process output header with Copy action
+        val logHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(6))
+        }
+        logHeader.addView(TextView(this).apply {
+            text = "OUTPUT"
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(palette.textSecondary)
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        copyLogButton = TextView(this).apply {
+            text = "Copy"
+            contentDescription = "Copy output"
+            textSize = 12f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(palette.brand)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            minHeight = dp(36)
+            gravity = Gravity.CENTER
+            setOnClickListener { copyOutput() }
+        }
+        logHeader.addView(copyLogButton)
+        body.addView(logHeader, fullWidth())
+
+        val logCard = cardContainer()
+        logView = TextView(this).apply {
+            text = "No output yet."
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(palette.consoleText)
             setTextIsSelectable(true)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            minLines = 10
         }
         val scroll = ScrollView(this).apply {
             addView(logView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
