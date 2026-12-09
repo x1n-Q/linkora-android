@@ -1785,12 +1785,12 @@ private fun InstalledExtensionShelfDialog(
                                 MarketplaceModuleIcon(
                                     iconUrl = extension.iconUrl,
                                     fallback = Icons.Rounded.Extension,
-                                    modifier = Modifier.size(40.dp),
-                                    containerColor = ActionSurface,
-                                    tint = MutedText,
+                                    modifier = Modifier.size(36.dp),
+                                    containerColor = LinkoraTheme.colors.actionSurface,
+                                    tint = LinkoraTheme.colors.textSecondary,
                                     contentDescription = extension.name,
-                                    imagePadding = 10.dp,
-                                    shape = RoundedCornerShape(9.dp),
+                                    imagePadding = 8.dp,
+                                    shape = RoundedCornerShape(8.dp),
                                 )
                                 Text(
                                     extension.name,
@@ -1832,22 +1832,22 @@ private fun InstalledExtensionShelfDialog(
 }
 
 @Composable
-private fun CleanServerManagementControl(
-    state: PcControlUiState,
-    onSetEnabled: (Boolean) -> Unit,
-    onOpen: () -> Unit,
+private fun CleanInstalledExtensionTile(
+    extension: MarketplaceInstalledItem,
+    tileWidth: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen),
-        color = PaperRaised,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, PaleStone),
+            .width(tileWidth)
+            .clickable(enabled = extension.openAction != null, onClick = onClick),
+        color = LinkoraTheme.colors.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
                 modifier = Modifier.size(44.dp),
