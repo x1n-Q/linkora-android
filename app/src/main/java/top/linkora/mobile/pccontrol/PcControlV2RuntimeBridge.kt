@@ -367,3 +367,105 @@ class PcControlV2RuntimeBridge(context: Context) {
             .put("writtenBytes", session.writtenBytes)
     }
 
+    private fun handleUploadFinish(provider: DiscoveredV2Runtime, body: JSONObject): JSONObject {
+        val uploadId = body.optString("uploadId").trim()
+        val session = activeUploads.remove(uploadId)
+            ?.takeIf { it.packageName == provider.packageName }
+            ?: throw IllegalArgumentException("Upload session expired or not found. Try uploading again.")
+        val autoStart = body.optBoolean("autoStart", false)
+        if (!session.stagingFile.isFile || session.writtenBytes <= 0L) {
+            session.stagingFile.delete()
+            throw IllegalArgumentException("Uploaded file is empty.")
+        }
+        val dir = runtimeProjectDir(provider.packageName)
+        val destination = File(dir, session.fileName)
+        check(destination.canonicalFile.parentFile == dir.canonicalFile) { "Invalid destination path." }
+        Files.move(
+            session.stagingFile.toPath(),
+            destination.toPath(),
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+        writeUploadedArtifactMeta(dir, session.fileName, destination.length())
+
+        val startedPayload = if (autoStart) startUploadedArtifact(provider, destination) else null
+        return JSONObject()
+            .put("ok", true)
+            .put("id", provider.id)
+            .put("packageName", provider.packageName)
+            .put("fileName", session.fileName)
+            .put("bytes", destination.length())
+            .put("started", startedPayload != null)
+            .put(
+                "message",
+                if (startedPayload != null) {
+                    "${session.fileName} uploaded and starting in ${provider.name}."
+                } else {
+                    "${session.fileName} uploaded and ready to run in ${provider.name}."
+                },
+            )
+    }
+
+    private fun handleRunUploaded(provider: DiscoveredV2Runtime): JSONObject {
+        val artifact = readUploadedArtifact(provider.packageName)
+            ?: return JSONObject()
+                .put("ok", false)
+                .put("error", "v2_no_artifact")
+                .put("message", "Upload a ${expectedExtensionLabel(provider)} file first.")
+        return startUploadedArtifact(provider, artifact.file)
+    }
+
+    private fun handleRunLastOrUploaded(provider: DiscoveredV2Runtime): JSONObject {
+        val uploaded = readUploadedArtifact(provider.packageName)
+        val listFields = invokeRuntimeAction(provider, mapOf("action" to "list"))
+        val hasStored = parseArtifactsList(provider, listFields.orEmpty()).isNotEmpty()
+        if (!hasStored && uploaded != null) {
+            return startUploadedArtifact(provider, uploaded.file)
+        }
+        stopIfRunning(provider)
+        pinRuntimeConnection(provider)
+        val fields = invokeRuntimeAction(provider, mapOf("action" to "runLast"))
+            ?: return JSONObject()
+                .put("ok", false)
+                .put("error", "v2_unreachable")
+                .put("message", unreachableMessage(provider))
+        return buildActionPayload(provider, "runLast", fields)
+    }
+
+    private fun handleRunStoredArtifact(provider: DiscoveredV2Runtime, body: JSONObject): JSONObject {
+        val artifactId = body.optString("artifactId").trim()
+        require(artifactId.isNotEmpty() && artifactId.length <= 128) {
+            "Choose a stored ${expectedExtensionLabel(provider)} to run."
+        }
+        val rawArgs = body.optString("arguments").trim()
+        stopIfRunning(provider)
+        pinRuntimeConnection(provider)
+        val request = buildMap {
+            put("action", "run")
+            if (provider.isPython) put("scriptId", artifactId) else put("jarId", artifactId)
+            if (rawArgs.isNotEmpty()) put("arguments", rawArgs.take(2048))
+        }
+        val fields = invokeRuntimeAction(provider, request)
+            ?: return JSONObject()
+                .put("ok", false)
+                .put("error", "v2_unreachable")
+                .put("message", unreachableMessage(provider))
+        return buildActionPayload(provider, "run", fields)
+    }
+
+    private fun handleListArtifacts(provider: DiscoveredV2Runtime): JSONObject {
+        val fields = invokeRuntimeAction(provider, mapOf("action" to "list"))
+            ?: return JSONObject()
+                .put("ok", false)
+                .put("error", "v2_unreachable")
+                .put("message", unreachableMessage(provider))
+        val payload = buildActionPayload(provider, "list", fields)
+        val artifactsArray = JSONArray()
+        parseArtifactsList(provider, fields).forEach { artifactsArray.put(it) }
+        payload.put("artifacts", artifactsArray)
+        readUploadedArtifact(provider.packageName)?.let { uploaded ->
+            payload.put("uploadedName", uploaded.fileName)
+            payload.put("uploadedBytes", uploaded.sizeBytes)
+        }
+        return payload
+    }
+
