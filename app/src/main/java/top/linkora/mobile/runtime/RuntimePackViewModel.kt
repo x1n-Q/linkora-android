@@ -17,6 +17,11 @@ data class RuntimePackUiState(
     val php: RuntimePackInspection,
     val mariaDb: RuntimePackInspection,
     val sqlite: RuntimePackInspection,
+    val valkey: RuntimePackInspection = RuntimePackInspection(
+        spec = RuntimePacks.Valkey,
+        state = RuntimePackState.Checking,
+        message = "Checking Valkey...",
+    ),
     val connector: RuntimePackInspection,
     val modules: List<LinkoraModuleInspection> = emptyList(),
 )
@@ -44,6 +49,11 @@ class RuntimePackViewModel(application: Application) : AndroidViewModel(applicat
                 state = RuntimePackState.Checking,
                 message = "Checking SQLite...",
             ),
+            valkey = RuntimePackInspection(
+                spec = RuntimePacks.Valkey,
+                state = RuntimePackState.Checking,
+                message = "Checking Valkey...",
+            ),
             connector = RuntimePackInspection(
                 spec = RuntimePacks.Connector,
                 state = RuntimePackState.Checking,
@@ -70,6 +80,7 @@ class RuntimePackViewModel(application: Application) : AndroidViewModel(applicat
         php = RuntimePacks.inspectPhp(getApplication()),
         mariaDb = RuntimePacks.inspectMariaDb(getApplication()),
         sqlite = RuntimePacks.inspectSqlite(getApplication()),
+        valkey = RuntimePacks.inspectValkey(getApplication()),
         connector = RuntimePacks.inspectConnector(getApplication()),
         modules = LinkoraModuleRegistry(getApplication()).discover(),
     )
