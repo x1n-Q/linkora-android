@@ -1673,6 +1673,68 @@ private fun CleanProjectsScreen(
                 }
             }
         }
+        if (!hasServices && standaloneV2Runtimes.isEmpty() && installedExtensionCount == 0) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenModules),
+                    color = LinkoraTheme.colors.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Core HTML mode · No modules", color = LinkoraTheme.colors.textSecondary, fontSize = 12.sp)
+                        Text("+ Modules ›", color = LinkoraTheme.colors.brand, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CleanServiceToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
+    last: Boolean = false,
+) {
+    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.size(34.dp),
+                color = if (checked) LinkoraTheme.colors.successSoft else LinkoraTheme.colors.actionSurface,
+                contentColor = if (checked) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    subtitle,
+                    modifier = Modifier.padding(top = 1.dp),
+                    color = LinkoraTheme.colors.textSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+        if (!last) HorizontalDivider(color = LinkoraTheme.colors.border)
     }
 }
 
@@ -1689,23 +1751,17 @@ private fun InstalledExtensionShelfDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Customize installed extensions") },
+        title = { Text("Pinned extensions") },
         text = {
             Column(modifier = Modifier.heightIn(max = 380.dp)) {
-                Text(
-                    "Choose which extensions appear on Projects.",
-                    color = MutedText,
-                    fontSize = 13.sp,
-                )
                 if (extensions.isEmpty()) {
                     Text(
-                        "No installed extensions available.",
-                        modifier = Modifier.padding(top = 18.dp),
-                        color = MutedText,
+                        "No installed extensions.",
+                        modifier = Modifier.padding(top = 12.dp),
+                        color = LinkoraTheme.colors.textSecondary,
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.padding(top = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items(
@@ -1716,7 +1772,7 @@ private fun InstalledExtensionShelfDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
+                                    .heightIn(min = 50.dp)
                                     .clickable {
                                         pendingSelection = if (checked) {
                                             pendingSelection - extension.packageName
