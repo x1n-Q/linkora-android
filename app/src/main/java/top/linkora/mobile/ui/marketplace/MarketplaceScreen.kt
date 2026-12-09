@@ -590,28 +590,30 @@ private fun InstalledProviderRow(
                 )
             }
             Text(
-                "${item.packageName} · ${item.version.ifBlank { "Version unavailable" }}",
-                color = colors.muted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                if (onClick != null) "Open" else item.status,
+                color = if (onClick != null) colors.accent else colors.success,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
-        Text(item.status, color = colors.success, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        if (!last) HorizontalDivider(color = colors.border)
     }
 }
 
 @Composable
 private fun ModuleIcon(listing: MarketplaceListing, colors: MarketplacePalette) {
     val icon = when {
-        listing.name.contains("database", true) || listing.name.contains("maria", true) -> Icons.Rounded.Inventory2
+        listing.capabilities.any { it.startsWith("database.") } ||
+            listing.name.contains("database", true) ||
+            listing.name.contains("maria", true) ||
+            listing.name.contains("sqlite", true) -> Icons.Rounded.Inventory2
         listing.type == MarketplaceModuleType.Runtime -> Icons.Rounded.Code
         else -> Icons.Rounded.Extension
     }
     MarketplaceModuleIcon(
         iconUrl = listing.iconUrl,
         fallback = icon,
-        modifier = Modifier.size(42.dp),
+        modifier = Modifier.size(36.dp),
         containerColor = colors.elevated,
         tint = colors.accent,
         contentDescription = listing.name,
@@ -630,6 +632,7 @@ private fun MarketplaceDetails(
     onInstall: () -> Unit,
     onOpen: () -> Unit,
 ) {
+    val uriHandler = LocalUriHandler.current
     val compatibility = remember(listing) { MarketplaceCompatibilityPolicy.evaluate(listing) }
     val openAction = listing.openAction ?: installedOpenAction
     val actionEnabled = if (installed) {
@@ -639,26 +642,34 @@ private fun MarketplaceDetails(
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
-                Text("Module details", modifier = Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    listing.name,
+                    modifier = Modifier.padding(start = 6.dp).weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ModuleIcon(listing, colors)
-                Column(modifier = Modifier.padding(start = 14.dp)) {
-                    Text(listing.name, style = MaterialTheme.typography.headlineSmall)
+                Column(modifier = Modifier.padding(start = 12.dp)) {
+                    Text(listing.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "${listing.trust.label} · ${listing.type.wireValue.replaceFirstChar(Char::uppercase)}",
-                        modifier = Modifier.padding(top = 3.dp),
+                        "${listing.trust.label} · ${listing.type.wireValue.replaceFirstChar(Char::uppercase)} · ${listing.version}",
+                        modifier = Modifier.padding(top = 2.dp),
                         color = colors.muted,
+                        fontSize = 12.sp,
                     )
                 }
             }
@@ -667,8 +678,8 @@ private fun MarketplaceDetails(
             Button(
                 onClick = if (installed && openAction != null) onOpen else onInstall,
                 enabled = actionEnabled,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(7.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = Color.White,
@@ -678,20 +689,24 @@ private fun MarketplaceDetails(
             ) {
                 Text(
                     when {
-                        installing -> "Preparing APK..."
-                        installed && openAction != null -> "Open extension"
+                        installing -> "Downloading..."
+                        installed && openAction != null -> "Open ${listing.type.wireValue}"
                         installed -> "Installed"
                         !listing.published -> "Source only"
-                        !compatibility.compatible -> "Not compatible"
-                        !installable -> "Installer unavailable"
+                        !compatibility.compatible -> "Incompatible"
+                        !installable -> "Unavailable"
                         else -> "Install ${listing.type.wireValue}"
                     },
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
-        item { DetailSection("About", listing.description, colors) }
-        if (listing.contributors.isNotEmpty()) {
-            item { MarketplaceContributors(listing.contributors, colors) }
+        item {
+            Text(
+                listing.summary,
+                color = colors.muted,
+                fontSize = 13.sp,
+            )
         }
         item {
             DetailGroup(colors) {
