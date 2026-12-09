@@ -2199,24 +2199,14 @@ private fun CleanProjectListScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Activity", style = MaterialTheme.typography.headlineLarge)
-            Text("Current project and service state.", modifier = Modifier.padding(top = 5.dp), color = MutedText)
-        }
-        item {
-            CleanActivityRow(
-                icon = Icons.Rounded.Code,
-                title = workspace?.name ?: "Project",
-                message = projectStatus,
-                active = when (workspace?.kind) {
-                    ProjectKind.Static -> true
-                    ProjectKind.Node -> nodeRuntimeState.isRunning
-                    ProjectKind.Php -> phpRuntimeState.isRunning
-                    null -> false
-                },
+            SystemSectionLabel(
+                label = "Projects",
+                actionLabel = "+ New",
+                onAction = onNewProject,
             )
         }
         item {
