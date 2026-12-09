@@ -33,6 +33,7 @@ internal class PcControlDatabaseImporter(context: Context) {
 
     @Synchronized
     fun begin(fileName: String, totalBytes: Long, replace: Boolean): Upload {
+        requireAdditiveImport(replace)
         val safeName = fileName.trim()
         require(safeName.length in 1..180 && safeName.lowercase(Locale.US).endsWith(".sql")) {
             "Choose a MariaDB or MySQL .sql dump."
@@ -47,8 +48,28 @@ internal class PcControlDatabaseImporter(context: Context) {
         val id = UUID.randomUUID().toString()
         val file = File(importDirectory, "$id.sql")
         check(file.createNewFile()) { "The phone could not create the import file." }
-        sessions[id] = ImportSession(id, safeName, totalBytes, replace, file, System.currentTimeMillis())
+        sessions[id] = ImportSession(id, safeName, totalBytes, false, file, System.currentTimeMillis())
         return Upload(id, 0, totalBytes)
+    }
+
+    /** Runs a non-destructive additive `.sql` import from a bounded local file chosen on the phone. */
+    fun importLocalFile(file: File, fileName: String): Result {
+        val safeName = fileName.trim()
+        require(safeName.length in 1..180 && safeName.lowercase(Locale.US).endsWith(".sql")) {
+            "Choose a MariaDB or MySQL .sql dump."
+        }
+        require(file.isFile && file.length() in 1..MAX_IMPORT_BYTES) {
+            "The SQL dump must be smaller than ${MAX_IMPORT_BYTES / 1_048_576} MB."
+        }
+        val session = ImportSession(
+            id = "local",
+            fileName = safeName,
+            totalBytes = file.length(),
+            replace = false,
+            file = file,
+            touchedAtMs = System.currentTimeMillis(),
+        )
+        return importSql(session)
     }
 
     @Synchronized
@@ -86,9 +107,11 @@ internal class PcControlDatabaseImporter(context: Context) {
     }
 
     private fun importSql(session: ImportSession): Result = openConnection().use { connection ->
+        require(!session.replace) {
+            "Replacing existing MariaDB tables is disabled until a complete verified backup and restore workflow is available."
+        }
         connection.createStatement().use { it.execute("SET FOREIGN_KEY_CHECKS=0") }
         try {
-            if (session.replace) clearCurrentDatabase(connection)
             var executed = 0
             var skipped = 0
             session.file.bufferedReader(Charsets.UTF_8).use { input ->
@@ -293,6 +316,12 @@ internal class PcControlDatabaseImporter(context: Context) {
             }
             require(quote == null && !blockComment) { "The SQL dump ends inside a quoted value or comment." }
             emit()
+        }
+
+        internal fun requireAdditiveImport(replace: Boolean) {
+            require(!replace) {
+                "Replacing existing MariaDB tables is disabled until a complete verified backup and restore workflow is available. Use additive import instead."
+            }
         }
     }
 }
