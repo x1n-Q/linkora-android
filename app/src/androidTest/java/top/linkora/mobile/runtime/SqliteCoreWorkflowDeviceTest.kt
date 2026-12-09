@@ -857,3 +857,112 @@ class SqliteCoreWorkflowDeviceTest {
         }
     }
 
+    @Test
+    fun panelSecurityModesCoverAllFourCombinationsWarningsPersistenceAndRevocation() {
+        val sessionStore = PcControlSessionStore(context)
+        val priorEnabled = sessionStore.snapshot().enabled
+        val controller = PcControlTransportController(context)
+        val priorConfig = controller.panelSecurityConfig()
+        val priorListener = controller.listener()
+        val tlsFp = "3".repeat(64)
+
+        fun callPanelRaw(
+            path: String,
+            body: JSONObject = JSONObject(),
+            method: String = "POST",
+            envelope: String,
+        ): Pair<Int, JSONObject> {
+            val encoded = PcControlRelay.encodeRequest(
+                PcControlRelay.Request(
+                    method = method,
+                    path = path,
+                    limit = null,
+                    envelope = envelope,
+                    body = if (method == "GET") "" else body.toString(),
+                    remoteLabel = "lan-qa",
+                    source = null,
+                ),
+            )
+            val (status, resp) = PcControlRelay.decodeResponse(controller.handlePanel(encoded))
+            return status to JSONObject(resp)
+        }
+
+        try {
+            sessionStore.setEnabled(true)
+            controller.setRequireBrowserPairing(true)
+            controller.setUseHttps(true)
+            val policyReply = controller.handleListenerState(
+                PcControlRelay.encodeListenerState(
+                    PcControlRelay.ListenerState(
+                        state = "listening",
+                        address = "192.168.100.69",
+                        reason = "",
+                        tlsFingerprint = tlsFp,
+                        transportScheme = "https",
+                    ),
+                ),
+            )
+            assertEquals(true, PcControlRelay.decodeTransportPolicy(policyReply)?.useHttps)
+
+            // Combination 1: HTTPS ON + Pairing ON (default)
+            val freshStore1 = top.linkora.mobile.pccontrol.PcControlTransportStore(context)
+            assertTrue(freshStore1.panelSecurityConfig().requirePairing)
+            assertTrue(freshStore1.panelSecurityConfig().useHttps)
+
+            val (httpBlockedStatus, httpBlockedJson) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(403, httpBlockedStatus)
+            assertEquals("panel_tls_required", httpBlockedJson.getString("error"))
+
+            val (status1, statusJson1) = callPanelRaw(
+                PcControlPaths.PANEL_AUTH_STATUS,
+                method = "GET",
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(200, status1)
+            assertTrue(statusJson1.getBoolean("httpsEnabled"))
+            assertTrue(statusJson1.getBoolean("pairingRequired"))
+            assertFalse(statusJson1.getBoolean("authenticated"))
+            assertEquals(0, statusJson1.getJSONArray("warnings").length())
+            assertTrue(statusJson1.getString("tlsFingerprint").isNotBlank())
+
+            val win1 = controller.openPairingWindow(allowManagement = true)
+            val (pair1Status, pair1Json) = callPanelRaw(
+                PcControlPaths.PANEL_AUTH_PAIR,
+                JSONObject().put("code", win1.code).put("clientName", "Combo1"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(200, pair1Status)
+            val token1 = pair1Json.getString("sessionToken")
+
+            // Combination 2: HTTPS ON + Pairing OFF
+            assertTrue(controller.setRequireBrowserPairing(false))
+            assertTrue(controller.panelSessions().isEmpty())
+            assertEquals(false, top.linkora.mobile.pccontrol.PcControlTransportStore(context).panelSecurityConfig().requirePairing)
+
+            // Plain HTTP MUST still be rejected when HTTPS is ON
+            val (httpStillBlocked, httpStillBlockedJson) = callPanelRaw(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeHttpRelayEnvelope(null),
+            )
+            assertEquals(403, httpStillBlocked)
+            assertEquals("panel_tls_required", httpStillBlockedJson.getString("error"))
+
+            // Auth status over HTTPS reports pairingRequired=false + LAN access warning + TLS fingerprint
+            val (status2, statusJson2) = callPanelRaw(
+                PcControlPaths.PANEL_AUTH_STATUS,
+                method = "GET",
+                envelope = top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(tlsFp, null),
+            )
+            assertEquals(200, status2)
+            assertTrue(statusJson2.getBoolean("authenticated"))
+            assertFalse(statusJson2.getBoolean("pairingRequired"))
+            assertTrue(statusJson2.getBoolean("httpsEnabled"))
+            assertTrue(statusJson2.getString("tlsFingerprint").isNotBlank())
+            assertEquals(1, statusJson2.getJSONArray("warnings").length())
+            assertTrue(statusJson2.getJSONArray("warnings").getString(0).contains("same local network", ignoreCase = true))
+
