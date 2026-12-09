@@ -114,3 +114,102 @@ object SqliteQueryPolicy {
         return trimmed
     }
 
+    private fun validateAlwaysForbidden(tokens: List<Token>) {
+        for (index in tokens.indices) {
+            val token = tokens[index]
+            if (token.kind == TokenKind.Word) {
+                val upper = token.text.uppercase()
+                if (upper in ALWAYS_FORBIDDEN_KEYWORDS) {
+                    throw SqlitePolicyException("ATTACH and DETACH are disabled to keep queries inside this database.")
+                }
+                if (upper == "LOAD_EXTENSION" && tokens.getOrNull(index + 1)?.text == "(") {
+                    throw SqlitePolicyException("load_extension is disabled.")
+                }
+                if (upper == "VACUUM") {
+                    val hasInto = tokens.drop(index + 1).any {
+                        it.kind == TokenKind.Word && it.text.equals("INTO", ignoreCase = true)
+                    }
+                    if (hasInto) {
+                        throw SqlitePolicyException("VACUUM INTO is disabled to keep writes inside the project database.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun validateReadOnlyStatement(tokens: List<Token>) {
+        val first = tokens.firstOrNull()
+        if (first == null || first.kind != TokenKind.Word) {
+            throw SqlitePolicyException("Read-only mode supports SELECT, WITH, EXPLAIN, VALUES, and read-only PRAGMA.")
+        }
+        val leading = first.text.uppercase()
+        if (leading !in READ_ONLY_LEADING_KEYWORDS) {
+            throw SqlitePolicyException(
+                "Read-only mode blocks $leading statements. Enable writes explicitly to modify this database.",
+            )
+        }
+        if (leading == "PRAGMA") {
+            if (tokens.any { it.kind == TokenKind.Symbol && it.text == "=" }) {
+                throw SqlitePolicyException("PRAGMA assignments are disabled in read-only mode.")
+            }
+            val pragmaTarget = extractPragmaName(tokens)
+                ?: throw SqlitePolicyException("Unsupported PRAGMA in read-only mode.")
+            if (pragmaTarget.uppercase() !in READ_ONLY_PRAGMAS) {
+                throw SqlitePolicyException("PRAGMA $pragmaTarget is not allowed in read-only mode.")
+            }
+            return
+        }
+        for (token in tokens) {
+            if (token.kind == TokenKind.Word && token.text.uppercase() in FORBIDDEN_IN_READ_ONLY) {
+                throw SqlitePolicyException(
+                    "Read-only mode blocks ${token.text.uppercase()} statements. Enable writes explicitly to modify this database.",
+                )
+            }
+        }
+    }
+
+    private fun extractPragmaName(tokens: List<Token>): String? {
+        // Supports: PRAGMA name, PRAGMA name(...), PRAGMA main.name, PRAGMA main.name(...)
+        val second = tokens.getOrNull(1) ?: return null
+        if (second.kind != TokenKind.Word) return null
+        val third = tokens.getOrNull(2)
+        return if (third?.kind == TokenKind.Symbol && third.text == ".") {
+            val fourth = tokens.getOrNull(3) ?: return null
+            if (!second.text.equals("main", ignoreCase = true) || fourth.kind != TokenKind.Word) {
+                null
+            } else {
+                fourth.text
+            }
+        } else {
+            second.text
+        }
+    }
+
+    private enum class TokenKind {
+        Word,
+        Quoted,
+        Symbol,
+        Semicolon,
+    }
+
+    private data class Token(val kind: TokenKind, val text: String)
+
+    private fun splitStatements(tokens: List<Token>): List<List<Token>> {
+        val statements = mutableListOf<List<Token>>()
+        val current = mutableListOf<Token>()
+        for (token in tokens) {
+            if (token.kind == TokenKind.Semicolon) {
+                if (current.isNotEmpty()) {
+                    statements += current.toList()
+                    current.clear()
+                }
+            } else {
+                current += token
+            }
+        }
+        if (current.isNotEmpty()) {
+            statements += current.toList()
+        }
+        return statements
+    }
+
