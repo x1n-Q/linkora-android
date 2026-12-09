@@ -167,7 +167,7 @@ object RuntimePackCatalog {
     }
 
     fun deviceEntry(release: RuntimePackRelease): RuntimePackArtifact =
-        resolve(release.spec.id) ?: RuntimePackArtifact(
+        resolve(release, Build.SUPPORTED_ABIS.toSet()) ?: RuntimePackArtifact(
             spec = release.spec,
             abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown",
             fileName = "",
