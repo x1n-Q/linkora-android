@@ -2022,27 +2022,30 @@ private fun CleanProjectCard(
                     CompactInlineAction("DB", onDatabase, Modifier.weight(0.85f))
                 }
             }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-            ) {
-                Text(
-                    workspace.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = workspace.visibleLocation,
-                    modifier = Modifier.padding(top = 3.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MutedText,
-                    fontSize = 12.sp,
-                )
-            }
-            CleanStatusBadge(if (running) "Running" else "Stopped", running)
+        }
+    }
+}
+
+@Composable
+private fun CompactInlineAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clickable(onClick = onClick),
+        color = LinkoraTheme.colors.actionSurface,
+        contentColor = LinkoraTheme.colors.textPrimary,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Box(
+            modifier = Modifier.padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -2057,22 +2060,12 @@ private fun CleanProjectPickerScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                text = if (openFolderAfterPrepare) "What kind of project is in the folder?" else "What do you want to run?",
-                style = MaterialTheme.typography.headlineLarge,
-            )
-            Text(
-                text = if (openFolderAfterPrepare) {
-                    "This helps Linkora choose the correct runtime before opening Android Files."
-                } else {
-                    "Choose a starter. You can replace its files at any time."
-                },
-                modifier = Modifier.padding(top = 7.dp),
-                color = MutedText,
+            SystemSectionLabel(
+                if (openFolderAfterPrepare) "Select project runtime" else "Select template",
             )
         }
         projectTemplates.filter { it.available }.forEach { template ->
@@ -2087,23 +2080,23 @@ private fun CleanProjectPickerScreen(
                             onClick = { onSelectProject(template) },
                             role = Role.RadioButton,
                         ),
-                    color = if (selected) OxbloodSoft else PaperRaised,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, if (selected) Oxblood else PaleStone),
+                    color = if (selected) LinkoraTheme.colors.brandSoft else LinkoraTheme.colors.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Surface(
-                            modifier = Modifier.size(44.dp),
-                            color = if (selected) PaperRaised else OxbloodSoft,
-                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.size(38.dp),
+                            color = if (selected) LinkoraTheme.colors.surface else LinkoraTheme.colors.brandSoft,
+                            shape = RoundedCornerShape(8.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     template.code,
-                                    color = Oxblood,
+                                    color = LinkoraTheme.colors.brand,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Black,
