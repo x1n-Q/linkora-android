@@ -2501,30 +2501,51 @@ private fun CleanActivityRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
+            Surface(
+                modifier = Modifier.size(34.dp),
+                color = if (active) LinkoraTheme.colors.successSoft else LinkoraTheme.colors.actionSurface,
+                contentColor = if (active) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
             }
-        }
-        Column(modifier = Modifier.padding(start = 12.dp)) {
-            Text(title, fontWeight = FontWeight.Bold)
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    message,
+                    modifier = Modifier.padding(top = 1.dp),
+                    color = LinkoraTheme.colors.textSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
-                message,
-                modifier = Modifier.padding(top = 4.dp),
-                color = MutedText,
-                style = MaterialTheme.typography.bodyMedium,
+                status,
+                color = if (active) LinkoraTheme.colors.success else LinkoraTheme.colors.textSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
+        if (!last) HorizontalDivider(color = LinkoraTheme.colors.border)
     }
 }
 
 @Composable
 private fun CleanSettingsScreen(
+    themeMode: ThemeMode,
+    onSelectThemeMode: (ThemeMode) -> Unit,
     authState: AuthUiState,
     runtimePackState: RuntimePackUiState,
+    discoveredProviders: List<top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider>,
     appUpdateState: AppUpdateState,
     pcControlState: PcControlUiState,
     onOpenRuntimes: () -> Unit,
     onOpenPcControl: () -> Unit,
+    onOpenProvider: (top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider) -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onCheckForAppUpdate: () -> Unit,
@@ -2533,11 +2554,23 @@ private fun CleanSettingsScreen(
     onInstallAppUpdate: () -> Unit,
 ) {
     var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
+    val v2Runtimes = discoveredProviders.filter { it.type == MarketplaceModuleType.Runtime }
+    val v2Extensions = discoveredProviders.filter { it.type == MarketplaceModuleType.Extension }
+    val hasServerMgmt = runtimePackState.modules.hasReadyModule(KnownLinkoraModules.SERVER_MANAGEMENT)
+    val installedV1Runtimes = listOf(
+        Triple("Node.js", Icons.Rounded.Code, runtimePackState.node),
+        Triple("PHP", Icons.Rounded.Terminal, runtimePackState.php),
+        Triple("MariaDB", Icons.Rounded.Storage, runtimePackState.mariaDb),
+        Triple("SQLite", Icons.Rounded.Storage, runtimePackState.sqlite),
+        Triple("Public Connector", Icons.Rounded.Public, runtimePackState.connector),
+    ).filter { it.third.state != RuntimePackState.Missing }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { SystemSectionLabel("Appearance") }
         item {
             Text("Settings", style = MaterialTheme.typography.headlineLarge)
             Text("App, runtime, and account options.", modifier = Modifier.padding(top = 5.dp), color = MutedText)
