@@ -188,3 +188,177 @@ fun ValkeyExplorerScreen(
                     }
                 }
 
+                state.message?.let { msg ->
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = LinkoraTheme.colors.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                        ) {
+                            Text(
+                                text = msg,
+                                modifier = Modifier.padding(12.dp),
+                                color = LinkoraTheme.colors.success,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+
+                if (state.mode == ValkeyExplorerMode.Keys) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                placeholder = { Text("Filter keys", fontSize = 13.sp) },
+                            )
+                            Button(
+                                onClick = { showAddForm = !showAddForm },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = MaterialTheme.shapes.small,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LinkoraTheme.colors.brandButton,
+                                    contentColor = LinkoraTheme.colors.onBrandButton,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null)
+                                Text("Set", modifier = Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+
+                    if (showAddForm) {
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = LinkoraTheme.colors.surface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text("Set string key", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(
+                                        value = newKey,
+                                        onValueChange = { newKey = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("Key") },
+                                    )
+                                    OutlinedTextField(
+                                        value = newValue,
+                                        onValueChange = { newValue = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        maxLines = 3,
+                                        label = { Text("Value") },
+                                    )
+                                    OutlinedTextField(
+                                        value = newTtl,
+                                        onValueChange = { newTtl = it.filter(Char::isDigit) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("TTL seconds (optional)") },
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                val trimmedKey = newKey.trim()
+                                                if (trimmedKey.isNotEmpty()) {
+                                                    onSetKey(trimmedKey, newValue, newTtl.toLongOrNull())
+                                                    newKey = ""
+                                                    newValue = ""
+                                                    newTtl = ""
+                                                    showAddForm = false
+                                                }
+                                            },
+                                            enabled = newKey.isNotBlank() && !state.isLoading,
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                            shape = MaterialTheme.shapes.small,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = LinkoraTheme.colors.brandButton,
+                                                contentColor = LinkoraTheme.colors.onBrandButton,
+                                            ),
+                                        ) {
+                                            Text("Save key", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        TextButton(
+                                            onClick = { showAddForm = false },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Text("Cancel", color = LinkoraTheme.colors.textSecondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    state.selectedKey?.let { detail ->
+                        item {
+                            ValkeyKeyDetailCard(
+                                detail = detail,
+                                isLoading = state.isLoading,
+                                onCopy = { copyText("Value", detail.value) },
+                                onDelete = { onDeleteKey(detail.key) },
+                                onClose = onClearSelection,
+                            )
+                        }
+                    }
+
+                    if (filteredKeys.isEmpty()) {
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = LinkoraTheme.colors.surface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                            ) {
+                                Text(
+                                    text = if (state.keys.isEmpty()) "No keys stored yet." else "No keys match \"$searchQuery\".",
+                                    modifier = Modifier.padding(14.dp),
+                                    color = LinkoraTheme.colors.textSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredKeys, key = { it.key }) { entry ->
+                            ValkeyKeyRow(
+                                entry = entry,
+                                selected = state.selectedKey?.key == entry.key,
+                                onClick = { onInspectKey(entry.key) },
+                            )
+                        }
+                    }
+                } else {
+                    item {
+                        ValkeyCommandPanel(
+                            commandInput = state.commandInput,
+                            commandOutput = state.commandOutput,
+                            lastElapsedMs = state.lastElapsedMs,
+                            isLoading = state.isLoading,
+                            onUpdateCommand = onUpdateCommand,
+                            onRunCommand = onRunCommand,
+                            onCopyOutput = { out -> copyText("Output", out) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
