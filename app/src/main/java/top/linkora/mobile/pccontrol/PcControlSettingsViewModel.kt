@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import top.linkora.mobile.BuildConfig
 import top.linkora.pccontrol.contract.transport.PcControlAuditEvent
+import top.linkora.pccontrol.contract.transport.PcControlPanelSession
+import top.linkora.pccontrol.contract.transport.PcControlTls
 import top.linkora.pccontrol.contract.transport.PcControlTransport
 
 enum class PcControlStatus {
@@ -31,6 +33,12 @@ data class PcControlUiState(
     val sessionExpiresAtEpochMs: Long? = null,
     val lanAddress: String? = null,
     val lanPort: Int = PcControlTransport.DEFAULT_PORT,
+    val requireBrowserPairing: Boolean = true,
+    val useHttps: Boolean = true,
+    val securityPersistenceError: String? = null,
+    val activeTransportScheme: String = "https",
+    val securityWarnings: List<String> = emptyList(),
+    val tlsFingerprint: String? = null,
     val transportState: String = "stopped",
     val transportReason: String = "",
     val pairingCode: String? = null,
@@ -38,6 +46,7 @@ data class PcControlUiState(
     val pairingAttemptsLeft: Int = 0,
     val pairingAllowManagement: Boolean = true,
     val pairedPcs: List<PcControlPairedClient> = emptyList(),
+    val panelSessions: List<PcControlPanelSession> = emptyList(),
     val auditEvents: List<PcControlAuditEvent> = emptyList(),
     val mainNotificationsAllowed: Boolean = true,
     val extensionNotificationsAllowed: Boolean = true,
@@ -62,8 +71,17 @@ data class PcControlUiState(
             PcControlStatus.NotInstalled -> "Install the optional Linkora Server Management extension first."
             PcControlStatus.SignatureMismatch -> "The installed extension has a different signing certificate."
             PcControlStatus.Disabled -> "The phone-hosted dashboard is disabled."
-            PcControlStatus.Waiting -> "Waiting for the extension to complete its secure handshake."
-            PcControlStatus.Connected -> "The dashboard is available from this phone's LAN address."
+            PcControlStatus.Waiting -> "Waiting for the extension to complete its local link."
+            PcControlStatus.Connected -> when {
+                !useHttps && !requireBrowserPairing ->
+                    "Serving on unencrypted HTTP without browser pairing on this phone's LAN."
+                !useHttps ->
+                    "Serving on unencrypted HTTP on this phone's LAN (HTTPS is disabled)."
+                !requireBrowserPairing ->
+                    "Serving on HTTPS without browser pairing on this phone's LAN."
+                else ->
+                    "The dashboard is available over HTTPS with browser pairing on this phone's LAN."
+            }
         }
 }
 
@@ -79,6 +97,7 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
     private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
     private var lastReactivationAtEpochMs = 0L
     private var openedThisSession = false
+    private var securityPersistenceError: String? = null
 
     init {
         sessionStore.registerListener(preferencesListener)
@@ -157,6 +176,8 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
         fun batteryExempt(packageName: String): Boolean = runCatching {
             powerManager.isIgnoringBatteryOptimizations(packageName)
         }.getOrDefault(false)
+        val security = transport.panelSecurityConfig()
+        val effectiveScheme = if (security.useHttps) "https" else "http"
         _state.value = PcControlUiState(
             status = status,
             installedVersion = packageInfo?.versionName,
@@ -166,13 +187,28 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
             lanAddress = listener.address.ifBlank { null }
                 .takeIf { view.state == TRANSPORT_LISTENING },
             lanPort = PcControlTransport.DEFAULT_PORT,
+            requireBrowserPairing = security.requirePairing,
+            useHttps = security.useHttps,
+            securityPersistenceError = securityPersistenceError,
+            activeTransportScheme = effectiveScheme,
+            securityWarnings = security.activeWarnings(),
+            tlsFingerprint = if (security.useHttps &&
+                view.state == TRANSPORT_LISTENING &&
+                listener.transportScheme == "https" &&
+                PcControlTls.isValidFingerprint(listener.tlsFingerprint)
+            ) {
+                PcControlTls.formatFingerprint(listener.tlsFingerprint)
+            } else {
+                null
+            },
             transportState = view.state,
             transportReason = view.reason,
-            pairingCode = pairing?.code,
-            pairingExpiresAtEpochMs = pairing?.expiresAtEpochMs,
-            pairingAttemptsLeft = pairing?.attemptsLeft ?: 0,
+            pairingCode = if (security.requirePairing) pairing?.code else null,
+            pairingExpiresAtEpochMs = if (security.requirePairing) pairing?.expiresAtEpochMs else null,
+            pairingAttemptsLeft = if (security.requirePairing) pairing?.attemptsLeft ?: 0 else 0,
             pairingAllowManagement = pairing?.allowManagement ?: true,
             pairedPcs = transport.pairedClients(),
+            panelSessions = if (security.requirePairing) transport.panelSessions() else emptyList(),
             auditEvents = transport.recentAudit(AUDIT_ROWS),
             mainNotificationsAllowed = notificationsAllowed(mainPackage),
             extensionNotificationsAllowed = packageInfo == null ||
@@ -182,7 +218,7 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
         )
     }
 
-    /** Opens the short-lived pairing window the PC companion needs once. */
+    /** Opens the short-lived pairing window the PC companion or browser needs once. */
     fun openPairing(allowManagement: Boolean = true) {
         if (!isInstalled() || !inspector.isTrustedExtension()) {
             refresh()
