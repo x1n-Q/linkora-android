@@ -1,10 +1,13 @@
 package top.linkora.mobile.runtime
 
 import android.content.Context
+import top.linkora.mobile.BuildConfig
 
 object RuntimePacks {
     private const val RELEASE_SIGNER_SHA256 =
         "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d"
+    private const val SQLITE_REPRODUCIBLE_NATIVE_SHA256 =
+        "6b2ba67d0e9ea8171ceefecab2a894c712a4954781cc7a53f0a6bb0b80254c5e"
 
     val Node = RuntimePackSpec(
         id = "node",
@@ -92,18 +95,75 @@ object RuntimePacks {
         displayName = "SQLite",
         packageName = "top.linkora.runtime.sqlite",
         protocolVersion = 1,
-        runtimeVersion = "3.54.1-1",
+        runtimeVersion = "3.54.1",
         executableName = "libsqlite3_runtime.so",
         supportedAbis = setOf("arm64-v8a"),
-        trustedSignerSha256 = setOf(RELEASE_SIGNER_SHA256),
+        trustedSignerSha256 = buildSet {
+            add(RELEASE_SIGNER_SHA256)
+            if (BuildConfig.DEBUG && BuildConfig.SQLITE_QA_SIGNER_SHA256.isNotBlank()) {
+                add(BuildConfig.SQLITE_QA_SIGNER_SHA256)
+            }
+        },
         nativeLibraryHashes = mapOf(
-            "libsqlite3_runtime.so" to
-                "6b2ba67d0e9ea8171ceefecab2a894c712a4954781cc7a53f0a6bb0b80254c5e",
+            "libsqlite3_runtime.so" to if (BuildConfig.DEBUG && BuildConfig.SQLITE_QA_NATIVE_SHA256.isNotBlank()) {
+                BuildConfig.SQLITE_QA_NATIVE_SHA256
+            } else {
+                SQLITE_REPRODUCIBLE_NATIVE_SHA256
+            },
         ),
-        dexHashes = mapOf(
-            "classes.dex" to
-                "c5c6ba665d3388cc20aa8159bfef4bb7dcd0b9a34f27fe235595278c964f62ef",
+        dexHashes = if (BuildConfig.DEBUG) {
+            mapOf(
+                "classes.dex" to
+                    "5a130aa247aedfcdb4f565418c20b3dd5d6f64a1288374652d4b7ed7084e9d70",
+                "classes2.dex" to
+                    "01b46268c1bd1fae918452fff54f867035d34a45636b1518499070e15e2395be",
+            )
+        } else {
+            mapOf(
+                "classes.dex" to
+                    "c5c6ba665d3388cc20aa8159bfef4bb7dcd0b9a34f27fe235595278c964f62ef",
+            )
+        },
+    )
+
+    private const val VALKEY_QA_SIGNER_SHA256 =
+        "a892cfeaaf6c5e2cdf1f80d4d522af3364fb23985d5bf456400ad9aa1a2c8ea2"
+    private const val VALKEY_REPRODUCIBLE_NATIVE_SHA256 =
+        "b3e86cef3c0cdfb33a3f1f0cbe451c683bd4ecf0e61daf555af21e939d1dc523"
+
+    val Valkey = RuntimePackSpec(
+        id = "valkey",
+        displayName = "Valkey",
+        packageName = "top.linkora.runtime.valkey",
+        protocolVersion = 1,
+        runtimeVersion = "9.2.1",
+        executableName = "libvalkey_runtime.so",
+        supportedAbis = setOf("arm64-v8a"),
+        trustedSignerSha256 = buildSet {
+            add(RELEASE_SIGNER_SHA256)
+            if (BuildConfig.DEBUG) {
+                add(VALKEY_QA_SIGNER_SHA256)
+                if (BuildConfig.SQLITE_QA_SIGNER_SHA256.isNotBlank()) {
+                    add(BuildConfig.SQLITE_QA_SIGNER_SHA256)
+                }
+            }
+        },
+        nativeLibraryHashes = mapOf(
+            "libvalkey_runtime.so" to VALKEY_REPRODUCIBLE_NATIVE_SHA256,
         ),
+        dexHashes = if (BuildConfig.DEBUG) {
+            mapOf(
+                "classes.dex" to
+                    "28d97b2b6f178de78329532d4e4a2bd66c85c89e0263c9ee95121c52f93bca24",
+                "classes2.dex" to
+                    "01b46268c1bd1fae918452fff54f867035d34a45636b1518499070e15e2395be",
+            )
+        } else {
+            mapOf(
+                "classes.dex" to
+                    "920c164975136fe9d673ce37412bb9b916c76c9395d8790a30af8416ac7890a8",
+            )
+        },
     )
 
     val Connector = RuntimePackSpec(
@@ -136,6 +196,9 @@ object RuntimePacks {
 
     fun inspectSqlite(context: Context): RuntimePackInspection =
         RuntimePackManager(context).inspect(Sqlite)
+
+    fun inspectValkey(context: Context): RuntimePackInspection =
+        RuntimePackManager(context).inspect(Valkey)
 
     fun inspectConnector(context: Context): RuntimePackInspection =
         RuntimePackManager(context).inspect(Connector)
