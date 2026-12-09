@@ -482,3 +482,124 @@ class SqliteCoreWorkflowDeviceTest {
             assertEquals(200, listStatus)
             assertTrue(listJson.getJSONObject("pack").getBoolean("ready"))
 
+            // 3. Create requires explicit confirmation
+            val (unconfirmedCreateStatus, _) = callPanel(
+                PcControlPaths.PANEL_SQLITE_CREATE,
+                JSONObject().put("kind", "static").put("name", disposableName),
+            )
+            assertEquals(403, unconfirmedCreateStatus)
+
+            val (createStatus, createJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_CREATE,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("name", disposableName)
+                    .put("confirmCreate", true),
+            )
+            assertEquals(200, createStatus)
+            assertEquals(disposableName, createJson.getString("path"))
+            assertFalse(createJson.toString().contains(context.filesDir.absolutePath))
+
+            // 4. Default query is read-only; write rejected without deliberate confirmation
+            val (roWriteStatus, _) = callPanel(
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("database", disposableName)
+                    .put("sql", "CREATE TABLE items(id INTEGER PRIMARY KEY, label TEXT);"),
+            )
+            assertEquals(403, roWriteStatus)
+
+            val (unconfirmedWriteStatus, _) = callPanel(
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("database", disposableName)
+                    .put("sql", "CREATE TABLE items(id INTEGER PRIMARY KEY, label TEXT);")
+                    .put("allowWrite", true),
+            )
+            assertEquals(403, unconfirmedWriteStatus)
+
+            // 5. Confirmed write succeeds and persists
+            val (writeStatus, _) = callPanel(
+                PcControlPaths.PANEL_SQLITE_QUERY,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("database", disposableName)
+                    .put("sql", "BEGIN; CREATE TABLE items(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO items(label) VALUES ('remote-ok'); COMMIT;")
+                    .put("allowWrite", true)
+                    .put("writeConfirmed", true),
+            )
+            assertEquals(200, writeStatus)
+
+            // 6. Browse tables and rows through panel
+            val (tablesStatus, tablesJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_TABLES,
+                JSONObject().put("kind", "static").put("database", disposableName),
+            )
+            assertEquals(200, tablesStatus)
+            assertEquals("items", tablesJson.getJSONArray("tables").getJSONObject(0).getString("name"))
+
+            val (previewStatus, previewJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_TABLE,
+                JSONObject()
+                    .put("kind", "static")
+                    .put("database", disposableName)
+                    .put("table", "items"),
+            )
+            assertEquals(200, previewStatus)
+            assertEquals("remote-ok", previewJson.getJSONArray("rows").getJSONArray(0).getString(1))
+
+            // 7. Chunked SQL import requires confirmation and atomically imports .sql dump
+            val sqlDump = """
+                BEGIN TRANSACTION;
+                CREATE TABLE imported_docs(id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+                INSERT INTO imported_docs(title) VALUES ('from-sql-dump');
+                COMMIT;
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            val (unconfirmedImportStatus, _) = callPanel(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "begin")
+                    .put("kind", "static")
+                    .put("database", disposableName)
+                    .put("fileName", "seed.sql")
+                    .put("totalBytes", sqlDump.size),
+            )
+            assertEquals(403, unconfirmedImportStatus)
+
+            val (beginStatus, beginJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "begin")
+                    .put("kind", "static")
+                    .put("database", disposableName)
+                    .put("fileName", "seed.sql")
+                    .put("totalBytes", sqlDump.size)
+                    .put("replace", false)
+                    .put("confirmImport", true),
+            )
+            assertEquals(200, beginStatus)
+            val uploadId = beginJson.getString("uploadId")
+
+            val (chunkStatus, _) = callPanel(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "chunk")
+                    .put("uploadId", uploadId)
+                    .put("offset", 0)
+                    .put("encoding", "base64")
+                    .put("content", java.util.Base64.getEncoder().encodeToString(sqlDump)),
+            )
+            assertEquals(200, chunkStatus)
+
+            val (finishStatus, finishJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_IMPORT,
+                JSONObject()
+                    .put("action", "finish")
+                    .put("uploadId", uploadId),
+            )
+            assertEquals(200, finishStatus)
+            assertTrue(finishJson.getBoolean("accepted"))
+            assertEquals(2, finishJson.getInt("tableCount"))
+
