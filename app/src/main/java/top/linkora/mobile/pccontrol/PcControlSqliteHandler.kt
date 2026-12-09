@@ -241,3 +241,108 @@ internal class PcControlSqliteHandler(
         }
     }
 
+    private fun handleImport(body: String): PanelSqliteResult = executeGuarded(
+        auditType = PcControlAuditTypes.COMMAND,
+        subject = "sqlite:import",
+    ) {
+        val json = parseBody(body)
+        when (json.optString("action")) {
+            "begin" -> {
+                val kind = parseProjectKind(json.optString("kind"))
+                val database = json.optString("database")
+                val format = json.optString("format", PcControlSqliteImporter.FORMAT_SQL)
+                val upload = importer.begin(
+                    kind = kind,
+                    database = database,
+                    fileName = json.optString("fileName"),
+                    totalBytes = json.optLong("totalBytes", -1L),
+                    format = format,
+                    replace = json.optBoolean("replace", false),
+                    overwriteConfirmed = json.optBoolean("overwriteConfirmed", false),
+                    confirmImport = json.optBoolean("confirmImport", false),
+                )
+                val readyLabel = if (upload.format == PcControlSqliteImporter.FORMAT_SQLITE_FILE) {
+                    "SQLite database file"
+                } else {
+                    "SQLite .sql dump"
+                }
+                PcControlJson.obj(
+                    "uploadId" to PcControlJson.string(upload.id),
+                    "format" to PcControlJson.string(upload.format),
+                    "receivedBytes" to PcControlJson.num(upload.receivedBytes),
+                    "totalBytes" to PcControlJson.num(upload.totalBytes),
+                    "message" to PcControlJson.string("The phone is ready to receive the $readyLabel."),
+                )
+            }
+            "chunk" -> {
+                require(json.optString("encoding") == "base64") {
+                    "The SQLite upload encoding is unsupported."
+                }
+                val content = runCatching {
+                    Base64.getMimeDecoder().decode(json.getString("content"))
+                }.getOrElse {
+                    throw IllegalArgumentException("The SQLite upload data is invalid.")
+                }
+                val upload = importer.append(
+                    id = json.optString("uploadId"),
+                    offset = json.optLong("offset", -1L),
+                    bytes = content,
+                )
+                PcControlJson.obj(
+                    "uploadId" to PcControlJson.string(upload.id),
+                    "format" to PcControlJson.string(upload.format),
+                    "receivedBytes" to PcControlJson.num(upload.receivedBytes),
+                    "totalBytes" to PcControlJson.num(upload.totalBytes),
+                )
+            }
+            "finish" -> when (val outcome = importer.finish(json.optString("uploadId"))) {
+                is SqlitePanelImportOutcome.SqlDump -> {
+                    val imported = outcome.result
+                    val fields = mutableListOf(
+                        "accepted" to PcControlJson.bool(true),
+                        "format" to PcControlJson.string(PcControlSqliteImporter.FORMAT_SQL),
+                        "database" to PcControlJson.string(imported.databasePath),
+                        "fileName" to PcControlJson.string(imported.fileName),
+                        "statements" to PcControlJson.num(imported.statements.toLong()),
+                        "skippedStatements" to PcControlJson.num(imported.skippedStatements.toLong()),
+                        "tableCount" to PcControlJson.num(imported.tableCount.toLong()),
+                        "durationMs" to PcControlJson.num(imported.durationMs),
+                    )
+                    imported.backupName?.let { fields.add("backupName" to PcControlJson.string(it)) }
+                    val backupNote = imported.backupName?.let { " Verified backup: $it." }.orEmpty()
+                    fields.add(
+                        "message" to PcControlJson.string(
+                            "Imported ${imported.fileName} into ${imported.databasePath}: " +
+                                "${imported.statements} statement${if (imported.statements == 1) "" else "s"}, " +
+                                "${imported.tableCount} table${if (imported.tableCount == 1) "" else "s"} ready.$backupNote",
+                        ),
+                    )
+                    PcControlJson.obj(*fields.toTypedArray())
+                }
+                is SqlitePanelImportOutcome.DatabaseFile -> {
+                    val imported = outcome.result
+                    val fields = mutableListOf(
+                        "accepted" to PcControlJson.bool(true),
+                        "format" to PcControlJson.string(PcControlSqliteImporter.FORMAT_SQLITE_FILE),
+                        "database" to PcControlJson.string(imported.databasePath),
+                        "fileName" to PcControlJson.string(imported.fileName),
+                        "overwritten" to PcControlJson.bool(imported.overwritten),
+                        "tableCount" to PcControlJson.num(imported.tableCount.toLong()),
+                        "sizeBytes" to PcControlJson.num(imported.sizeBytes),
+                        "durationMs" to PcControlJson.num(imported.durationMs),
+                    )
+                    imported.backupName?.let { fields.add("backupName" to PcControlJson.string(it)) }
+                    val backupNote = imported.backupName?.let { " Verified backup: $it." }.orEmpty()
+                    fields.add(
+                        "message" to PcControlJson.string(
+                            "Imported ${imported.fileName} to ${imported.databasePath}: " +
+                                "${imported.tableCount} table${if (imported.tableCount == 1) "" else "s"} ready.$backupNote",
+                        ),
+                    )
+                    PcControlJson.obj(*fields.toTypedArray())
+                }
+            }
+            else -> throw IllegalArgumentException("Choose a valid SQLite import action.")
+        }
+    }
+
