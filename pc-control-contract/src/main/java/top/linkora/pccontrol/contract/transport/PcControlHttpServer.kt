@@ -11,6 +11,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+
 /** An HTTP request that survived the transport's size and shape limits. */
 data class PcControlHttpRequest(
     val method: String,
@@ -37,13 +41,15 @@ fun interface PcControlHttpHandler {
  * A deliberately small HTTP/1.1 server: one request per connection, bounded
  * request/response bodies, bounded head size and a hard socket timeout.
  *
- * It is plain JVM code so the extension can host it and JVM tests can exercise
- * the real socket path without a device.
+ * When [sslContext] is provided, the server binds an [SSLServerSocket] limited
+ * to TLS 1.3 and TLS 1.2 and completes the TLS handshake before reading any
+ * HTTP bytes, rejecting plaintext HTTP connections immediately.
  */
 class PcControlHttpServer(
     private val handler: PcControlHttpHandler,
     private val port: Int = PcControlTransport.DEFAULT_PORT,
     private val maxConnections: Int = PcControlTransport.MAX_CONCURRENT_CONNECTIONS,
+    private val sslContext: SSLContext? = null,
 ) {
     private val running = AtomicBoolean(false)
     private val permits = Semaphore(maxConnections)
@@ -63,6 +69,8 @@ class PcControlHttpServer(
 
     val isRunning: Boolean get() = running.get()
 
+    val isTlsEnabled: Boolean get() = sslContext != null
+
     class BindException(message: String) : IOException(message)
 
     /** Binds to exactly [address] and starts accepting. Returns false if it is not a LAN address. */
@@ -72,7 +80,19 @@ class PcControlHttpServer(
             throw BindException("Refusing to bind a non-LAN address.")
         }
         val socket = try {
-            ServerSocket().also {
+            val created = if (sslContext != null) {
+                (sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
+                    val modern = supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }
+                    if (modern.isEmpty()) {
+                        close()
+                        throw BindException("Neither TLS 1.3 nor TLS 1.2 is supported on this device.")
+                    }
+                    enabledProtocols = modern.toTypedArray()
+                }
+            } else {
+                ServerSocket()
+            }
+            created.also {
                 it.reuseAddress = true
                 it.bind(InetSocketAddress(address, port), maxConnections)
             }
@@ -131,6 +151,10 @@ class PcControlHttpServer(
         try {
             client.soTimeout = PcControlTransport.SOCKET_TIMEOUT_MS
             client.tcpNoDelay = true
+            if (client is SSLSocket) {
+                // Reject plaintext HTTP before parsing any request bytes.
+                client.startHandshake()
+            }
             val request = try {
                 PcControlHttp.parse(client)
             } catch (_: PcControlHttp.RequestRejected) {
@@ -144,7 +168,7 @@ class PcControlHttpServer(
             }
             write(client, response)
         } catch (_: IOException) {
-            // Timeouts and resets are expected on a hostile LAN.
+            // Timeouts, resets, and failed TLS handshakes (including plaintext HTTP attempts) close quietly.
         }
     }
 
@@ -157,7 +181,7 @@ class PcControlHttpServer(
 
     private fun write(client: Socket, response: PcControlHttpResponse) {
         val responseLimit = if (response.bundledAsset) {
-            PcControlTransport.MAX_BODY_BYTES
+            PcControlTransport.MAX_BUNDLED_ASSET_BYTES
         } else {
             PcControlTransport.MAX_RESPONSE_BYTES
         }
@@ -173,6 +197,9 @@ class PcControlHttpServer(
             append("Content-Type: ").append(response.contentType).append("\r\n")
             append("Content-Length: ").append(body.size).append("\r\n")
             append("Cache-Control: no-store\r\n")
+            if (isTlsEnabled) {
+                append("Strict-Transport-Security: max-age=31536000\r\n")
+            }
             append("X-Linkora-Transport: pct/1\r\n")
             append("Connection: close\r\n\r\n")
         }
