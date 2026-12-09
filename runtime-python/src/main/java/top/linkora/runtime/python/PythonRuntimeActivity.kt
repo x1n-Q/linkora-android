@@ -560,18 +560,73 @@ class PythonRuntimeActivity : Activity() {
                 )
                 Triple(state, logs, list)
             }
-            val logs = LinkoraModuleWire.decode(
-                service.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))),
-            )
-            logView.text = logs["output"].orEmpty().ifBlank { "No process output yet." }
-        }.onFailure {
-            statusView.text = it.message ?: "Could not read runtime status."
+            runOnUiThread {
+                outcome.onSuccess { (state, logs, list) ->
+                    val status = state["status"].orEmpty().lowercase()
+                    processRunning = status == "running"
+                    val scriptName = state["scriptName"].orEmpty()
+                    val exitCode = state["exitCode"].orEmpty()
+                    val errorMsg = state["message"].orEmpty()
+                    storedScripts = parseStoredScripts(list["scripts"].orEmpty())
+                    hasStoredScript = scriptName.isNotBlank() || storedScripts.isNotEmpty()
+                    if (!processRunning && lastRunStartedAtMs != null) {
+                        lastRunDurationMs = (System.currentTimeMillis() - lastRunStartedAtMs!!).coerceAtLeast(0L)
+                        lastRunStartedAtMs = null
+                    }
+                    val elapsedSuffix = formatElapsed(lastRunDurationMs)
+
+                    scriptTitleView.text = scriptName.ifBlank {
+                        storedScripts.firstOrNull()?.name ?: if (hasStoredScript) "Stored script" else "No script selected"
+                    }
+                    when {
+                        processRunning -> {
+                            setBadge("Running", STATE_RUNNING)
+                            messageView.text = "Running on Python ${BuildConfig.PYTHON_VERSION}"
+                            scheduleAutoRefresh()
+                        }
+                        errorMsg.isNotBlank() -> {
+                            setBadge("Failed", STATE_ERROR)
+                            messageView.text = errorMsg
+                        }
+                        exitCode == "0" -> {
+                            setBadge("Completed", STATE_RUNNING)
+                            messageView.text = "Exit code 0$elapsedSuffix"
+                        }
+                        exitCode.isNotBlank() -> {
+                            setBadge("Failed", STATE_ERROR)
+                            messageView.text = "Exit code $exitCode$elapsedSuffix"
+                        }
+                        hasStoredScript -> {
+                            setBadge("Ready", STATE_MUTED)
+                            messageView.text = "8 MiB per script · 64 MiB total"
+                        }
+                        else -> {
+                            setBadge("Stopped", STATE_MUTED)
+                            messageView.text = "8 MiB per script · 64 MiB total"
+                        }
+                    }
+                    renderRecentScripts(storedScripts)
+                    val nextLog = logs["output"].orEmpty().ifBlank { "No output yet." }
+                    if (nextLog != lastLogText) {
+                        val savedY = logScrollView.scrollY
+                        lastLogText = nextLog
+                        logView.text = nextLog
+                        logScrollView.post { logScrollView.scrollTo(0, savedY) }
+                    }
+                    updateControlStates()
+                }.onFailure { error ->
+                    setBadge("Failed", STATE_ERROR)
+                    messageView.text = error.message ?: "Status check failed."
+                    updateControlStates()
+                }
+            }
         }
     }
 
-    private fun startRuntimeService(intent: Intent) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
-        else startService(intent)
+    private fun scheduleAutoRefresh() {
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.postDelayed({ if (bound) refresh() }, 800L)
+        mainHandler.postDelayed({ if (bound) refresh() }, 1_800L)
     }
 
     private fun fullWidth() = LinearLayout.LayoutParams(
