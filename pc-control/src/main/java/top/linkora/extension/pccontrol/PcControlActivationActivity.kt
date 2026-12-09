@@ -18,6 +18,11 @@ class PcControlActivationActivity : Activity() {
             when (intent?.action) {
                 PcControlLanService.ACTION_START -> PcControlLanService.start(this)
                 PcControlLanService.ACTION_STOP -> PcControlLanService.stop(this)
+                PcControlLanService.ACTION_ROTATE_TLS -> PcControlLanService.rotateTls(this)
+                PcControlLanService.ACTION_APPLY_TRANSPORT_MODE -> PcControlLanService.applyTransportMode(
+                    this,
+                    intent.getBooleanExtra(PcControlLanService.EXTRA_USE_HTTPS, true),
+                )
                 else -> Log.w(TAG, "Ignored unknown activation action=${intent?.action}")
             }
         }.onFailure {
