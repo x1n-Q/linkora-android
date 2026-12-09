@@ -577,6 +577,52 @@ fun LinkoraApp(
                     onSelectTable = onSelectDatabaseTable,
                     onUpdateQuery = onUpdateDatabaseQuery,
                     onRunQuery = onRunDatabaseQuery,
+                    onChooseSqlImport = onChooseDatabaseImport,
+                    onConfirmSqlImport = onConfirmDatabaseImport,
+                    onDismissSqlImport = onDismissDatabaseImport,
+                )
+            }
+
+            CleanRoute.ValkeyExplorer -> {
+                top.linkora.mobile.ui.database.ValkeyExplorerScreen(
+                    runtimeState = valkeyRuntimeState,
+                    state = valkeyExplorerState,
+                    onBack = { route = explorerReturnRoute },
+                    onRefresh = onRefreshValkeyExplorer,
+                    onSetMode = onSetValkeyExplorerMode,
+                    onInspectKey = onInspectValkeyKey,
+                    onClearSelection = onClearValkeySelection,
+                    onSetKey = onSetValkeyKey,
+                    onDeleteKey = onDeleteValkeyKey,
+                    onUpdateCommand = onUpdateValkeyCommand,
+                    onRunCommand = onRunValkeyCommand,
+                )
+            }
+
+            CleanRoute.SqliteExplorer -> {
+                SqliteExplorerScreen(
+                    state = sqliteExplorerState,
+                    onBack = { route = explorerReturnRoute },
+                    onRefresh = onRefreshSqliteExplorer,
+                    onOpenRuntimeManager = { openRuntimeManager(CleanRoute.SqliteExplorer) },
+                    onSelectDatabase = onSelectSqliteDatabase,
+                    onUpdateNewDatabaseName = onUpdateSqliteNewDatabaseName,
+                    onCreateDatabase = onCreateSqliteDatabase,
+                    onSetTab = onSetSqliteTab,
+                    onShowAllTables = onShowSqliteTables,
+                    onSelectTable = onSelectSqliteTable,
+                    onUpdateQuery = onUpdateSqliteQuery,
+                    onSetAllowWrites = onSetSqliteAllowWrites,
+                    onRunQuery = onRunSqliteQuery,
+                    onChooseSqlImport = onChooseSqliteImport,
+                    onUpdateImportTargetName = onUpdateSqliteImportTargetName,
+                    onSetImportReplace = onSetSqliteImportReplace,
+                    onConfirmSqlImport = onConfirmSqliteImport,
+                    onDismissSqlImport = onDismissSqliteImport,
+                    onRequestRestoreBackup = onRequestSqliteRestoreBackup,
+                    onConfirmRestoreBackup = onConfirmSqliteRestoreBackup,
+                    onDismissRestoreBackup = onDismissSqliteRestoreBackup,
+                    onCancelOperation = onCancelSqliteOperation,
                 )
             }
 
@@ -615,7 +661,7 @@ fun LinkoraApp(
             )
 
             else -> Scaffold(
-                containerColor = WarmPaper,
+                containerColor = LinkoraTheme.colors.canvas,
                 topBar = {
                     if (route != CleanRoute.Main || destination != MainDestination.Marketplace) {
                         CleanAppBar(
@@ -629,6 +675,7 @@ fun LinkoraApp(
                                     else -> CleanRoute.Main
                                 }
                             },
+                            onOpenDatabases = { openDatabaseHub(CleanRoute.Main) },
                             onAddProject = { route = CleanRoute.ProjectPicker },
                         )
                     }
@@ -660,8 +707,17 @@ fun LinkoraApp(
                                 projectState = projectState,
                                 nodeRuntimeState = nodeRuntimeState,
                                 phpRuntimeState = phpRuntimeState,
+                                mariaDbRuntimeState = mariaDbRuntimeState,
+                                valkeyRuntimeState = valkeyRuntimeState,
+                                runtimePackState = runtimePackState,
+                                localNetworkUrl = localNetworkUrl,
                                 serverManagementAvailable = serverManagementAvailable,
                                 pcControlState = pcControlState,
+                                databaseHubSnapshot = databaseHubSnapshot,
+                                discoveredV2Runtimes = (marketplaceState as? MarketplaceUiState.Ready)
+                                    ?.discoveredProviders
+                                    .orEmpty()
+                                    .filter { it.type == MarketplaceModuleType.Runtime },
                                 installedExtensions = visibleInstalledExtensions,
                                 installedExtensionCount = allInstalledExtensions.size,
                                 onOpenProject = { route = CleanRoute.Project },
