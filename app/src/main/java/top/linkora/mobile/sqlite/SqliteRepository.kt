@@ -599,3 +599,51 @@ class SqliteRepository(
         }
     }
 
+    private fun countTables(
+        executable: File,
+        databaseFile: File,
+        tempDir: File,
+    ): Int {
+        val raw = executor.execute(
+            executable = executable,
+            databaseFile = databaseFile,
+            sql = """
+                SELECT COUNT(*) AS count
+                FROM sqlite_master
+                WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%';
+            """.trimIndent(),
+            mode = SqliteAccessMode.ReadOnly,
+            tempDirectory = tempDir,
+            limits = SqliteExecutionLimits.LOCAL,
+        )
+        return raw.rows.firstOrNull()?.firstOrNull()?.toIntOrNull() ?: 0
+    }
+
+    private fun requireExecutable(): File {
+        val inspection = inspectPack()
+        val executable = executableProvider(inspection)
+        if (inspection.state != RuntimePackState.Ready || executable == null) {
+            throw SqlitePackUnavailableException(inspection)
+        }
+        return executable
+    }
+
+    companion object {
+        const val MAX_TABLES = 200
+        private val sharedExecutor = SqliteCliExecutor()
+
+        fun validateTableName(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > 128 || '\u0000' in trimmed) {
+                throw SqliteQueryException("Choose a valid SQLite table.")
+            }
+            return trimmed
+        }
+
+        private fun quoteSqlIdentifier(identifier: String): String =
+            "\"${identifier.replace("\"", "\"\"")}\""
+
+        private fun quoteSqlString(value: String): String =
+            "'${value.replace("'", "''")}'"
+    }
+}
