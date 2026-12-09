@@ -691,3 +691,28 @@ private fun DatabaseModelsGuideCard(
     }
 }
 
+@Composable
+private fun HubButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (primary) LinkoraTheme.colors.brandButton else LinkoraTheme.colors.surface,
+            contentColor = if (primary) LinkoraTheme.colors.onBrandButton else LinkoraTheme.colors.textPrimary,
+            disabledContainerColor = LinkoraTheme.colors.disabledSurface,
+            disabledContentColor = LinkoraTheme.colors.disabledText,
+        ),
+        border = if (primary) null else BorderStroke(1.dp, LinkoraTheme.colors.border),
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+}
