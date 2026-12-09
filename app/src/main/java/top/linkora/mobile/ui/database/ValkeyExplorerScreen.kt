@@ -469,3 +469,138 @@ private fun ValkeyModeSwitch(
     }
 }
 
+@Composable
+private fun ValkeyKeyRow(
+    entry: ValkeyKeyEntry,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val ttlLabel = when {
+        entry.ttlSeconds < 0L -> "No TTL"
+        else -> "${entry.ttlSeconds}s"
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        color = LinkoraTheme.colors.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) LinkoraTheme.colors.brand else LinkoraTheme.colors.border,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = entry.key,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                color = LinkoraTheme.colors.textPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${entry.type.uppercase()} · $ttlLabel",
+                color = LinkoraTheme.colors.textSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ValkeyKeyDetailCard(
+    detail: ValkeyKeyDetail,
+    isLoading: Boolean,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val ttlLabel = if (detail.ttlSeconds < 0L) "Persistent" else "Expires in ${detail.ttlSeconds}s"
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.brand),
+    ) {
+        Column(
+            modifier = Modifier.padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = detail.key,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = LinkoraTheme.colors.textPrimary,
+                    )
+                    Text(
+                        text = "${detail.type.uppercase()} · $ttlLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LinkoraTheme.colors.textSecondary,
+                    )
+                }
+                TextButton(onClick = onClose) {
+                    Text("Close", color = LinkoraTheme.colors.textSecondary)
+                }
+            }
+            HorizontalDivider(color = LinkoraTheme.colors.border)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.consoleBg,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = detail.value.ifEmpty { "(empty)" },
+                    modifier = Modifier.padding(10.dp),
+                    color = LinkoraTheme.colors.consoleText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onCopy,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LinkoraTheme.colors.surface,
+                        contentColor = LinkoraTheme.colors.textPrimary,
+                    ),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                    Text("Copy", modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+                }
+                Button(
+                    onClick = onDelete,
+                    enabled = !isLoading,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LinkoraTheme.colors.brandButton,
+                        contentColor = LinkoraTheme.colors.onBrandButton,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                    Text("Delete", modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
