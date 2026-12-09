@@ -4277,31 +4277,43 @@ private fun RuntimeManagerScreen(
             if (addonRuntimes.isNotEmpty()) {
                 item { SystemSectionLabel("Add-on Runtimes") }
                 item {
-                    Surface(
-                        color = OxbloodSoft,
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, Oxblood.copy(alpha = 0.28f)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Icon(
-                                Icons.Rounded.Info,
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp),
-                                tint = Oxblood,
-                            )
-                            Text(
-                                text = "These modules are not verified by Linkora. " +
-                                    "Review the publisher, source code, and requested capabilities before enabling one.",
-                                modifier = Modifier.padding(start = 10.dp),
-                                color = Charcoal,
-                                fontSize = 12.sp,
+                    RuntimePackGroup(
+                        runtimes = addonRuntimes,
+                        runningPackIds = runningPackIds,
+                        onDownload = onDownload,
+                        onCancel = onCancel,
+                        onInstall = onInstall,
+                        onRemoveInstaller = onRemoveInstaller,
+                    )
+                }
+            }
+
+            if (v2Runtimes.isNotEmpty()) {
+                item { SystemSectionLabel("v2 Runtimes") }
+                item {
+                    CleanListGroup {
+                        v2Runtimes.forEachIndexed { index, provider ->
+                            val isQa = provider.packageName.endsWith(".qa")
+                            val ver = provider.version.removePrefix("v").ifBlank { "2" }
+                            CleanSettingsRow(
+                                icon = Icons.Rounded.Code,
+                                title = if (isQa) "${provider.name} (QA)" else provider.name,
+                                subtitle = "v$ver · ${provider.packageName}",
+                                value = if (provider.openAction != null) "Open" else "Ready",
+                                onClick = if (provider.openAction != null) {
+                                    { onOpenProvider(provider) }
+                                } else {
+                                    null
+                                },
+                                last = index == v2Runtimes.lastIndex,
                             )
                         }
                     }
                 }
+            }
+
+            if (filteredModules.isNotEmpty() || v2Extensions.isNotEmpty()) {
+                item { SystemSectionLabel("Extensions") }
                 item {
                     ModuleListGroup(communityModules, pcControlState, onOpenPcControl)
                 }
