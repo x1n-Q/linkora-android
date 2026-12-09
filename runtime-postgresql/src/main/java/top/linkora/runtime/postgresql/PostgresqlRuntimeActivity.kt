@@ -190,23 +190,41 @@ class PostgresqlRuntimeActivity : Activity() {
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
         })
         titleBlock.addView(TextView(this).apply {
-            text = "v${BuildConfig.POSTGRESQL_VERSION} · Loopback SQL server"
+            text = "v${BuildConfig.POSTGRESQL_VERSION} · Loopback SQL"
             textSize = 12f
-            setTextColor(COLOR_MUTED)
+            setTextColor(palette.textSecondary)
             typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, 0)
         })
         header.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        statusBadgeView = TextView(this).apply {
-            text = "Checking"
+
+        themeButton = TextView(this).apply {
+            text = themeButtonLabel()
+            contentDescription = "Theme: ${themeButtonLabel()}. Tap to switch."
             textSize = 11.5f
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
-            setTextColor(COLOR_MUTED)
+            setTextColor(palette.textSecondary)
+            gravity = Gravity.CENTER
+            minHeight = dp(36)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedDrawable(palette.actionSurface, palette.border, dp(8))
+            setOnClickListener { cycleThemePreference() }
         }
-        header.addView(statusBadgeView, wrapContent())
+        header.addView(themeButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { rightMargin = dp(8) })
+
+        statusBadgeView = TextView(this).apply {
+            text = "Stopped"
+            textSize = 11.5f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+        }
+        setBadge("Stopped", STATE_MUTED)
+        header.addView(statusBadgeView)
         shell.addView(header, fullWidth())
-        shell.addView(dividerView(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        shell.addView(dividerView())
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -218,49 +236,49 @@ class PostgresqlRuntimeActivity : Activity() {
         val serverCard = cardContainer()
         endpointView = TextView(this).apply {
             text = "127.0.0.1:5432"
-            textSize = 15f
+            textSize = 15.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(COLOR_CHARCOAL)
+            setTextColor(palette.textPrimary)
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
         }
         serverCard.addView(endpointView, fullWidth())
         messageView = TextView(this).apply {
-            text = "Private storage with SCRAM-SHA-256 authentication. Loopback only."
+            text = "SCRAM-SHA-256 · Loopback only"
             textSize = 12.5f
-            setTextColor(COLOR_MUTED)
+            setTextColor(palette.textSecondary)
             setPadding(0, dp(4), 0, dp(12))
         }
         serverCard.addView(messageView, fullWidth())
 
         val primaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         startButton = styledButton("Start server", primary = true) {
-            runServerAction("start", "Starting PostgreSQL...")
+            runServerAction("start", "Starting...")
         }
         restartButton = styledButton("Restart", primary = false) {
-            runServerAction("restart", "Restarting PostgreSQL...")
+            runServerAction("restart", "Restarting...")
         }
         primaryRow.addView(startButton, weighted(1f, rightMargin = dp(8)))
         primaryRow.addView(restartButton, weighted(1f))
         serverCard.addView(primaryRow, fullWidth(bottomMargin = dp(8)))
 
         val secondaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        stopButton = styledButton("Stop server", primary = false, destructive = true) {
-            runServerAction("stop", "Stopping PostgreSQL...")
+        stopButton = styledButton("Stop server", primary = false, danger = true) {
+            runServerAction("stop", "Stopping...")
         }
         refreshButton = styledButton("Refresh", primary = false) { refresh() }
         secondaryRow.addView(stopButton, weighted(1f, rightMargin = dp(8)))
         secondaryRow.addView(refreshButton, weighted(1f))
         serverCard.addView(secondaryRow, fullWidth())
-        body.addView(serverCard, fullWidth(bottomMargin = dp(14)))
+        body.addView(serverCard, fullWidth(bottomMargin = dp(16)))
 
         // Connection Credentials Card
         body.addView(sectionLabel("CONNECTION"))
         val connCard = cardContainer()
         credentialsView = TextView(this).apply {
-            text = "Start PostgreSQL once to initialize local SCRAM credentials."
+            text = "Start server to initialize credentials."
             textSize = 12.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(COLOR_CHARCOAL)
+            setTextColor(palette.textPrimary)
             setTextIsSelectable(true)
             setPadding(0, 0, 0, dp(10))
         }
@@ -274,10 +292,12 @@ class PostgresqlRuntimeActivity : Activity() {
         credRow.addView(togglePasswordButton, weighted(1f, rightMargin = dp(8)))
         credRow.addView(copyUriButton, weighted(1f))
         connCard.addView(credRow, fullWidth())
-        body.addView(connCard, fullWidth(bottomMargin = dp(14)))
+        body.addView(connCard, fullWidth(bottomMargin = dp(16)))
 
         // SQL Console Card
-        body.addView(sectionLabel("SQL CONSOLE"))
+        body.addView(sectionHeaderWithAction("SQL CONSOLE", "Copy result") {
+            copyText("SQL result", sqlOutputView.text?.toString().orEmpty())
+        })
         val sqlCard = cardContainer()
         val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         presetRow.addView(chipButton("Version") {
@@ -299,30 +319,32 @@ class PostgresqlRuntimeActivity : Activity() {
 
         sqlInput = EditText(this).apply {
             setText("SELECT version();")
-            hint = "Enter SQL query"
+            hint = "SQL query"
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             typeface = Typeface.MONOSPACE
             textSize = 13f
-            setTextColor(COLOR_CHARCOAL)
-            setHintTextColor(COLOR_MUTED)
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
             minLines = 3
             gravity = Gravity.TOP or Gravity.START
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
+            background = roundedDrawable(palette.actionSurface, palette.border, dp(8))
         }
         sqlCard.addView(sqlInput, fullWidth(bottomMargin = dp(10)))
 
         runSqlButton = styledButton("Run SQL", primary = true) { runSqlQuery() }
         sqlCard.addView(runSqlButton, fullWidth(bottomMargin = dp(10)))
 
-        sqlOutputView = terminalView("Start PostgreSQL and tap Run SQL or a preset above.")
+        sqlOutputView = terminalView("No query run yet.")
         sqlCard.addView(sqlOutputView, fullWidth())
-        body.addView(sqlCard, fullWidth(bottomMargin = dp(14)))
+        body.addView(sqlCard, fullWidth(bottomMargin = dp(16)))
 
         // Server Logs Card
-        body.addView(sectionLabel("SERVER LOGS"))
+        body.addView(sectionHeaderWithAction("SERVER LOGS", "Copy") {
+            copyText("PostgreSQL logs", lastLogText)
+        })
         val logsCard = cardContainer()
         logView = terminalView("No server logs yet.")
         logsCard.addView(logView, fullWidth())
