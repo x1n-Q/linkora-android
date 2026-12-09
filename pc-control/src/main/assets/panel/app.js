@@ -2430,9 +2430,158 @@ function renderNetwork() {
     </dl></section><div style="height:14px"></div>${table(["Service", "Binding", "Protocol", "State", "Scope"], ports)}<div style="height:14px"></div>${table(["Interface", "IPv4", "IPv6", "State"], interfaces)}`;
 }
 function renderLogs() {
-  const lines = state.data.logs?.lines || [];
-  const content = lines.length ? lines.map(line => `<span class="log-line"><span class="log-source">${esc(line.source)}</span><span>${esc(line.text)}</span></span>`).join("") : "No runtime logs yet.";
-  return `<div class="section-head"><div><h2>Runtime logs</h2><p>Recent bounded output from Linkora-owned services.</p></div></div><pre class="log">${content}</pre>`;
+  const consoleKey = "global:logs";
+  const rawLines = state.logsUi.pausedLines != null ? state.logsUi.pausedLines : (state.data.logs?.lines || []);
+  const sources = Array.from(new Set(rawLines.map(l => String(l.source || "app")).filter(Boolean))).sort();
+  const activeSource = state.logsUi.source || "all";
+  const q = (state.logsUi.search || "").trim().toLowerCase();
+  const cleared = !!state.console.clearedKeys[consoleKey];
+  const filtered = cleared ? [] : rawLines.filter(line => {
+    if (activeSource !== "all" && String(line.source || "app") !== activeSource) return false;
+    if (q && !`${line.source || ""} ${line.text || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const content = cleared
+    ? "View cleared (stored logs preserved). Click Refresh to restore."
+    : filtered.length
+      ? filtered.slice(-300).map(line => `<span class="log-line"><span class="log-source">${esc(line.source)}</span><span>${esc(line.text)}</span></span>`).join("")
+      : rawLines.length
+        ? `No log lines match "${esc(q || activeSource)}".`
+        : "No logs yet.";
+  const pauseBtn = `<button class="button secondary" type="button" data-logs-pause>${state.logsUi.pausedLines != null ? "Resume" : "Pause"}</button>`;
+  const filterControls = `<div class="filter-bar">
+    <select class="filter-select" data-logs-source aria-label="Filter logs by source">
+      <option value="all" ${activeSource === "all" ? "selected" : ""}>All sources (${rawLines.length})</option>
+      ${sources.map(src => `<option value="${esc(src)}" ${activeSource === src ? "selected" : ""}>${esc(src)}</option>`).join("")}
+    </select>
+    <input class="filter-search" type="search" placeholder="Search logs…" value="${esc(state.logsUi.search)}" data-logs-search>
+  </div>`;
+  return `<div class="section-head"><div><h2>Logs</h2><p>${filtered.length} of ${rawLines.length} lines${state.logsUi.pausedLines != null ? " · Paused" : ""}</p></div>${renderConsoleToolbar(consoleKey, pauseBtn)}</div>${filterControls}<pre class="log" data-console-box="${esc(consoleKey)}">${content}</pre>`;
+}
+
+function renderStaleBanner() {
+  if (state.online || !state.lastSyncAt) return "";
+  const hh = String(state.lastSyncAt.getHours()).padStart(2, "0");
+  const mm = String(state.lastSyncAt.getMinutes()).padStart(2, "0");
+  const ss = String(state.lastSyncAt.getSeconds()).padStart(2, "0");
+  return `<div class="stale-banner" role="status">
+    <div><strong>Disconnected · Showing stale data</strong><span>Last synced at ${hh}:${mm}:${ss}. Live status and actions require a connection to the phone.</span></div>
+    <button class="button secondary" type="button" data-panel-reconnect>Reconnect</button>
+  </div>`;
+}
+
+function collectSecurityWarnings() {
+  const auth = state.panelAuth;
+  const items = [];
+  if (Array.isArray(auth.warnings) && auth.warnings.length) {
+    auth.warnings.forEach(text => {
+      if (text) items.push(text);
+    });
+  } else {
+    if (!auth.httpsEnabled) {
+      items.push(
+        auth.pairingRequired
+          ? "Unencrypted HTTP is active. Panel traffic—including pairing codes, session tokens, project files, and database queries—can be observed or altered by others on this network."
+          : "Unencrypted HTTP is active. Panel traffic—including project files and database queries—can be observed or altered by others on this network."
+      );
+    }
+    if (!auth.pairingRequired) {
+      items.push(
+        "Browser pairing is disabled. Any device on the same local network can open the panel and perform project, server, and database operations without a paired session."
+      );
+    }
+  }
+  return items;
+}
+
+function renderSecurityWarnings() {
+  const items = collectSecurityWarnings();
+  if (!items.length) return "";
+  return items
+    .map(msg => `<div class="notice error sqlite-inline-notice" data-security-warning>${esc(msg)}</div>`)
+    .join("");
+}
+
+function renderSecurityBar() {
+  const auth = state.panelAuth;
+  const warnings = collectSecurityWarnings();
+  const httpsEnabled = !!auth.httpsEnabled;
+  const paired = !!auth.pairingRequired;
+  const transportText = httpsEnabled
+    ? (auth.tlsFingerprint ? `HTTPS · ${auth.tlsFingerprint.slice(0, 12)}…` : "HTTPS")
+    : "Unencrypted HTTP";
+  const signOutButton = paired
+    ? `<button class="button secondary" type="button" data-panel-logout style="min-height:30px;padding:0 10px;font-size:11.5px;">Sign out</button>`
+    : "";
+  if (!warnings.length) {
+    return `<div class="security-bar"><div class="security-bar-summary"><div class="security-bar-left"><span class="security-pill">Secured</span><span>Paired: <strong>${esc(auth.clientName || "LAN browser")}</strong> · ${esc(transportText)}</span></div><div class="security-bar-actions">${signOutButton}</div></div></div>`;
+  }
+  const flags = [];
+  if (!httpsEnabled) flags.push("Unencrypted HTTP");
+  if (!paired) flags.push("Unpaired LAN");
+  const severity = (!httpsEnabled && !paired) ? "is-danger" : "is-warn";
+  const detailsOpen = state.securityDetailsOpen ? "open" : "";
+  return `<details class="security-bar ${severity}" data-security-bar ${detailsOpen}>
+    <summary class="security-bar-summary" style="list-style:none;cursor:pointer;">
+      <div class="security-bar-left">
+        <span class="security-pill">${esc(flags.join(" · ") || "Security warning")}</span>
+        <span>${paired ? `Session: ${esc(auth.clientName || "LAN browser")}` : "Open to LAN devices"} · Tap for details &amp; fix</span>
+      </div>
+      <div class="security-bar-actions">${signOutButton}</div>
+    </summary>
+    <div class="security-bar-details" data-security-warning>
+      <ul>${warnings.map(msg => `<li>${esc(msg)}</li>`).join("")}</ul>
+      <p class="security-remediation"><strong>Fix on phone:</strong> Open <strong>Linkora → System → Server Management</strong> and enable <strong>Use HTTPS</strong> and <strong>Require pairing</strong>.</p>
+    </div>
+  </details>`;
+}
+
+function renderPairingGate() {
+  const auth = state.panelAuth;
+  const httpsEnabled = auth.httpsEnabled !== false;
+  const isHttps = window.location.protocol === "https:";
+  const protocolWarning = httpsEnabled && !isHttps
+    ? `<div class="notice error sqlite-inline-notice">Use HTTPS is enabled on the phone. Plain HTTP is blocked; open the <code>https://</code> address shown on your phone.</div>`
+    : "";
+  const securityWarnings = renderSecurityWarnings();
+  const statusBanner = auth.error
+    ? `<div class="notice error sqlite-inline-notice">${esc(auth.error)}</div>`
+    : "";
+  const fingerprintCard = httpsEnabled && auth.tlsFingerprint
+    ? `<div style="margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-muted);">
+        <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Phone HTTPS SHA-256 fingerprint</div>
+        <code style="display:block;word-break:break-all;font-size:12px;line-height:1.45;">${esc(auth.tlsFingerprint)}</code>
+        <p class="status-copy" style="margin-top:6px;margin-bottom:0;">Match against <strong>Linkora → System → Server Management</strong> on the phone.</p>
+      </div>`
+    : "";
+  const fingerprintCheckbox = httpsEnabled
+    ? `<label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px;cursor:pointer;">
+        <input type="checkbox" data-panel-tls-verified ${auth.tlsVerified ? "checked" : ""} ${!isHttps || auth.submitting ? "disabled" : ""}>
+        <span>I verified that the HTTPS SHA-256 fingerprint matches my phone.</span>
+      </label>`
+    : "";
+  const inputsDisabled = (httpsEnabled && !isHttps) || auth.submitting;
+  const canSubmit = (!httpsEnabled || (isHttps && !!auth.tlsVerified)) && !auth.submitting;
+  const cardHeading = httpsEnabled
+    ? "Verify fingerprint &amp; pair"
+    : "Pair browser (unencrypted HTTP)";
+  return `<div class="section-head"><div><h2>Pair browser</h2><p>Generate a one-time code in Linkora → System → Server Management.</p></div>${badge(auth.pairingOpen ? "Code active" : "Pairing required", auth.pairingOpen)}</div>
+    ${protocolWarning}
+    ${securityWarnings}
+    ${statusBanner}
+    <section class="panel">
+      <h3>${cardHeading}</h3>
+      ${fingerprintCard}
+      ${fingerprintCheckbox}
+      <div class="sqlite-toolbar" style="margin-top:12px;">
+        <label class="field">Pairing code<input type="text" placeholder="ABCD-EFGH" autocomplete="one-time-code" value="${esc(auth.codeDraft || "")}" data-panel-pair-code ${inputsDisabled ? "disabled" : ""}></label>
+        <label class="field">Browser name (optional)<input type="text" placeholder="Laptop browser" value="${esc(auth.nameDraft || "")}" data-panel-pair-name ${inputsDisabled ? "disabled" : ""}></label>
+      </div>
+      <div class="action-row" style="margin-top:12px;">
+        <button class="button" type="button" data-panel-pair-submit ${canSubmit ? "" : "disabled"}>${auth.submitting ? "Pairing..." : "Pair browser"}</button>
+        <button class="button secondary" type="button" data-panel-auth-recheck ${auth.submitting ? "disabled" : ""}>Check status</button>
+      </div>
+    </section>`;
 }
 
 const renderers = { overview: renderOverview, projects: renderProjects, project: renderProject, runtimes: renderRuntimes, database: renderDatabase, processes: renderProcesses, storage: renderStorage, network: renderNetwork, logs: renderLogs };
