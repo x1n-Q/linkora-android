@@ -3307,18 +3307,56 @@ function projectKindLabel(kind) {
 
 function detectProjectKind(files) {
   const paths = files.map(file => projectPath(file).toLowerCase());
-  if (paths.some(path => path === "package.json" || path.endsWith("/package.json"))) return "node";
-  if (paths.some(path => path.endsWith(".php"))) return "php";
+  const py = installedPythonRuntime();
+  const jdk = installedOpenJdkRuntime();
+  if (paths.some(path => path === "package.json" || path.endsWith("/package.json"))) {
+    return isCoreRuntimeInstalled("node") ? "node" : null;
+  }
+  if (paths.some(path => path.endsWith(".php"))) {
+    return isCoreRuntimeInstalled("php") ? "php" : null;
+  }
+  if (paths.some(path => path.endsWith(".jar"))) {
+    return jdk ? `v2:${jdk.packageName}` : null;
+  }
+  if (paths.some(path => path.endsWith(".py"))) {
+    return py ? `v2:${py.packageName}` : null;
+  }
   if (paths.some(path => path === "index.html" || path.endsWith("/index.html"))) return "static";
   return null;
 }
 
+function pickV2EntryFile(files, runtime) {
+  const ext = v2RuntimeExt(runtime);
+  const matching = files.filter(file => projectPath(file).toLowerCase().endsWith(ext));
+  if (!matching.length) return null;
+  if (ext === ".py") {
+    const preferred = ["main.py", "app.py", "server.py", "index.py", "run.py"];
+    for (const candidate of preferred) {
+      const found = matching.find(f => projectPath(f).toLowerCase() === candidate);
+      if (found) return found;
+    }
+    const rootFile = matching.find(f => !projectPath(f).includes("/"));
+    if (rootFile) return rootFile;
+  } else if (ext === ".jar") {
+    const rootJar = matching.find(f => !projectPath(f).includes("/"));
+    if (rootJar) return rootJar;
+  }
+  return matching[0];
+}
+
+function selectedUploadFiles() {
+  const single = Array.from(uploadSingleInput?.files || []);
+  if (single.length) return single;
+  return Array.from(uploadInput?.files || []);
+}
+
 async function uploadProject(button) {
-  const input = uploadInput;
+  if (state.uploadActive) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
   const selectedKind = uploadKind?.value;
   const output = uploadState;
-  const files = Array.from(input?.files || []);
-  if (!files.length) { showNotice("Choose a source folder first.", true); return; }
+  const files = selectedUploadFiles();
+  if (!files.length) { showNotice("Choose a folder or file first.", true); return; }
   const kind = selectedKind === "auto" ? detectProjectKind(files) : selectedKind;
   if (!kind) {
     showNotice("Linkora could not detect this project type. Choose Static website, Node.js, or PHP.", true);
