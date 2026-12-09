@@ -1,0 +1,652 @@
+package top.linkora.runtime.postgresql
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsetsController
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import top.linkora.module.contract.ILinkoraRuntime
+import top.linkora.module.contract.LinkoraModuleWire
+import top.linkora.module.contract.LinkoraPlatformContract
+import java.util.concurrent.Executors
+
+class PostgresqlRuntimeActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "postgresql-ui-worker").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var runtime: ILinkoraRuntime? = null
+    private var bound = false
+    private var busy = false
+    private var serverRunning = false
+    private var showPassword = false
+    private var lastCredentials: Map<String, String>? = null
+
+    private lateinit var statusBadgeView: TextView
+    private lateinit var endpointView: TextView
+    private lateinit var messageView: TextView
+    private lateinit var startButton: Button
+    private lateinit var restartButton: Button
+    private lateinit var stopButton: Button
+    private lateinit var refreshButton: Button
+    private lateinit var credentialsView: TextView
+    private lateinit var togglePasswordButton: Button
+    private lateinit var copyUriButton: Button
+    private lateinit var sqlInput: EditText
+    private lateinit var runSqlButton: Button
+    private lateinit var sqlOutputView: TextView
+    private lateinit var logView: TextView
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            runtime = service?.let { ILinkoraRuntime.Stub.asInterface(it) }
+            refresh()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            runtime = null
+            runOnUiThread {
+                serverRunning = false
+                setBadge("Disconnected", STATE_MUTED)
+                messageView.text = "PostgreSQL runtime service disconnected."
+                updateControlStates()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "PostgreSQL Runtime"
+        setContentView(buildContent())
+        configureSystemBars()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION).setPackage(packageName)
+        bound = bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        if (!bound) {
+            setBadge("Unavailable", STATE_ERROR)
+            messageView.text = "Could not connect to the PostgreSQL runtime service."
+            updateControlStates()
+        }
+    }
+
+    override fun onStop() {
+        if (bound) unbindService(connection)
+        bound = false
+        runtime = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun configureSystemBars() {
+        window.statusBarColor = COLOR_PAPER_RAISED
+        window.navigationBarColor = COLOR_WARM_PAPER
+        val decor = window.decorView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            decor.post {
+                runCatching {
+                    window.insetsController?.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    )
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            decor.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+    }
+
+    private fun buildContent(): View {
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(COLOR_WARM_PAPER)
+        }
+
+        // Top editorial header bar matching Linkora
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(COLOR_PAPER_RAISED)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleBlock.addView(TextView(this).apply {
+            text = "PostgreSQL"
+            textSize = 18f
+            setTextColor(COLOR_CHARCOAL)
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        })
+        titleBlock.addView(TextView(this).apply {
+            text = "v${BuildConfig.POSTGRESQL_VERSION} · Loopback SQL server"
+            textSize = 12f
+            setTextColor(COLOR_MUTED)
+            typeface = Typeface.MONOSPACE
+        })
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        statusBadgeView = TextView(this).apply {
+            text = "Checking"
+            textSize = 11.5f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
+            setTextColor(COLOR_MUTED)
+        }
+        header.addView(statusBadgeView, wrapContent())
+        shell.addView(header, fullWidth())
+        shell.addView(dividerView(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+        }
+
+        // Server Lifecycle Card
+        body.addView(sectionLabel("SERVER"))
+        val serverCard = cardContainer()
+        endpointView = TextView(this).apply {
+            text = "127.0.0.1:5432"
+            textSize = 15f
+            typeface = Typeface.MONOSPACE
+            setTextColor(COLOR_CHARCOAL)
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        serverCard.addView(endpointView, fullWidth())
+        messageView = TextView(this).apply {
+            text = "Private storage with SCRAM-SHA-256 authentication. Loopback only."
+            textSize = 12.5f
+            setTextColor(COLOR_MUTED)
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        serverCard.addView(messageView, fullWidth())
+
+        val primaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        startButton = styledButton("Start server", primary = true) {
+            runServerAction("start", "Starting PostgreSQL...")
+        }
+        restartButton = styledButton("Restart", primary = false) {
+            runServerAction("restart", "Restarting PostgreSQL...")
+        }
+        primaryRow.addView(startButton, weighted(1f, rightMargin = dp(8)))
+        primaryRow.addView(restartButton, weighted(1f))
+        serverCard.addView(primaryRow, fullWidth(bottomMargin = dp(8)))
+
+        val secondaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        stopButton = styledButton("Stop server", primary = false, destructive = true) {
+            runServerAction("stop", "Stopping PostgreSQL...")
+        }
+        refreshButton = styledButton("Refresh", primary = false) { refresh() }
+        secondaryRow.addView(stopButton, weighted(1f, rightMargin = dp(8)))
+        secondaryRow.addView(refreshButton, weighted(1f))
+        serverCard.addView(secondaryRow, fullWidth())
+        body.addView(serverCard, fullWidth(bottomMargin = dp(14)))
+
+        // Connection Credentials Card
+        body.addView(sectionLabel("CONNECTION"))
+        val connCard = cardContainer()
+        credentialsView = TextView(this).apply {
+            text = "Start PostgreSQL once to initialize local SCRAM credentials."
+            textSize = 12.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(COLOR_CHARCOAL)
+            setTextIsSelectable(true)
+            setPadding(0, 0, 0, dp(10))
+        }
+        connCard.addView(credentialsView, fullWidth())
+        val credRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        togglePasswordButton = styledButton("Show password", primary = false) {
+            showPassword = !showPassword
+            renderCredentials()
+        }
+        copyUriButton = styledButton("Copy URI", primary = false) { copyConnectionUri() }
+        credRow.addView(togglePasswordButton, weighted(1f, rightMargin = dp(8)))
+        credRow.addView(copyUriButton, weighted(1f))
+        connCard.addView(credRow, fullWidth())
+        body.addView(connCard, fullWidth(bottomMargin = dp(14)))
+
+        // SQL Console Card
+        body.addView(sectionLabel("SQL CONSOLE"))
+        val sqlCard = cardContainer()
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        presetRow.addView(chipButton("Version") {
+            sqlInput.setText("SELECT version();")
+            if (serverRunning && !busy) runSqlQuery()
+        }, weighted(1f, rightMargin = dp(6)))
+        presetRow.addView(chipButton("Tables") {
+            sqlInput.setText(
+                "SELECT table_schema || '.' || table_name FROM information_schema.tables " +
+                    "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1;",
+            )
+            if (serverRunning && !busy) runSqlQuery()
+        }, weighted(1f, rightMargin = dp(6)))
+        presetRow.addView(chipButton("Databases") {
+            sqlInput.setText("SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY 1;")
+            if (serverRunning && !busy) runSqlQuery()
+        }, weighted(1f))
+        sqlCard.addView(presetRow, fullWidth(bottomMargin = dp(10)))
+
+        sqlInput = EditText(this).apply {
+            setText("SELECT version();")
+            hint = "Enter SQL query"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            typeface = Typeface.MONOSPACE
+            textSize = 13f
+            setTextColor(COLOR_CHARCOAL)
+            setHintTextColor(COLOR_MUTED)
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
+        }
+        sqlCard.addView(sqlInput, fullWidth(bottomMargin = dp(10)))
+
+        runSqlButton = styledButton("Run SQL", primary = true) { runSqlQuery() }
+        sqlCard.addView(runSqlButton, fullWidth(bottomMargin = dp(10)))
+
+        sqlOutputView = terminalView("Start PostgreSQL and tap Run SQL or a preset above.")
+        sqlCard.addView(sqlOutputView, fullWidth())
+        body.addView(sqlCard, fullWidth(bottomMargin = dp(14)))
+
+        // Server Logs Card
+        body.addView(sectionLabel("SERVER LOGS"))
+        val logsCard = cardContainer()
+        logView = terminalView("No server logs yet.")
+        logsCard.addView(logView, fullWidth())
+        body.addView(logsCard, fullWidth())
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(body, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        shell.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        updateControlStates()
+        return shell
+    }
+
+    private fun runServerAction(action: String, pendingMessage: String) {
+        if (busy) return
+        busy = true
+        setBadge("Working", STATE_ACCENT)
+        messageView.text = pendingMessage
+        updateControlStates()
+
+        if (action == "start" || action == "restart") {
+            startRuntimeService(
+                Intent(this, PostgresqlRuntimeService::class.java)
+                    .setAction(PostgresqlRuntimeService.ACTION_START),
+            )
+        }
+        worker.execute {
+            val service = runtime
+            if (service == null) {
+                runOnUiThread {
+                    busy = false
+                    setBadge("Disconnected", STATE_ERROR)
+                    messageView.text = "PostgreSQL runtime service is not connected."
+                    updateControlStates()
+                }
+                return@execute
+            }
+            var actionError: String? = null
+            runCatching {
+                LinkoraModuleWire.decode(
+                    service.execute(LinkoraModuleWire.encode(mapOf("action" to action))),
+                )
+            }.onFailure { error ->
+                actionError = error.message ?: "PostgreSQL $action failed."
+            }.onSuccess { response ->
+                if (response["status"] == "error") {
+                    actionError = response["message"] ?: "PostgreSQL $action failed."
+                }
+            }
+            if (action == "stop") {
+                runCatching { stopService(Intent(this, PostgresqlRuntimeService::class.java)) }
+            }
+            refreshInternal(overrideMessage = actionError)
+        }
+    }
+
+    private fun runSqlQuery() {
+        if (busy) return
+        val query = sqlInput.text?.toString()?.trim().orEmpty()
+        if (query.isBlank()) {
+            sqlOutputView.text = "Enter a SQL query first."
+            return
+        }
+        busy = true
+        sqlOutputView.text = "Running query..."
+        updateControlStates()
+        worker.execute {
+            val service = runtime
+            if (service == null) {
+                runOnUiThread {
+                    busy = false
+                    sqlOutputView.text = "PostgreSQL runtime service is not connected."
+                    updateControlStates()
+                }
+                return@execute
+            }
+            val result = runCatching {
+                LinkoraModuleWire.decode(
+                    service.execute(LinkoraModuleWire.encode(mapOf("action" to "sql", "query" to query))),
+                )
+            }
+            runOnUiThread {
+                busy = false
+                result.onSuccess { response ->
+                    val status = response["status"] ?: "error"
+                    val output = response["output"]?.takeIf(String::isNotBlank)
+                        ?: response["message"]?.takeIf(String::isNotBlank)
+                        ?: "(ok, no rows returned)"
+                    sqlOutputView.text = if (status == "ok") output else "Error: $output"
+                }.onFailure { error ->
+                    sqlOutputView.text = "Error: ${error.message ?: "SQL execution failed."}"
+                }
+                updateControlStates()
+            }
+        }
+    }
+
+    private fun refresh() {
+        worker.execute { refreshInternal(overrideMessage = null) }
+    }
+
+    private fun refreshInternal(overrideMessage: String?) {
+        val service = runtime ?: run {
+            runOnUiThread {
+                busy = false
+                updateControlStates()
+            }
+            return
+        }
+        val statusResult = runCatching { LinkoraModuleWire.decode(service.status("")) }
+        val credsResult = runCatching {
+            LinkoraModuleWire.decode(
+                service.execute(LinkoraModuleWire.encode(mapOf("action" to "credentials"))),
+            )
+        }
+        val logsResult = runCatching {
+            LinkoraModuleWire.decode(
+                service.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))),
+            )
+        }
+        runOnUiThread {
+            busy = false
+            statusResult.onSuccess { state ->
+                val status = state["status"] ?: "stopped"
+                val host = state["host"] ?: "127.0.0.1"
+                val port = state["port"] ?: "5432"
+                val pid = state["pid"].orEmpty()
+                serverRunning = status == "running"
+                endpointView.text = if (serverRunning && pid.isNotBlank()) {
+                    "$host:$port · PID $pid"
+                } else {
+                    "$host:$port"
+                }
+                if (serverRunning) {
+                    setBadge("Running", STATE_RUNNING)
+                    messageView.text = overrideMessage ?: "Accepting local SCRAM-SHA-256 connections on $host:$port."
+                } else {
+                    setBadge(if (overrideMessage != null) "Error" else "Stopped", if (overrideMessage != null) STATE_ERROR else STATE_MUTED)
+                    messageView.text = overrideMessage ?: "Stopped. Tap Start server to accept local connections."
+                }
+            }.onFailure { error ->
+                serverRunning = false
+                setBadge("Error", STATE_ERROR)
+                messageView.text = overrideMessage ?: error.message ?: "Could not read PostgreSQL status."
+            }
+
+            val creds = credsResult.getOrNull()?.takeIf { it["status"] == "ok" }
+            lastCredentials = creds
+            renderCredentials()
+
+            val logs = logsResult.getOrNull()?.get("output").orEmpty()
+            logView.text = logs.ifBlank { "No server logs yet." }
+            updateControlStates()
+        }
+    }
+
+    private fun updateControlStates() {
+        val connected = runtime != null
+        startButton.isEnabled = connected && !busy && !serverRunning
+        restartButton.isEnabled = connected && !busy && serverRunning
+        stopButton.isEnabled = connected && !busy && serverRunning
+        refreshButton.isEnabled = connected && !busy
+        runSqlButton.isEnabled = connected && !busy && serverRunning
+        applyButtonAppearance(startButton, primary = true, destructive = false)
+        applyButtonAppearance(restartButton, primary = false, destructive = false)
+        applyButtonAppearance(stopButton, primary = false, destructive = true)
+        applyButtonAppearance(refreshButton, primary = false, destructive = false)
+        applyButtonAppearance(runSqlButton, primary = true, destructive = false)
+    }
+
+    private fun renderCredentials() {
+        val creds = lastCredentials
+        if (creds == null) {
+            credentialsView.text = "Start PostgreSQL once to initialize local SCRAM credentials."
+            togglePasswordButton.isEnabled = false
+            copyUriButton.isEnabled = false
+            applyButtonAppearance(togglePasswordButton, primary = false, destructive = false)
+            applyButtonAppearance(copyUriButton, primary = false, destructive = false)
+            return
+        }
+        val host = creds["host"] ?: "127.0.0.1"
+        val port = creds["port"] ?: "5432"
+        val user = creds["username"] ?: "linkora"
+        val database = creds["database"] ?: "postgres"
+        val password = creds["password"].orEmpty()
+        val displayedPassword = if (showPassword) password else "••••••••••••••••"
+        credentialsView.text = "Host:     $host\nPort:     $port\nUser:     $user\nDatabase: $database\nPassword: $displayedPassword"
+        togglePasswordButton.isEnabled = true
+        togglePasswordButton.text = if (showPassword) "Hide password" else "Show password"
+        copyUriButton.isEnabled = true
+        applyButtonAppearance(togglePasswordButton, primary = false, destructive = false)
+        applyButtonAppearance(copyUriButton, primary = false, destructive = false)
+    }
+
+    private fun copyConnectionUri() {
+        val creds = lastCredentials ?: return
+        val host = creds["host"] ?: "127.0.0.1"
+        val port = creds["port"] ?: "5432"
+        val user = creds["username"] ?: "linkora"
+        val database = creds["database"] ?: "postgres"
+        val password = creds["password"].orEmpty()
+        val uri = "postgresql://$user:$password@$host:$port/$database"
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("PostgreSQL URI", uri))
+        Toast.makeText(this, "PostgreSQL connection URI copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun setBadge(label: String, state: Int) {
+        statusBadgeView.text = label
+        when (state) {
+            STATE_RUNNING -> {
+                statusBadgeView.background = pillDrawable(COLOR_GOOD_SOFT, COLOR_GOOD_LINE)
+                statusBadgeView.setTextColor(COLOR_DUSTY_OLIVE)
+            }
+            STATE_ACCENT -> {
+                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE)
+                statusBadgeView.setTextColor(COLOR_OXBLOOD)
+            }
+            STATE_ERROR -> {
+                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD)
+                statusBadgeView.setTextColor(COLOR_OXBLOOD)
+            }
+            else -> {
+                statusBadgeView.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
+                statusBadgeView.setTextColor(COLOR_MUTED)
+            }
+        }
+    }
+
+    private fun startRuntimeService(intent: Intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+        else startService(intent)
+    }
+
+    private fun sectionLabel(label: String): TextView = TextView(this).apply {
+        text = label
+        textSize = 10.5f
+        letterSpacing = 0.08f
+        setTextColor(COLOR_MUTED)
+        setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        setPadding(dp(2), 0, 0, dp(6))
+    }
+
+    private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = pillDrawable(COLOR_PAPER_RAISED, COLOR_PALE_STONE, radiusDp = 10)
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+    }
+
+    private fun terminalView(initialText: String): TextView = TextView(this).apply {
+        text = initialText
+        textSize = 12f
+        typeface = Typeface.MONOSPACE
+        setTextColor(COLOR_TERMINAL_TEXT)
+        setTextIsSelectable(true)
+        background = pillDrawable(COLOR_TERMINAL_BG, COLOR_TERMINAL_BG, radiusDp = 8)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+    }
+
+    private fun styledButton(
+        label: String,
+        primary: Boolean,
+        destructive: Boolean = false,
+        onClick: () -> Unit,
+    ): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 13f
+        setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        minHeight = dp(42)
+        minimumHeight = dp(42)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        stateListAnimator = null
+        applyButtonAppearance(this, primary, destructive)
+        setOnClickListener { onClick() }
+    }
+
+    private fun applyButtonAppearance(button: Button, primary: Boolean, destructive: Boolean) {
+        if (!button.isEnabled) {
+            button.background = pillDrawable(COLOR_DISABLED_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
+            button.setTextColor(COLOR_DISABLED_TEXT)
+            return
+        }
+        when {
+            primary -> {
+                button.background = pillDrawable(COLOR_OXBLOOD, COLOR_OXBLOOD, radiusDp = 8)
+                button.setTextColor(COLOR_PAPER_RAISED)
+            }
+            destructive -> {
+                button.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE, radiusDp = 8)
+                button.setTextColor(COLOR_OXBLOOD)
+            }
+            else -> {
+                button.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
+                button.setTextColor(COLOR_CHARCOAL)
+            }
+        }
+    }
+
+    private fun chipButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 11.5f
+        setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        minHeight = dp(34)
+        minimumHeight = dp(34)
+        setPadding(dp(8), dp(4), dp(8), dp(4))
+        stateListAnimator = null
+        background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 7)
+        setTextColor(COLOR_CHARCOAL)
+        setOnClickListener { onClick() }
+    }
+
+    private fun pillDrawable(fillColor: Int, strokeColor: Int, radiusDp: Int = 999): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(fillColor)
+            setStroke(dp(1), strokeColor)
+        }
+
+    private fun dividerView(): View = View(this).apply {
+        setBackgroundColor(COLOR_PALE_STONE)
+    }
+
+    private fun fullWidth(bottomMargin: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { this.bottomMargin = bottomMargin }
+
+    private fun wrapContent() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+    )
+
+    private fun weighted(weight: Float, rightMargin: Int = 0) = LinearLayout.LayoutParams(
+        0,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        weight,
+    ).apply { this.rightMargin = rightMargin }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val STATE_MUTED = 0
+        private const val STATE_RUNNING = 1
+        private const val STATE_ACCENT = 2
+        private const val STATE_ERROR = 3
+
+        private val COLOR_WARM_PAPER = Color.parseColor("#F7F8F6")
+        private val COLOR_PAPER_RAISED = Color.parseColor("#FFFFFF")
+        private val COLOR_CHARCOAL = Color.parseColor("#202421")
+        private val COLOR_OXBLOOD = Color.parseColor("#813C42")
+        private val COLOR_OXBLOOD_SOFT = Color.parseColor("#F5E9EA")
+        private val COLOR_OXBLOOD_LINE = Color.parseColor("#DFC0C1")
+        private val COLOR_DUSTY_OLIVE = Color.parseColor("#267553")
+        private val COLOR_GOOD_SOFT = Color.parseColor("#EDF2E9")
+        private val COLOR_GOOD_LINE = Color.parseColor("#C7D2BF")
+        private val COLOR_PALE_STONE = Color.parseColor("#D8DDD8")
+        private val COLOR_MUTED = Color.parseColor("#687169")
+        private val COLOR_ACTION_SURFACE = Color.parseColor("#F0F2EF")
+        private val COLOR_DISABLED_SURFACE = Color.parseColor("#E7EAE7")
+        private val COLOR_DISABLED_TEXT = Color.parseColor("#737B74")
+        private val COLOR_TERMINAL_BG = Color.parseColor("#20231F")
+        private val COLOR_TERMINAL_TEXT = Color.parseColor("#E9E8E1")
+    }
+}

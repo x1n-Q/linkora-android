@@ -1,28 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NODE_VERSION="24.22.1"
-NODE_SOURCE_SHA256="4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231"
-ANDROID_API="26"
-ANDROID_ABI="arm64-v8a"
-NODE_BUILD_JOBS="${NODE_BUILD_JOBS:-4}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/runtime_build_common.sh
+source "$repo_root/scripts/runtime_build_common.sh"
 
-if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
-  echo "Set ANDROID_NDK_HOME to Android NDK r28 or newer." >&2
-  exit 1
-fi
+runtime_id="node"
+version="$(runtime_config_get "$runtime_id" version)"
+source_sha256="$(runtime_config_get "$runtime_id" source.sha256)"
+android_api="$(runtime_config_get "$runtime_id" android.api)"
+android_abi="$(runtime_config_get "$runtime_id" android.abi)"
+patch_fingerprint="$(runtime_patch_fingerprint "$runtime_id")"
+build_jobs="${NODE_BUILD_JOBS:-4}"
+ndk_home="$(runtime_get_ndk "$runtime_id")"
 
-for command in curl sha256sum tar make patch gcc g++ install file; do
-  command -v "$command" >/dev/null || {
-    echo "Missing required command: $command" >&2
-    exit 1
-  }
-done
-
-toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+runtime_require_commands curl sha256sum cut tar make patch gcc g++ install file readelf grep python3
+toolchain="$ndk_home/toolchains/llvm/prebuilt/linux-x86_64"
 target_prefix="aarch64-linux-android"
-cc="$toolchain/bin/${target_prefix}${ANDROID_API}-clang"
-cxx="$toolchain/bin/${target_prefix}${ANDROID_API}-clang++"
+cc="$toolchain/bin/${target_prefix}${android_api}-clang"
+cxx="$toolchain/bin/${target_prefix}${android_api}-clang++"
 strip="$toolchain/bin/llvm-strip"
 
 for tool in "$cc" "$cxx" "$strip"; do
@@ -32,63 +28,92 @@ for tool in "$cc" "$cxx" "$strip"; do
   }
 done
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-temporary_work_dir=false
-if [[ -n "${NODE_BUILD_WORK_DIR:-}" ]]; then
-  work_dir="$NODE_BUILD_WORK_DIR"
-  mkdir -p "$work_dir"
-else
-  work_dir="$(mktemp -d -t linkora-node-runtime.XXXXXX)"
-  temporary_work_dir=true
+runtime_get_work_dir "$runtime_id"
+work_dir="$RUNTIME_WORK_DIR"
+trap runtime_cleanup EXIT
+toolchain_fingerprint="$(printf '%s' "$ndk_home" | sha256sum | cut -d ' ' -f 1)"
+
+source_url="$(runtime_config_get "$runtime_id" source.url)"
+source_url="${source_url//\{version\}/$version}"
+archive="$work_dir/downloads/node-v${version}.tar.xz"
+source_identity="${version}-${source_sha256:0:12}-${patch_fingerprint:0:12}-ndk$(runtime_config_get "$runtime_id" android.ndkRevision)-api${android_api}-${android_abi}-${toolchain_fingerprint:0:12}"
+source_dir="$work_dir/sources/node-${source_identity}"
+staging_output="$work_dir/candidates/node-${source_identity}"
+candidate="$staging_output/node"
+candidate_cxx="$staging_output/libc++_shared.so"
+payload_root="${LINKORA_RUNTIME_PAYLOAD_ROOT:-$repo_root/runtime-payloads}"
+output="$payload_root/node/jniLibs/$android_abi/libnode_runtime.so"
+cxx_output="$payload_root/node/jniLibs/$android_abi/libc++_shared.so"
+
+runtime_download_verified "$source_url" "$archive" "$source_sha256"
+if [[ ! -f "$source_dir/configure" ]]; then
+  mkdir -p "$work_dir/sources"
+  staging="$(mktemp -d "$work_dir/sources/node-extract.XXXXXX")"
+  tar -xJf "$archive" -C "$staging"
+  extracted="$staging/node-v${version}"
+  [[ -f "$extracted/configure" ]] || {
+    echo "Node.js archive did not contain the expected source tree." >&2
+    exit 1
+  }
+  rm -rf "$source_dir"
+  mv "$extracted" "$source_dir"
+  rmdir "$staging"
 fi
-archive="$work_dir/node-v${NODE_VERSION}.tar.xz"
-source_dir="$work_dir/node-v${NODE_VERSION}"
-output="$repo_root/runtime-payloads/node/jniLibs/$ANDROID_ABI/libnode_runtime.so"
-cxx_runtime_output="$repo_root/runtime-payloads/node/jniLibs/$ANDROID_ABI/libc++_shared.so"
 
-cleanup() {
-  if [[ "$temporary_work_dir" == true ]]; then
-    rm -rf "$work_dir"
-  fi
-}
-trap cleanup EXIT
-
-if [[ ! -d "$source_dir" ]]; then
-  curl --fail --location --silent --show-error \
-    "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}.tar.xz" \
-    --output "$archive"
-  echo "$NODE_SOURCE_SHA256  $archive" | sha256sum --check --status
-  tar -xJf "$archive" -C "$work_dir"
+patch_marker=".linkora-patched-${patch_fingerprint}"
+configured_marker=".linkora-configured-${patch_fingerprint}"
+cd "$source_dir"
+if [[ ! -f "$patch_marker" ]]; then
+  while IFS= read -r patch_path; do
+    echo "Applying runtime compatibility patch: $patch_path"
+    patch --strip=1 < "$repo_root/$patch_path"
+  done < <(runtime_config_patches "$runtime_id")
+  touch "$patch_marker"
 fi
 
 export CC="$cc"
 export CXX="$cxx"
 export CC_host="gcc"
 export CXX_host="g++"
-export GYP_DEFINES="target_arch=arm64 v8_target_arch=arm64 android_target_arch=arm64 host_os=linux OS=android android_ndk_path=$ANDROID_NDK_HOME"
-
-cd "$source_dir"
-if [[ ! -f .linkora-android-configured ]]; then
-  patch --strip=1 < "$repo_root/scripts/patches/node-24.22.1-android-trap-handler.patch"
-  patch --strip=1 < "$repo_root/scripts/patches/node-24.22.1-android-zlib.patch"
+export GYP_DEFINES="target_arch=arm64 v8_target_arch=arm64 android_target_arch=arm64 host_os=linux OS=android android_ndk_path=$ndk_home"
+if [[ ! -f "$configured_marker" ]]; then
   ./configure \
     --dest-cpu=arm64 \
     --dest-os=android \
     --cross-compiling \
     --openssl-no-asm \
     --without-intl
-  touch .linkora-android-configured
+  touch "$configured_marker"
 fi
-make -j"$NODE_BUILD_JOBS"
+
+make -j"$build_jobs"
+mkdir -p "$staging_output"
 "$strip" --strip-unneeded out/Release/node
-install -Dm755 out/Release/node "$output"
-install -Dm755 \
+install -m755 out/Release/node "$candidate"
+install -m755 \
   "$toolchain/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
-  "$cxx_runtime_output"
-"$strip" --strip-unneeded "$cxx_runtime_output"
-install -Dm644 "$ANDROID_NDK_HOME/NOTICE.toolchain" \
+  "$candidate_cxx"
+"$strip" --strip-unneeded "$candidate_cxx"
+for artifact in "$candidate" "$candidate_cxx"; do
+  file "$artifact" | grep -q "ARM aarch64" || {
+    echo "Node.js build output is not an ARM64 ELF: $artifact" >&2
+    exit 1
+  }
+  readelf -h "$artifact" | grep -q "AArch64" || {
+    echo "Node.js ELF machine is not AArch64: $artifact" >&2
+    exit 1
+  }
+done
+
+mkdir -p "$(dirname "$output")"
+install -m755 "$candidate" "$output.pending.$$"
+install -m755 "$candidate_cxx" "$cxx_output.pending.$$"
+mv -f "$output.pending.$$" "$output"
+mv -f "$cxx_output.pending.$$" "$cxx_output"
+install -Dm644 "$source_dir/LICENSE" \
+  "$repo_root/app/src/main/assets/licenses/Node.js-LICENSE.txt"
+install -Dm644 "$ndk_home/NOTICE.toolchain" \
   "$repo_root/app/src/main/assets/licenses/Android-NDK-NOTICE.txt"
 
-sha256sum "$output"
-sha256sum "$cxx_runtime_output"
-file "$output"
+sha256sum "$output" "$cxx_output"
+file "$output" "$cxx_output"

@@ -1,0 +1,15 @@
+/runtime-build-config.json @x1n-Q
+/runtime-php/ @x1n-Q
+/runtime-node/ @x1n-Q
+/runtime-sqlite/ @x1n-Q
+/runtime-python/ @x1n-Q
+/scripts/build-*runtime.sh @x1n-Q
+/scripts/verify-*runtime*.sh @x1n-Q
+/scripts/test-*runtime.sh @x1n-Q
+/scripts/build-runtime-candidate.sh @x1n-Q
+/scripts/runtime_build_common.sh @x1n-Q
+/scripts/runtime_build_config.py @x1n-Q
+/scripts/monitor_runtime_releases.py @x1n-Q
+/scripts/runtime_ci_*.py @x1n-Q
+/scripts/patches/ @x1n-Q
+/.github/workflows/runtime-*.yml @x1n-Q

@@ -1,0 +1,179 @@
+--- a/src/backend/port/sysv_shmem.c
++++ b/src/backend/port/sysv_shmem.c
+@@ -97,12 +97,14 @@
+ static Size AnonymousShmemSize;
+ static void *AnonymousShmem = NULL;
+ 
++#ifndef __ANDROID__
+ static void *InternalIpcMemoryCreate(IpcMemoryKey memKey, Size size);
+ static void IpcMemoryDetach(int status, Datum shmaddr);
+ static void IpcMemoryDelete(int status, Datum shmId);
+ static IpcMemoryState PGSharedMemoryAttach(IpcMemoryId shmId,
+ 										   void *attachAt,
+ 										   PGShmemHeader **addr);
++#endif
+ 
+ 
+ /*
+@@ -117,6 +119,7 @@
+  * If we fail with a failure code other than collision-with-existing-segment,
+  * print out an error and abort.  Other types of errors are not recoverable.
+  */
++#ifndef __ANDROID__
+ static void *
+ InternalIpcMemoryCreate(IpcMemoryKey memKey, Size size)
+ {
+@@ -313,9 +316,15 @@
+  * DataDir.  This is an important consideration since accidental matches of
+  * shmem segment IDs are reasonably common.
+  */
++#endif							/* !__ANDROID__ */
++
+ bool
+ PGSharedMemoryIsInUse(unsigned long id1, unsigned long id2)
+ {
++#ifdef __ANDROID__
++	/* Android seccomp forbids SysV shm syscalls; postmaster PID lock guards DataDir. */
++	return false;
++#else
+ 	PGShmemHeader *memAddress;
+ 	IpcMemoryState state;
+ 
+@@ -333,8 +342,11 @@
+ 			return true;
+ 	}
+ 	return true;
++#endif
+ }
+ 
++#ifndef __ANDROID__
++
+ /*
+  * Test for a segment with id shmId; see comment at IpcMemoryState.
+  *
+@@ -452,6 +464,7 @@
+ 	 */
+ 	return shmStat.shm_nattch == 0 ? SHMSTATE_UNATTACHED : SHMSTATE_ATTACHED;
+ }
++#endif							/* !__ANDROID__ */
+ 
+ /*
+  * Identify the huge page size to use, and compute the related mmap flags.
+@@ -700,11 +713,13 @@
+ PGSharedMemoryCreate(Size size,
+ 					 PGShmemHeader **shim)
+ {
++#ifndef __ANDROID__
+ 	IpcMemoryKey NextShmemSegID;
+ 	void	   *memAddress;
++	Size		sysvsize;
++#endif
+ 	PGShmemHeader *hdr;
+ 	struct stat statbuf;
+-	Size		sysvsize;
+ 
+ 	/*
+ 	 * We use the data directory's ID info (inode and device numbers) to
+@@ -734,6 +749,37 @@
+ 	/* Room for a header? */
+ 	Assert(size > MAXALIGN(sizeof(PGShmemHeader)));
+ 
++#ifdef __ANDROID__
++	/*
++	 * Android's seccomp policy forbids SysV shared memory syscalls (shmget,
++	 * shmat, shmctl, shmdt). Use anonymous MAP_SHARED mmap exclusively and
++	 * expose its header as the DSM control shim for forked children.
++	 */
++	if (shared_memory_type != SHMEM_TYPE_MMAP)
++		ereport(ERROR,
++				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
++				 errmsg("SysV shared memory is not supported on Android")));
++
++	AnonymousShmem = CreateAnonymousSegment(&size);
++	AnonymousShmemSize = size;
++	on_shmem_exit(AnonymousShmemDetach, (Datum) 0);
++
++	hdr = (PGShmemHeader *) AnonymousShmem;
++	hdr->creatorPID = getpid();
++	hdr->magic = PGShmemMagic;
++	hdr->dsm_control = 0;
++	hdr->device = statbuf.st_dev;
++	hdr->inode = statbuf.st_ino;
++	hdr->totalsize = size;
++	hdr->freeoffset = MAXALIGN(sizeof(PGShmemHeader));
++	*shim = hdr;
++
++	UsedShmemSegAddr = NULL;
++	UsedShmemSegID = 0;
++	AddToDataDirLockFile(LOCK_FILE_LINE_SHMEM_KEY, "        0         0");
++
++	return hdr;
++#else
+ 	if (shared_memory_type == SHMEM_TYPE_MMAP)
+ 	{
+ 		AnonymousShmem = CreateAnonymousSegment(&size);
+@@ -870,6 +916,7 @@
+ 		return hdr;
+ 	memcpy(AnonymousShmem, hdr, sizeof(PGShmemHeader));
+ 	return (PGShmemHeader *) AnonymousShmem;
++#endif							/* __ANDROID__ */
+ }
+ 
+ #ifdef EXEC_BACKEND
+@@ -969,6 +1016,7 @@
+ void
+ PGSharedMemoryDetach(void)
+ {
++#ifndef __ANDROID__
+ 	if (UsedShmemSegAddr != NULL)
+ 	{
+ 		if ((shmdt(UsedShmemSegAddr) < 0)
+@@ -980,6 +1028,7 @@
+ 			elog(LOG, "shmdt(%p) failed: %m", UsedShmemSegAddr);
+ 		UsedShmemSegAddr = NULL;
+ 	}
++#endif
+ 
+ 	if (AnonymousShmem != NULL)
+ 	{
+--- a/src/backend/utils/misc/guc_tables.c
++++ b/src/backend/utils/misc/guc_tables.c
+@@ -454,7 +454,7 @@
+ };
+ 
+ static const struct config_enum_entry shared_memory_options[] = {
+-#ifndef WIN32
++#if !defined(WIN32) && !defined(__ANDROID__)
+ 	{"sysv", SHMEM_TYPE_SYSV, false},
+ #endif
+ #ifndef EXEC_BACKEND
+--- a/src/bin/initdb/initdb.c
++++ b/src/bin/initdb/initdb.c
+@@ -1104,6 +1104,8 @@
+ 
+ #ifdef WIN32
+ 	return "windows";
++#elif defined(__ANDROID__)
++	return "mmap";
+ #else
+ 	return "sysv";
+ #endif
+--- a/src/include/storage/dsm_impl.h
++++ b/src/include/storage/dsm_impl.h
+@@ -31,11 +31,16 @@
+ #define USE_DSM_POSIX
+ #define DEFAULT_DYNAMIC_SHARED_MEMORY_TYPE		DSM_IMPL_POSIX
+ #endif
++#ifndef __ANDROID__
+ #define USE_DSM_SYSV
+ #ifndef DEFAULT_DYNAMIC_SHARED_MEMORY_TYPE
+ #define DEFAULT_DYNAMIC_SHARED_MEMORY_TYPE		DSM_IMPL_SYSV
+ #endif
++#endif
+ #define USE_DSM_MMAP
++#ifndef DEFAULT_DYNAMIC_SHARED_MEMORY_TYPE
++#define DEFAULT_DYNAMIC_SHARED_MEMORY_TYPE		DSM_IMPL_MMAP
++#endif
+ #endif
+ 
+ /* GUC. */

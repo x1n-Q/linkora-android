@@ -1,0 +1,24 @@
+diff --git a/make/autoconf/build-aux/config.sub b/make/autoconf/build-aux/config.sub
+--- a/make/autoconf/build-aux/config.sub
++++ b/make/autoconf/build-aux/config.sub
+@@ -35,6 +35,7 @@
+     exit
+ fi
+ 
++original="$*"
+ while test $# -gt 0 ; do
+     case $1 in
+         -- )   # Stop option processing
+@@ -48,6 +49,12 @@
+     esac
+ done
+ 
++case "$original" in
++    aarch64-*-android*)
++        echo "$original"
++        exit 0
++        ;;
++esac
+ result=`. $DIR/autoconf-config.sub $sub_args "$@"`
+ exitcode=$?
+ 

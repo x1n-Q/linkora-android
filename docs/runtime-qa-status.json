@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "releaseTag": "runtimes-qa-2026.12.07",
+  "channel": "unstable-community-qa",
+  "signerSha256": "a892cfeaaf6c5e2cdf1f80d4d522af3364fb23985d5bf456400ad9aa1a2c8ea2",
+  "target": {
+    "abi": "arm64-v8a",
+    "minimumAndroidApi": 26,
+    "physicalDeviceValidation": "untested-for-these-apk-hashes",
+    "emulatorValidation": "untested-for-these-apk-hashes"
+  },
+  "candidates": [
+    {
+      "id": "sqlite",
+      "version": "3.54.1-1",
+      "packageName": "top.linkora.runtime.sqlite",
+      "apk": "linkora-runtime-sqlite-3.54.1-arm64-v8a-qa.apk",
+      "apkSha256": "2fad290811b1d2d5b42541e00249ac6dbebe6ee4af90469c0f6ef6c72efe7692",
+      "sourceIntegrity": "passed",
+      "nativeCompilation": "passed",
+      "apkPackaging": "passed",
+      "hostRegression": "passed",
+      "androidExecution": "untested-for-this-apk-hash",
+      "coreRuntimePackExecution": "unsupported-until-core-registration"
+    },
+    {
+      "id": "python",
+      "version": "3.14.10-1",
+      "packageName": "top.linkora.runtime.python",
+      "apk": "linkora-runtime-python-3.14.10-arm64-v8a-qa.apk",
+      "apkSha256": "228d26e4e8f9be783711dbebb1dabb2f4c04ef633335bfc52ca8f4642da5d17e",
+      "sourceIntegrity": "passed-sigstore",
+      "nativeCompilation": "passed-verified-build-cache",
+      "apkPackaging": "passed",
+      "hostRegression": "passed",
+      "androidExecution": "untested-for-this-apk-hash",
+      "coreRuntimePackExecution": "unsupported-until-core-registration"
+    },
+    {
+      "id": "postgresql",
+      "version": "18.7-1807001",
+      "packageName": "top.linkora.runtime.postgresql",
+      "apk": "linkora-runtime-postgresql-18.7-arm64-v8a-qa.apk",
+      "apkSha256": "604e7753a2d1596ad7409d5ff71b26be0888f5c1423208a019a9cb18ec24e7f1",
+      "sourceIntegrity": "passed-upstream-checksum-sidecar",
+      "nativeCompilation": "passed-verified-build-cache",
+      "apkPackaging": "passed-37-executables-and-936-support-files-verified",
+      "hostRegression": "passed-9-checks",
+      "androidExecution": "untested-for-this-apk-hash",
+      "coreRuntimePackExecution": "binder-module-device-validation-pending"
+    },
+    {
+      "id": "nginx",
+      "version": "1.30.8-1030008",
+      "packageName": "top.linkora.runtime.nginx",
+      "apk": "linkora-runtime-nginx-1.30.8-arm64-v8a-qa.apk",
+      "apkSha256": "9fb16871ccbbcb5af5e5429c4dd14015627a09d2d93d608dfe3fb607e823aa6f",
+      "sourceIntegrity": "passed",
+      "nativeCompilation": "passed",
+      "apkPackaging": "passed",
+      "hostRegression": "passed",
+      "androidExecution": "untested-for-this-apk-hash",
+      "coreRuntimePackExecution": "unsupported-until-core-registration"
+    },
+    {
+      "id": "valkey",
+      "version": "9.2.1-90201",
+      "packageName": "top.linkora.runtime.valkey",
+      "apk": "linkora-runtime-valkey-9.2.1-arm64-v8a-qa.apk",
+      "apkSha256": "f748e7f7df5e59b9ad280d06046ae697ea7fd1297b7912203cd6101499568415",
+      "sourceIntegrity": "passed",
+      "nativeCompilation": "passed",
+      "apkPackaging": "passed",
+      "hostRegression": "passed",
+      "androidExecution": "untested-for-this-apk-hash",
+      "coreRuntimePackExecution": "unsupported-until-core-registration"
+    },
+    {
+      "id": "go-http-sample",
+      "version": "1.27.4-100",
+      "packageName": "top.linkora.runtime.go",
+      "apk": "linkora-runtime-go-http-sample-1.27.4-arm64-v8a-qa.apk",
+      "apkSha256": "a2529fc8a3b7170b11607b11ceeeefb9b67f865872909bf49383bb09367e1a7e",
+      "sourceIntegrity": "passed",
+      "nativeCompilation": "passed",
+      "apkPackaging": "passed",
+      "hostRegression": "passed",
+      "androidExecution": "untested-for-this-apk-hash",
+      "coreRuntimePackExecution": "unsupported-until-core-registration",
+      "limitation": "fixed HTTP sample; not a Go compiler or general toolchain"
+    },
+    {
+      "id": "openjdk",
+      "version": "17.0.21.1-17002101",
+      "packageName": "top.linkora.runtime.openjdk",
+      "apk": "linkora-runtime-openjdk-17.0.21.1-arm64-v8a-qa.apk",
+      "apkSha256": "5a1ccdafecb8ff82684c129318f2f991679fe09eba193b45af4d7e125b105424",
+      "sourceIntegrity": "passed-pinned-commit-tree-and-archive-hashes",
+      "nativeCompilation": "passed-verified-build-cache",
+      "apkPackaging": "passed",
+      "hostRegression": "passed-4-checks",
+      "androidExecution": "untested-for-this-apk-hash",
+      "coreRuntimePackExecution": "binder-module-device-validation-pending"
+    }
+  ],
+  "notPublished": {
+    "bun": "APK withheld pending LGPL relinking compliance materials",
+    "deno": "no built candidate",
+    "stableRuntimes": "existing PHP, Node.js, and MariaDB listings are unchanged"
+  }
+}

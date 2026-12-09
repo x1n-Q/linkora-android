@@ -33,19 +33,34 @@ local port.
 
 ## Build
 
+Use the candidate pipeline to verify the pinned upstream source and patches,
+cross-compile into an isolated payload directory, assemble the standalone APK,
+and run pack verification:
+
+```sh
+export ANDROID_HOME="$HOME/Android/Sdk"
+./scripts/build-runtime-candidate.sh php
+```
+
+The candidate is an unsigned debug APK at
+`runtime-php/build/outputs/apk/debug/runtime-php-debug.apk`. This does not
+change the checked-in runtime payload or publish a release. See
+[`runtime-build-infrastructure.md`](runtime-build-infrastructure.md) for
+manifest updates, cache behavior, and the full validation sequence.
+
+For native-only development, the lower-level script can still be run directly.
+It writes to the checked-in payload path unless `LINKORA_RUNTIME_PAYLOAD_ROOT`
+is set, so use a temporary output root when experimenting:
+
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+export LINKORA_RUNTIME_PAYLOAD_ROOT="$HOME/.cache/linkora-runtime-payload/php"
 ./scripts/build-php-runtime.sh
-./gradlew :runtime-php:assembleDebug
-./scripts/verify-php-runtime-pack.sh
 ```
 
-Set `PHP_BUILD_WORK_DIR` to preserve downloaded sources and build objects:
-
-```sh
-PHP_BUILD_WORK_DIR="$HOME/.cache/linkora-php-8.4.27" \
-  ./scripts/build-php-runtime.sh
-```
+The candidate wrapper uses `LINKORA_RUNTIME_BUILD_CACHE` for its persistent
+source/build cache. A direct native build uses a temporary cache by default;
+`PHP_BUILD_WORK_DIR` selects a persistent PHP-specific cache for that path.
 
 The Android patch uses `sysconf(_SC_OPEN_MAX)` instead of Bionic's missing
 `getdtablesize()` and only registers full DNS record functions when Bionic

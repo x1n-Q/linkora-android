@@ -2,6 +2,14 @@ plugins {
     id("com.android.application")
 }
 
+val runtimeBuildConfig = groovy.json.JsonSlurper().parse(rootProject.file("runtime-build-config.json")) as Map<*, *>
+val runtimeConfig = (runtimeBuildConfig["runtimes"] as Map<*, *>)["node"] as Map<*, *>
+val runtimeVersion = runtimeConfig["version"] as String
+val runtimeVersionCode = (runtimeConfig["apkVersionCode"] as Number).toInt()
+val runtimePayloadRoot = providers.gradleProperty("linkoraRuntimePayloadRoot")
+    .orElse(rootProject.file("runtime-payloads").absolutePath)
+    .get()
+
 android {
     namespace = "top.linkora.runtime.node"
     compileSdk = 37
@@ -10,8 +18,8 @@ android {
         applicationId = "top.linkora.runtime.node"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "24.22.1-1"
+        versionCode = runtimeVersionCode
+        versionName = "$runtimeVersion-$runtimeVersionCode"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -28,7 +36,7 @@ android {
         getByName("main") {
             assets.directories.add("../runtime-payloads/node/assets")
             assets.directories.add("../app/src/main/assets/licenses")
-            jniLibs.directories.add("../runtime-payloads/node/jniLibs")
+            jniLibs.directories.add("$runtimePayloadRoot/node/jniLibs")
         }
     }
 

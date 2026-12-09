@@ -3,8 +3,9 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 apk="${1:-$repo_root/runtime-php/build/outputs/apk/debug/runtime-php-debug.apk}"
-runtime="$repo_root/runtime-payloads/php/jniLibs/arm64-v8a/libphp_runtime.so"
-runtime_sha256="6162e6cd7850c0eee23837859d2240a4649b398c8263cfbb19984a375e0b8576"
+payload_root="${LINKORA_RUNTIME_PAYLOAD_ROOT:-$repo_root/runtime-payloads}"
+runtime="$payload_root/php/jniLibs/arm64-v8a/libphp_runtime.so"
+runtime_sha256="${LINKORA_PHP_RUNTIME_SHA256:-6162e6cd7850c0eee23837859d2240a4649b398c8263cfbb19984a375e0b8576}"
 
 for command in unzip sha256sum file grep; do
   command -v "$command" >/dev/null || {
@@ -48,6 +49,12 @@ for required in \
     exit 1
   }
 done
+
+apk_runtime_sha256="$(unzip -p "$apk" lib/arm64-v8a/libphp_runtime.so | sha256sum | cut -d ' ' -f 1)"
+if [[ "$apk_runtime_sha256" != "$runtime_sha256" ]]; then
+  echo "PHP Runtime Pack APK contains a different native library than the verified candidate." >&2
+  exit 1
+fi
 
 sha256sum "$runtime"
 echo "PHP Runtime Pack APK verified: $(basename "$apk")"

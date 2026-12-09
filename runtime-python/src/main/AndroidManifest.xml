@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="${linkoraModulePermission}" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <queries>
+        <intent>
+            <action android:name="top.linkora.runtime.v2.BIND" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="Python Runtime"
+        android:supportsRtl="true">
+        <activity
+            android:name=".PythonRuntimeActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="top.linkora.runtime.python.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".PythonRuntimeService"
+            android:exported="true"
+            android:foregroundServiceType="specialUse"
+            android:permission="${linkoraModulePermission}"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a user-selected Python script in this isolated runtime process." />
+            <intent-filter>
+                <action android:name="top.linkora.runtime.v2.BIND" />
+                <action android:name="top.linkora.runtime.python.RUN_SCRIPT" />
+                <action android:name="top.linkora.runtime.python.RUN_STORED_SCRIPT" />
+                <action android:name="top.linkora.runtime.python.STOP" />
+            </intent-filter>
+            <meta-data android:name="top.linkora.provider.ID" android:value="top.linkora.runtime.python" />
+            <meta-data android:name="top.linkora.provider.NAME" android:value="Python Runtime" />
+            <meta-data android:name="top.linkora.provider.VERSION" android:value="${pythonRuntimeVersion}" />
+            <meta-data android:name="top.linkora.provider.PROTOCOL_MIN" android:value="2" />
+            <meta-data android:name="top.linkora.provider.PROTOCOL_MAX" android:value="2" />
+            <meta-data android:name="top.linkora.provider.PROVIDES" android:value="python.script.execution,runtime.status,runtime.control" />
+            <meta-data android:name="top.linkora.provider.REQUIRES" android:value="" />
+            <meta-data android:name="top.linkora.provider.OPEN_ACTION" android:value="top.linkora.runtime.python.OPEN" />
+            <meta-data android:name="top.linkora.provider.SUMMARY" android:value="Runs user-imported Python scripts with a private CPython runtime." />
+        </service>
+    </application>
+</manifest>

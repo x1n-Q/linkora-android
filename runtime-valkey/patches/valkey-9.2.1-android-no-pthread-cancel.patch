@@ -1,0 +1,134 @@
+--- a/src/bio.c
++++ b/src/bio.c
+@@ -367,6 +367,7 @@
+  * Currently the server does this only on crash (for instance on SIGSEGV) in order
+  * to perform a fast memory check without other threads messing with memory. */
+ void bioKillThreads(void) {
++#ifndef __ANDROID__
+     int err;
+ 
+     for (bio_worker_data *bwd = bio_workers; bwd != bio_worker_end; ++bwd) {
+@@ -379,6 +380,9 @@
+             }
+         }
+     }
++#else
++    serverLog(LL_WARNING, "Cannot cancel background worker threads on Android; crash memory scan skipped.");
++#endif
+ }
+ 
+ int inBioThread(void) {
+--- a/src/debug.c
++++ b/src/debug.c
+@@ -2342,6 +2342,7 @@
+ }
+ #endif /* HAVE_PROC_MAPS */
+ 
++#ifndef __ANDROID__
+ static void killMainThread(void) {
+     int err;
+     if (pthread_self() != server.main_thread_id && pthread_cancel(server.main_thread_id) == 0) {
+@@ -2366,1 +2367,3 @@
+-void doFastMemoryTest(void) {
++#endif
++
++void doFastMemoryTest(void) {
+@@ -2367,1 +2369,1 @@
+-#if defined(HAVE_PROC_MAPS)
++#if defined(HAVE_PROC_MAPS) && !defined(__ANDROID__)
+@@ -2377,6 +2379,10 @@
+         }
+     }
+ #endif /* HAVE_PROC_MAPS */
++#ifdef __ANDROID__
++    if (server.memcheck_enabled)
++        serverLog(LL_WARNING, "Fast crash memory test is unavailable on Android because pthread cancellation is unsupported.");
++#endif
+ }
+ 
+ /* Scans the (assumed) x86 code starting at addr, for a max of `len`
+--- a/src/server.c
++++ b/src/server.c
+@@ -3028,8 +3028,12 @@
+  * can work reliably (default cancellability type is PTHREAD_CANCEL_DEFERRED).
+  * Needed for pthread_cancel used by the fast memory test used by the crash report. */
+ void makeThreadKillable(void) {
++#ifndef __ANDROID__
+     pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
+     pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
++#else
++    /* Android's Bionic has no pthread cancellation; normal thread operation is unchanged. */
++#endif
+ }
+ 
+ /* Return non-zero if the database is empty  */
+--- a/src/io_threads.c
++++ b/src/io_threads.c
+@@ -62,4 +62,5 @@
+ static _Atomic int io_threads_exiting = 0;
++static _Atomic int io_threads_stop[IO_THREADS_MAX_NUM] = {0};
+ /* Each IO thread adds to its own slot on every busy loop iteration, so each slot gets a cache
+  * line of its own to keep one thread's update from invalidating its neighbours' slots
+  * (false sharing). Only INFO reads these. */
+@@ -389,8 +390,12 @@
+     int processed = 0;
+     monotime work_start_time = 0;
+     while (1) {
++#ifdef __ANDROID__
++        if (atomic_load_explicit(&io_threads_stop[id], memory_order_acquire)) break;
++#else
+         /* Cancellation point so that pthread_cancel() from main thread is honored. */
+         pthread_testcancel();
++#endif
+         size_t batch_count = 0;
+         monotime prev_work_start_time = work_start_time;
+         work_start_time = getMonotonicUs();
+@@ -456,1 +461,5 @@
+-    pthread_cleanup_pop(0);
++#ifdef __ANDROID__
++    pthread_cleanup_pop(1);
++#else
++    pthread_cleanup_pop(0);
++#endif
+@@ -467,6 +476,9 @@
+ 
+     /* Initialize the private SPSC queue for this thread */
+     spscInit(&io_private_inbox[id], IO_SPSC_QUEUE_SIZE);
++#ifdef __ANDROID__
++    atomic_store_explicit(&io_threads_stop[id], 0, memory_order_relaxed);
++#endif
+ 
+     pthread_t tid;
+     pthread_mutex_init(&io_threads_mutex[id], NULL);
+@@ -491,11 +503,16 @@
+     if (tid == pthread_self()) return;
+     if (tid == 0) return;
+ 
++#ifdef __ANDROID__
++    atomic_store_explicit(&io_threads_stop[id], 1, memory_order_release);
++#endif
+     /* Only unlock mutex for inactive threads. Active threads are already unlocked. */
+     if (id >= server.active_io_threads_num) {
+         pthread_mutex_unlock(&io_threads_mutex[id]);
+     }
++#ifndef __ANDROID__
+     pthread_cancel(tid);
++#endif
+ 
+     if ((err = pthread_join(tid, NULL)) != 0) {
+         serverLog(LL_WARNING, "IO thread(tid:%lu) cannot be joined: %s", (unsigned long)tid, strerror(err));
+--- a/src/setproctitle.c
++++ b/src/setproctitle.c
+@@ -192,3 +192,6 @@
+         char **envp = environ;
+-	char *base, *end, *nul, *tmp;
++	char *base, *end, *nul;
++#if defined(__APPLE__) || (defined(__linux__) && defined(__GLIBC__))
++	char *tmp;
++#endif
+ 	int i, error, envc;
+@@ -235,1 +238,1 @@
+-#if defined __linux__
++#if defined(__linux__) && defined(__GLIBC__)
+ 	if (!(tmp = strdup(program_invocation_name)))
+ 		goto syerr;

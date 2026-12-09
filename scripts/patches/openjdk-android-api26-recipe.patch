@@ -1,0 +1,61 @@
+diff --git a/setdevkitpath.sh b/setdevkitpath.sh
+index 8de1a8a..1e4a6f0 100644
+--- a/setdevkitpath.sh
++++ b/setdevkitpath.sh
+@@ -62,1 +62,1 @@
+-export API=21
++export API="${LINKORA_ANDROID_API:-21}"
+@@ -65,4 +65,10 @@
+-if [[ -z "$ANDROID_NDK_HOME" ]]
+-then
+-  export ANDROID_NDK_HOME=$PWD/android-ndk-$NDK_VERSION
+-fi
++if [[ -n "${LINKORA_ANDROID_NDK_HOME:-}" ]]; then
++  export ANDROID_NDK_HOME="$LINKORA_ANDROID_NDK_HOME"
++elif [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
++  sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
++  if [[ -n "$sdk_root" && -d "$sdk_root/ndk/27.1.12297006" ]]; then
++    export ANDROID_NDK_HOME="$sdk_root/ndk/27.1.12297006"
++  else
++    export ANDROID_NDK_HOME="$PWD/android-ndk-$NDK_VERSION"
++  fi
++fi
+@@ -72,1 +78,1 @@
+-export ANDROID_INCLUDE=$TOOLCHAIN/sysroot/usr/include
++export ANDROID_INCLUDE="${LINKORA_ANDROID_INCLUDE:-$TOOLCHAIN/sysroot/usr/include}"
+diff --git a/6_buildjdk.sh b/6_buildjdk.sh
+index 43d30b2..a4ed8b7 100644
+--- a/6_buildjdk.sh
++++ b/6_buildjdk.sh
+@@ -34,1 +34,1 @@
+-  ln -s -f /usr/include/fontconfig $ANDROID_INCLUDE/
++  ln -sfn "$LINKORA_FONTCONFIG_INCLUDE" "$ANDROID_INCLUDE/fontconfig"
+@@ -90,6 +90,14 @@
+-# Apply patches
+-git add .
+-git reset --hard
+ if [[ "$BUILD_IOS" != "1" ]]; then
++  if [[ ! -f .linkora-android-patches-applied ]]; then
+-  find ../patches/jre_${TARGET_VERSION}/android -name "*.diff" -print0 | xargs -0 -I {} sh -c 'echo "Applying {}" && git apply  --reject --whitespace=fix {} || (echo "git apply failed (Android patch set)" && exit 1)' 
++  while IFS= read -r -d '' patchfile; do
++    echo "Applying $patchfile"
++    git apply --reject --whitespace=fix --exclude=make/autoconf/build-aux/config.sub "$patchfile"
++  done < <(find ../patches/jre_${TARGET_VERSION}/android -type f -name "*.diff" -print0 | sort -z)
++    : > .linkora-android-patches-applied
++  fi
++  if [[ -n "${LINKORA_OPENJDK_POST_PATCH:-}" && ! -f .linkora-openjdk-post-patch-applied ]]; then
++    git apply --check --whitespace=error "$LINKORA_OPENJDK_POST_PATCH"
++    git apply --whitespace=error "$LINKORA_OPENJDK_POST_PATCH"
++    : > .linkora-openjdk-post-patch-applied
++  fi
+ else
+@@ -152,7 +152,3 @@
+ cd build/${JVM_PLATFORM}-${TARGET_JDK}-${JVM_VARIANTS}-${JDK_DEBUG_LEVEL}
++jobs="${LINKORA_OPENJDK_BUILD_JOBS:-$jobs}"
+-make JOBS=$jobs images || \
+-error_code=$?
+-if [[ "$error_code" -ne 0 ]]; then
+-  echo "Build failure, exited with code $error_code. Trying again."
+-  make JOBS=$jobs images
+-fi
++make JOBS=$jobs images

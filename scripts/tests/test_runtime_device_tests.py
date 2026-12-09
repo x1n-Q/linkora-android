@@ -1,0 +1,623 @@
+import sys
+import hashlib
+import shlex
+import struct
+import subprocess
+import tempfile
+import unittest
+import zipfile
+import xml.etree.ElementTree as ET
+from unittest import mock
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from run_runtime_device_tests import (
+    blank_checks,
+    adb,
+    await_device_ready,
+    build_artifacts,
+    DeviceTestError,
+    load_config,
+    nonempty_instrumentation_extras,
+    packaged_asset_bytes,
+    packaged_asset_sha256,
+    packaged_native_library_hashes,
+    packaged_native_sha256,
+    parse_instrumentation,
+    resource_summary,
+    select_devices,
+    test_statuses,
+    validate_instrumentation_apk,
+)
+
+
+def minimal_dex(class_descriptors):
+    header = bytearray(112)
+    header[:8] = b"dex\n035\0"
+    string_count = type_count = class_count = len(class_descriptors)
+    string_offset = len(header)
+    type_offset = string_offset + string_count * 4
+    class_offset = type_offset + type_count * 4
+    data_offset = class_offset + class_count * 32
+    data = bytearray(data_offset)
+    data[:112] = header
+    for position, count in ((56, string_count), (64, type_count), (96, class_count)):
+        struct.pack_into("<I", data, position, count)
+    for position, offset in ((60, string_offset), (68, type_offset), (100, class_offset)):
+        struct.pack_into("<I", data, position, offset)
+    for index, descriptor in enumerate(class_descriptors):
+        encoded = descriptor.encode("ascii")
+        item_offset = len(data)
+        struct.pack_into("<I", data, string_offset + index * 4, item_offset)
+        struct.pack_into("<I", data, type_offset + index * 4, index)
+        struct.pack_into("<I", data, class_offset + index * 32, index)
+        data.extend(bytes([len(encoded)]))
+        data.extend(encoded)
+        data.append(0)
+    return bytes(data)
+
+
+class RuntimeDeviceTestsTest(unittest.TestCase):
+    def test_instrumentation_apk_preflight_accepts_class_filters_across_dex_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "tests.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr(
+                    "classes.dex",
+                    minimal_dex(["Ltop/linkora/mobile/runtime/RuntimeModuleDeviceTest;"]),
+                )
+                archive.writestr(
+                    "classes2.dex",
+                    minimal_dex(["Ltop/linkora/mobile/runtime/OpenJdkRuntimeDeviceTest;"]),
+                )
+            validate_instrumentation_apk(apk, [
+                "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+                "top.linkora.mobile.runtime.OpenJdkRuntimeDeviceTest#executesJdkVersion",
+            ])
+
+    def test_instrumentation_apk_preflight_rejects_missing_configured_class(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "stale-tests.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr(
+                    "classes.dex",
+                    minimal_dex(["Ltop/linkora/mobile/runtime/RuntimeModuleDeviceTest;"]),
+                )
+            with self.assertRaisesRegex(DeviceTestError, "stale or incomplete"):
+                validate_instrumentation_apk(apk, [
+                    "top.linkora.mobile.runtime.OpenJdkRuntimeDeviceTest",
+                ])
+
+    def test_device_readiness_requires_completed_boot_and_package_manager(self):
+        responses = iter([
+            type("Result", (), {"stdout": "", "stderr": "", "returncode": 0})(),
+            type("Result", (), {"stdout": "Service package: not found", "stderr": "", "returncode": 0})(),
+            type("Result", (), {"stdout": "1", "stderr": "", "returncode": 0})(),
+            type("Result", (), {"stdout": "Service package: found", "stderr": "", "returncode": 0})(),
+        ])
+        with mock.patch("run_runtime_device_tests.adb", side_effect=lambda *args, **kwargs: next(responses)), \
+                mock.patch("run_runtime_device_tests.time.sleep"):
+            self.assertEqual(await_device_ready("adb", "emulator-5554"), {
+                "status": "passed", "bootCompleted": True, "packageManagerService": "ready",
+            })
+
+    def test_adb_shell_arguments_preserve_spaces_and_are_shell_quoted(self):
+        observed = {}
+
+        def capture(command, **kwargs):
+            observed["command"] = command
+            return None
+
+        with mock.patch("run_runtime_device_tests.command", side_effect=capture):
+            adb(
+                "/sdk/platform-tools/adb",
+                "emulator-5554",
+                "shell",
+                "am",
+                "instrument",
+                "-e",
+                "runtime-expected-version-text",
+                "Python 3.14.10",
+                "test.package/androidx.test.runner.AndroidJUnitRunner",
+            )
+
+        remote_command = observed["command"][-1]
+        self.assertEqual(
+            shlex.split(remote_command),
+            [
+                "am",
+                "instrument",
+                "-e",
+                "runtime-expected-version-text",
+                "Python 3.14.10",
+                "test.package/androidx.test.runner.AndroidJUnitRunner",
+            ],
+        )
+
+    def test_profile_names_real_runtime_identity_and_scenarios(self):
+        profile = load_config()["profiles"]["snapshot"]
+        self.assertEqual(profile["runtimeId"], "top.linkora.runtime.snapshot")
+        self.assertIn("projects.snapshot.v1", profile["requiredCapabilities"])
+        self.assertTrue(profile["snapshotPersistence"])
+
+    def test_profiles_cover_both_runtime_architectures_without_conflating_them(self):
+        profiles = load_config()["profiles"]
+        self.assertEqual(profiles["snapshot"]["model"], "binder_module")
+        self.assertEqual(profiles["php-pack"]["model"], "code_free_runtime_pack")
+        self.assertEqual(profiles["php-pack"]["coreExecutionAdapter"], "php-runtime-service")
+
+    def test_device_profiles_select_only_the_matching_existing_android_test_adapter(self):
+        profiles = load_config()["profiles"]
+        binder_test = "top.linkora.mobile.runtime.RuntimeModuleDeviceTest"
+        pack_test = "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest"
+        self.assertEqual(profiles["snapshot"]["instrumentationClasses"], [binder_test])
+        self.assertEqual(profiles["openjdk"]["instrumentationClasses"], [
+            binder_test, "top.linkora.mobile.runtime.OpenJdkRuntimeDeviceTest",
+        ])
+        self.assertEqual(profiles["sqlite"]["instrumentationClasses"], [pack_test])
+        self.assertEqual(profiles["python"]["instrumentationClasses"], [pack_test])
+        self.assertEqual(profiles["nginx"]["instrumentationClasses"], [
+            pack_test, "top.linkora.mobile.runtime.NginxRuntimePackDeviceTest",
+        ])
+        self.assertEqual(profiles["valkey"]["instrumentationClasses"], [
+            pack_test, "top.linkora.mobile.runtime.ValkeyRuntimePackDeviceTest",
+        ])
+        self.assertEqual(profiles["go"]["instrumentationClasses"], [
+            pack_test, "top.linkora.mobile.runtime.GoRuntimePackDeviceTest",
+        ])
+        self.assertTrue(all(name.startswith(pack_test + "#") for name in profiles["bun"]["instrumentationClasses"]))
+        self.assertEqual(profiles["bun"]["nativeCommandTimeoutSeconds"], 120)
+        self.assertIn(
+            "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#bunRuntimeExecutesJavaScriptAndTypeScript",
+            profiles["bun"]["instrumentationClasses"],
+        )
+        self.assertEqual(profiles["bun"]["runtimeTestScenario"], "bun-cli")
+        self.assertEqual(profiles["bun"]["packageName"], "top.linkora.runtime.bun")
+        self.assertEqual(profiles["bun"]["expectedVersionText"], "1.4.5")
+        build_config = __import__("json").loads((ROOT / "runtime-build-config.json").read_text(encoding="utf-8"))
+        self.assertEqual(profiles["bun"]["apk"], build_config["runtimes"]["bun"]["apkPath"])
+        self.assertTrue(profiles["bun"]["bunJavaScriptExpectedText"])
+        self.assertTrue(profiles["bun"]["bunTypeScriptExpectedText"])
+        self.assertTrue(profiles["bun"]["networkScenario"])
+
+    def test_instrumentation_extras_include_bun_commands_and_expected_outputs(self):
+        from run_runtime_device_tests import run_instrumentation
+
+        config = load_config()
+        profile = config["profiles"]["bun"]
+        observed = {}
+
+        def fake_adb_shell_command(_adb, _serial, *args):
+            observed["args"] = args
+            return ["adb", "shell", "am", "instrument"]
+
+        class FakeProcess:
+            def __init__(self, *_args, **_kwargs):
+                self.returncode = 0
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, **_kwargs):
+                return self.returncode
+
+        with mock.patch("run_runtime_device_tests.adb_shell_command", side_effect=fake_adb_shell_command), \
+                mock.patch("run_runtime_device_tests.subprocess.Popen", FakeProcess), \
+                mock.patch("run_runtime_device_tests.sample_resources"), \
+                mock.patch("run_runtime_device_tests.time.sleep"):
+            run_instrumentation("adb", "emulator-5554", config["host"], profile,
+                                profile["packageName"], profile["runtimeId"], "", 1)
+
+        args = list(observed["args"])
+        self.assertIn("runtime-bun-javascript-expected-text", args)
+        self.assertIn(profile["bunJavaScriptExpectedText"], args)
+        self.assertIn("runtime-bun-typescript-expected-text", args)
+        self.assertIn(profile["bunTypeScriptExpectedText"], args)
+        self.assertIn("runtime-native-command-timeout-seconds", args)
+        self.assertIn("120", args)
+        for key in ("bunJavaScriptArguments", "bunTypeScriptArguments"):
+            self.assertIn(f"runtime-{key}", args)
+
+    def test_invalid_instrumentation_class_filter_is_rejected(self):
+        config = load_config()
+        config["profiles"]["snapshot"]["instrumentationClasses"] = ["com.example;rm -rf"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "device-tests.json"
+            import json
+            path.write_text(json.dumps(config), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "instrumentation filters"):
+                load_config(path)
+
+    def test_instrumentation_method_filter_accepts_only_safe_method_identifier(self):
+        config = load_config()
+        config["profiles"]["sqlite"]["instrumentationClasses"] = [
+            "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#codeFreeRuntimePackIsDiscoveredAndIntegrityVerified",
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "device-tests.json"
+            import json
+            path.write_text(json.dumps(config), encoding="utf-8")
+            self.assertEqual(
+                load_config(path)["profiles"]["sqlite"]["instrumentationClasses"],
+                config["profiles"]["sqlite"]["instrumentationClasses"],
+            )
+            config["profiles"]["sqlite"]["instrumentationClasses"] = [
+                "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#bad;filter",
+            ]
+            path.write_text(json.dumps(config), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "instrumentation filters"):
+                load_config(path)
+
+    def test_code_free_device_build_uses_candidate_pipeline_after_qa_apks(self):
+        calls = []
+
+        def fake_command(args, **kwargs):
+            calls.append((args, kwargs))
+            if len(calls) == 2:
+                Path(kwargs["env"]["LINKORA_CI_STAGE_FILE"]).write_text(
+                    "native-build-pass\napk-packaging-pass\napk-verification-pass\nregression-tests-pass\ncandidate-pass\n",
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(args, 0, stdout="candidate ok", stderr="")
+
+        profile = load_config()["profiles"]["sqlite"]
+        with mock.patch("run_runtime_device_tests.command", side_effect=fake_command):
+            result = build_artifacts(profile)
+
+        self.assertEqual(result["status"], "passed")
+        self.assertNotIn(":runtime-sqlite:assembleDebug", calls[0][0])
+        self.assertTrue(any("scripts/build-runtime-candidate.sh" in arg for arg in calls[1][0]))
+        self.assertEqual(result["candidatePipeline"]["nativeCompilation"], "passed")
+
+    def test_bun_device_build_reports_verified_binary_separately_from_compilation(self):
+        calls = []
+
+        def fake_command(args, **kwargs):
+            calls.append((args, kwargs))
+            if "scripts/build-runtime-candidate.sh" in " ".join(str(arg) for arg in args):
+                Path(kwargs["env"]["LINKORA_CI_STAGE_FILE"]).write_text(
+                    "upstream-artifact-verification-start\n"
+                    "upstream-artifact-verification-pass\n"
+                    "native-source-compilation-not-performed\n"
+                    "apk-packaging-pass\napk-verification-pass\n"
+                    "regression-tests-pass\ncandidate-pass\n",
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(args, 0, stdout="candidate ok", stderr="")
+
+        profile = load_config()["profiles"]["bun"]
+        with mock.patch("run_runtime_device_tests.command", side_effect=fake_command):
+            result = build_artifacts(profile)
+
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["candidatePipeline"]["upstreamArtifactVerification"], "passed")
+        self.assertEqual(result["candidatePipeline"]["nativeCompilation"], "not_performed")
+        self.assertEqual(result["candidatePipeline"]["apkPackaging"], "passed")
+        self.assertEqual(result["candidatePipeline"]["apkVerification"], "passed")
+        self.assertEqual(result["candidatePipeline"]["regressionTests"], "passed")
+        self.assertTrue(any("scripts/build-runtime-candidate.sh" in arg for arg in calls[1][0]))
+        self.assertEqual(result["candidatePipeline"]["apkVerification"], "passed")
+        self.assertEqual(result["candidatePipeline"]["regressionTests"], "passed")
+
+    def test_go_device_build_uses_shared_candidate_pipeline(self):
+        calls = []
+
+        def fake_command(args, **kwargs):
+            calls.append((args, kwargs))
+            if len(calls) == 2:
+                Path(kwargs["env"]["LINKORA_CI_STAGE_FILE"]).write_text(
+                    "native-build-pass\napk-packaging-pass\napk-verification-pass\nregression-tests-pass\ncandidate-pass\n",
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(args, 0, stdout="candidate ok", stderr="")
+
+        profile = load_config()["profiles"]["go"]
+        with mock.patch("run_runtime_device_tests.command", side_effect=fake_command):
+            result = build_artifacts(profile)
+
+        self.assertEqual(result["status"], "passed")
+        self.assertNotIn("assembleDebug", calls[0][0])
+        candidate_command = calls[1][0]
+        self.assertTrue(any("scripts/build-runtime-candidate.sh" in item for item in candidate_command))
+        self.assertIn("go", candidate_command)
+        self.assertEqual(result["candidatePipeline"]["nativeCompilation"], "passed")
+        self.assertEqual(result["candidatePipeline"]["apkPackaging"], "passed")
+        self.assertEqual(result["candidatePipeline"]["regressionTests"], "passed")
+
+    def test_new_code_free_profiles_need_qa_only_package_visibility(self):
+        android_name = "{http://schemas.android.com/apk/res/android}name"
+        qa = ET.parse(ROOT / "app/src/qa/AndroidManifest.xml").getroot()
+        main = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+        qa_packages = {node.get(android_name) for node in qa.findall("queries/package")}
+        main_packages = {node.get(android_name) for node in main.findall("queries/package")}
+        self.assertTrue({
+            "top.linkora.runtime.sqlite", "top.linkora.runtime.python", "top.linkora.runtime.nginx",
+            "top.linkora.runtime.valkey", "top.linkora.runtime.go",
+        }.issubset(qa_packages))
+        self.assertTrue({
+            "top.linkora.runtime.sqlite", "top.linkora.runtime.python", "top.linkora.runtime.nginx",
+            "top.linkora.runtime.valkey", "top.linkora.runtime.go",
+        }.isdisjoint(main_packages))
+
+        config = load_config()
+        config["profiles"]["sqlite"]["packageName"] = "top.linkora.runtime.not-visible"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "device-tests.json"
+            import json
+            path.write_text(json.dumps(config), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "visible in the QA host manifest"):
+                load_config(path)
+
+    def test_sqlite_profile_uses_existing_code_free_runtime_pack_model(self):
+        profile = load_config()["profiles"]["sqlite"]
+        self.assertEqual(profile["model"], "code_free_runtime_pack")
+        self.assertTrue(profile["nativeLibrarySha256FromApk"])
+        self.assertEqual(profile["adapter"], "sqlite-cli")
+        self.assertEqual(profile["runtimeId"], "sqlite")
+
+    def test_python_profile_uses_asset_backed_code_free_pack_and_android_scenarios(self):
+        profile = load_config()["profiles"]["python"]
+        self.assertEqual(profile["model"], "code_free_runtime_pack")
+        self.assertEqual(profile["packageName"], "top.linkora.runtime.python")
+        self.assertTrue(profile["nativeLibraryHashesFromApk"])
+        self.assertTrue(profile["runtimeAssetSha256FromApk"])
+        self.assertTrue(profile["networkScenario"])
+        self.assertEqual(profile["networkDocumentFile"], "index.html")
+        self.assertEqual(profile["runtimeTestScenario"], "python-cli")
+
+    def test_nginx_profile_uses_code_free_pack_with_device_server_adapter(self):
+        profile = load_config()["profiles"]["nginx"]
+        self.assertEqual(profile["model"], "code_free_runtime_pack")
+        self.assertEqual(profile["packageName"], "top.linkora.runtime.nginx")
+        self.assertTrue(profile["networkConfigSha256FromApk"])
+        self.assertEqual(profile["networkConfigAssetName"], "nginx.conf")
+        self.assertEqual(profile["runtimeTestScenario"], "nginx-cli")
+        self.assertTrue(profile["persistenceScenario"])
+
+    def test_valkey_profile_uses_existing_pack_adapter_with_dedicated_server_tests(self):
+        profile = load_config()["profiles"]["valkey"]
+        self.assertEqual(profile["model"], "code_free_runtime_pack")
+        self.assertEqual(profile["packageName"], "top.linkora.runtime.valkey")
+        self.assertTrue(profile["nativeLibrarySha256FromApk"])
+        self.assertEqual(profile["runtimeTestScenario"], "valkey-server")
+        self.assertFalse(profile["networkScenario"])
+        self.assertTrue(profile["persistenceScenario"])
+
+    def test_go_profile_uses_shared_code_free_pack_adapter_and_host_go_candidate(self):
+        profile = load_config()["profiles"]["go"]
+        self.assertEqual(profile["model"], "code_free_runtime_pack")
+        self.assertEqual(profile["packageName"], "top.linkora.runtime.go")
+        self.assertEqual(profile["runtimeTestScenario"], "go-http")
+        self.assertEqual(profile["candidateBuildRuntime"], "go")
+        self.assertTrue(profile["nativeLibrarySha256FromApk"])
+        self.assertTrue(profile["networkScenario"])
+        self.assertTrue(profile["persistenceScenario"])
+
+    def test_go_adapter_results_map_to_existing_device_report_categories(self):
+        profile = load_config()["profiles"]["go"]
+        checks = test_statuses(
+            {
+                "nativeRuntimeExecutesConfiguredVersionProbe": {"status": "passed"},
+                "goRuntimeServesLoopbackOnlyAndReportsAndroidVersion": {"status": "passed"},
+                "goRuntimeStopsAndRestartsCleanly": {"status": "passed"},
+                "goRuntimeWritesStartupLogInsideHostPrivateStorage": {"status": "passed"},
+                "goRuntimeLogPersistsAcrossProcessRestart": {"status": "passed"},
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        for key in ("execution", "networking", "processLifecycle", "filesystemAccess", "persistence"):
+            self.assertEqual(checks[key]["status"], "passed", key)
+
+    def test_valkey_adapter_results_map_to_existing_device_report_categories(self):
+        profile = load_config()["profiles"]["valkey"]
+        checks = test_statuses(
+            {
+                "valkeyRuntimeAuthenticatesClientsAndServesLoopbackOnly": {"status": "passed"},
+                "valkeyRuntimeAofPersistsDataAfterRestart": {"status": "passed"},
+                "valkeyRuntimeStopsCleanlyAndStartsAgain": {"status": "passed"},
+                "valkeyRuntimeEnforcesNoEvictionMemoryLimit": {"status": "passed"},
+                "valkeyRuntimeStoresPersistenceInsideConfiguredPrivateDirectory": {"status": "passed"},
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        for key in ("networking", "persistence", "processLifecycle", "execution", "filesystemAccess"):
+            self.assertEqual(checks[key]["status"], "passed", key)
+
+    def test_nginx_packaged_config_bytes_are_available_for_device_assertions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "nginx.apk"
+            payload = b"server { listen 127.0.0.1; }\n"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("assets/nginx.conf", payload)
+            self.assertEqual(packaged_asset_bytes(apk, "nginx.conf"), payload)
+            self.assertEqual(packaged_asset_sha256(apk, "nginx.conf"), hashlib.sha256(payload).hexdigest())
+
+    def test_dedicated_adapter_pass_overrides_generic_not_applicable_result(self):
+        profile = load_config()["profiles"]["nginx"]
+        checks = test_statuses(
+            {
+                "nativeRuntimeCanReadAndWriteCorePrivateFilesystem": {"status": "not_applicable"},
+                "nginxRuntimeValidatesPackagedConfigAndWritesPid": {"status": "passed"},
+                "nativeRuntimeCanServeConfiguredLoopbackEndpoint": {"status": "not_applicable"},
+                "nginxRuntimeServesLoopbackAndRejectsPost": {"status": "passed"},
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        self.assertEqual(checks["filesystemAccess"]["status"], "passed")
+        self.assertEqual(checks["networking"]["status"], "passed")
+
+    def test_failed_duplicate_stage_result_cannot_be_hidden_by_later_pass(self):
+        profile = load_config()["profiles"]["nginx"]
+        checks = test_statuses(
+            {
+                "nginxRuntimeServesLoopbackAndRejectsPost": {"status": "passed"},
+                "nativeRuntimeCanServeConfiguredLoopbackEndpoint": {"status": "failed", "stream": "unexpected GET"},
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        self.assertEqual(checks["networking"]["status"], "failed")
+
+    def test_packaged_native_digest_is_derived_from_apk_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "runtime.apk"
+            payload = b"verified native test payload"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("lib/arm64-v8a/libsqlite3_runtime.so", payload)
+            self.assertEqual(
+                packaged_native_sha256(apk, "arm64-v8a", "libsqlite3_runtime.so"),
+                hashlib.sha256(payload).hexdigest(),
+            )
+
+    def test_python_native_libraries_and_asset_digests_are_derived_from_apk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "python.apk"
+            libraries = {
+                "libpython_runtime.so": b"launcher",
+                "libpython3.14.so": b"shared-python",
+                "_sqlite3.cpython-314-aarch64-linux-android.so": b"sqlite-module",
+            }
+            asset = b"python stdlib zip"
+            with zipfile.ZipFile(apk, "w") as archive:
+                for name, content in libraries.items():
+                    archive.writestr(f"lib/arm64-v8a/{name}", content)
+                archive.writestr("assets/python-runtime.zip", asset)
+            self.assertEqual(
+                packaged_native_library_hashes(apk, "arm64-v8a"),
+                {name: hashlib.sha256(data).hexdigest() for name, data in libraries.items()},
+            )
+            self.assertEqual(packaged_asset_sha256(apk, "python-runtime.zip"), hashlib.sha256(asset).hexdigest())
+
+    def test_code_free_candidate_core_execution_stays_untested_until_trusted_release(self):
+        profile = load_config()["profiles"]["php-pack"]
+        checks = blank_checks(profile, "not_run")
+        self.assertEqual(checks["coreExecution"]["status"], "untested")
+        self.assertEqual(checks["discoveryAndHandshake"]["status"], "not_applicable")
+        self.assertEqual(checks["filesystemIsolation"]["status"], "not_applicable")
+        self.assertEqual(checks["filesystemAccess"]["status"], "not_run")
+
+    def test_untrusted_candidate_skip_does_not_turn_core_execution_into_pass(self):
+        profile = load_config()["profiles"]["php-pack"]
+        checks = test_statuses(
+            {"corePhpServiceStartsApprovedRuntimePack": {
+                "status": "not_applicable", "stream": "debug APK is not catalog-trusted"}},
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        self.assertEqual(checks["coreExecution"]["status"], "untested")
+        self.assertIn("not catalog-trusted", checks["coreExecution"]["reason"])
+
+    def test_binder_profile_marks_pack_and_core_execution_checks_not_applicable(self):
+        checks = blank_checks(load_config()["profiles"]["snapshot"], "untested")
+        self.assertEqual(checks["coreExecution"]["status"], "not_applicable")
+        self.assertEqual(checks["packDiscoveryAndIntegrity"]["status"], "not_applicable")
+
+    def test_no_device_marks_every_device_check_untested(self):
+        profile = load_config()["profiles"]["snapshot"]
+        checks = blank_checks(profile, "untested")
+        self.assertEqual(checks["discoveryAndHandshake"]["status"], "untested")
+        self.assertEqual(checks["execution"]["status"], "untested")
+        self.assertEqual(checks["networking"]["status"], "not_applicable")
+
+    def test_adb_serial_selection_requires_explicit_matrix_targets(self):
+        online = [{"serial": "emulator-5554"}, {"serial": "phone-1"}]
+        selected, reason = select_devices(online, [], [])
+        self.assertEqual(selected, [])
+        self.assertIn("pass --serial", reason)
+        selected, reason = select_devices(online, [], ["phone-1"])
+        self.assertEqual(selected, ["phone-1"])
+        self.assertIsNone(reason)
+
+    def test_instrumentation_results_keep_pass_fail_and_assumption_distinct(self):
+        output = "\n".join([
+            "INSTRUMENTATION_STATUS: class=RuntimeDeviceTest",
+            "INSTRUMENTATION_STATUS: test=handshake",
+            "INSTRUMENTATION_STATUS_CODE: 0",
+            "INSTRUMENTATION_STATUS: class=RuntimeDeviceTest",
+            "INSTRUMENTATION_STATUS: test=network",
+            "INSTRUMENTATION_STATUS_CODE: -4",
+            "INSTRUMENTATION_STATUS: class=RuntimeDeviceTest",
+            "INSTRUMENTATION_STATUS: test=filesystem",
+            "INSTRUMENTATION_STATUS: stack=denied",
+            "INSTRUMENTATION_STATUS_CODE: -2",
+            "INSTRUMENTATION_CODE: -1",
+        ])
+        results, fatal = parse_instrumentation(output)
+        self.assertIsNone(fatal)
+        self.assertEqual(results["handshake"]["status"], "passed")
+        self.assertEqual(results["network"]["status"], "not_applicable")
+        self.assertEqual(results["filesystem"]["status"], "failed")
+
+    def test_instrumentation_error_is_failure_not_a_skip(self):
+        results, _ = parse_instrumentation(
+            "INSTRUMENTATION_STATUS: class=RuntimeDeviceTest\n"
+            "INSTRUMENTATION_STATUS: test=bind\n"
+            "INSTRUMENTATION_STATUS: stack=SecurityException\n"
+            "INSTRUMENTATION_STATUS_CODE: -1\n"
+        )
+        self.assertEqual(results["bind"]["status"], "failed")
+
+    def test_empty_optional_extras_are_omitted_for_android_shell_parser(self):
+        self.assertEqual(
+            nonempty_instrumentation_extras({"runtime-package": "p", "runtime-network-url": "", "count": 0}),
+            {"runtime-package": "p", "count": "0"},
+        )
+
+    def test_instrumentation_launch_error_is_reported(self):
+        _, fatal = parse_instrumentation("Error: No instrumentation found for: runtime-network-url\n")
+        self.assertEqual(fatal, "Error: No instrumentation found for: runtime-network-url")
+
+    def test_resource_measurements_are_explicitly_untested_without_process_samples(self):
+        self.assertEqual(resource_summary([])["status"], "untested")
+        measured = resource_summary([
+            {"pid": 100, "pssKb": 20_000, "cpuTicks": 400, "sampledAt": "t1"},
+            {"pid": 100, "pssKb": 22_000, "cpuTicks": 460, "sampledAt": "t2"},
+        ])
+        self.assertEqual(measured["status"], "passed")
+        self.assertEqual(measured["peakPssKb"], 22_000)
+        self.assertEqual(measured["cpuTimeTicksDelta"], 60)
+        self.assertEqual(measured["cpuTimeTicksDeltaByPid"], {"100": 60})
+        restarted = resource_summary([
+            {"pid": 100, "pssKb": 20_000, "cpuTicks": 400},
+            {"pid": 101, "pssKb": 21_000, "cpuTicks": 12},
+        ])
+        self.assertIsNone(restarted["cpuTimeTicksDelta"])
+        self.assertEqual(restarted["pssStatus"], "passed")
+        self.assertEqual(restarted["cpuStatus"], "untested")
+        self.assertEqual(restarted["status"], "partial")
+
+    def test_missing_instrumentation_checks_cannot_be_reported_as_device_pass(self):
+        profile = load_config()["profiles"]["snapshot"]
+        checks = test_statuses({}, profile, {"status": "passed"}, [])
+        self.assertEqual(checks["discoveryAndHandshake"]["status"], "not_run")
+        self.assertEqual(checks["resourceConsumption"]["status"], "untested")
+
+    def test_completed_suite_records_instrumentation_result(self):
+        profile = load_config()["profiles"]["snapshot"]
+        checks = test_statuses({"handshake": {"status": "passed"}}, profile, {"status": "passed"}, [])
+        self.assertEqual(checks["instrumentation"]["status"], "passed")
+        self.assertEqual(checks["instrumentation"]["completedTestCount"], 1)
+
+    def test_optional_device_checks_remain_not_applicable_not_failed(self):
+        profile = load_config()["profiles"]["snapshot"]
+        checks = test_statuses(
+            {"configuredRuntimeNetworkEndpointResponds": {"status": "not_applicable"}},
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        self.assertEqual(checks["networking"]["status"], "not_applicable")
+
+
+if __name__ == "__main__":
+    unittest.main()

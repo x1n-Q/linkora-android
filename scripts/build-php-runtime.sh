@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PHP_VERSION="8.4.27"
-PHP_SOURCE_SHA256="dcf93923b0e38e0d5252b25b796520b5a47761a08b3488b6d0b5d1115764d3f0"
-SQLITE_VERSION="3470200"
-SQLITE_SOURCE_SHA256="f1b2ee412c28d7472bc95ba996368d6f0cdcf00362affdadb27ed286c179540b"
-ANDROID_API="26"
-ANDROID_ABI="arm64-v8a"
-PHP_BUILD_JOBS="${PHP_BUILD_JOBS:-4}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/runtime_build_common.sh
+source "$repo_root/scripts/runtime_build_common.sh"
 
-if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
-  echo "Set ANDROID_NDK_HOME to Android NDK r28 or newer." >&2
-  exit 1
-fi
+runtime_id="php"
+version="$(runtime_config_get "$runtime_id" version)"
+source_sha256="$(runtime_config_get "$runtime_id" source.sha256)"
+sqlite_version="$(runtime_config_get "$runtime_id" dependencies.sqliteVersion)"
+sqlite_sha256="$(runtime_config_get "$runtime_id" dependencies.sqliteSha256)"
+sqlite_url="$(runtime_config_get "$runtime_id" dependencies.sqliteUrl)"
+sqlite_url="${sqlite_url//\{version\}/$sqlite_version}"
+php_url="$(runtime_config_get "$runtime_id" source.url)"
+php_url="${php_url//\{version\}/$version}"
+android_api="$(runtime_config_get "$runtime_id" android.api)"
+android_abi="$(runtime_config_get "$runtime_id" android.abi)"
+patch_fingerprint="$(runtime_patch_fingerprint "$runtime_id")"
+build_jobs="${PHP_BUILD_JOBS:-4}"
 
-for command in curl sha256sum tar make patch install file; do
-  command -v "$command" >/dev/null || {
-    echo "Missing required command: $command" >&2
-    exit 1
-  }
-done
-
-toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+runtime_require_commands curl sha256sum tar make patch install file readelf grep cut python3
+ndk_home="$(runtime_get_ndk "$runtime_id")"
+toolchain="$ndk_home/toolchains/llvm/prebuilt/linux-x86_64"
 target_prefix="aarch64-linux-android"
-cc="$toolchain/bin/${target_prefix}${ANDROID_API}-clang"
-cxx="$toolchain/bin/${target_prefix}${ANDROID_API}-clang++"
+cc="$toolchain/bin/${target_prefix}${android_api}-clang"
+cxx="$toolchain/bin/${target_prefix}${android_api}-clang++"
 ar="$toolchain/bin/llvm-ar"
 ranlib="$toolchain/bin/llvm-ranlib"
 strip="$toolchain/bin/llvm-strip"
@@ -36,53 +36,45 @@ for tool in "$cc" "$cxx" "$ar" "$ranlib" "$strip"; do
   }
 done
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-temporary_work_dir=false
-if [[ -n "${PHP_BUILD_WORK_DIR:-}" ]]; then
-  work_dir="$PHP_BUILD_WORK_DIR"
-  mkdir -p "$work_dir"
-else
-  work_dir="$(mktemp -d -t linkora-php-runtime.XXXXXX)"
-  temporary_work_dir=true
-fi
+runtime_get_work_dir "$runtime_id"
+work_dir="$RUNTIME_WORK_DIR"
+trap runtime_cleanup EXIT
+toolchain_fingerprint="$(printf '%s' "$ndk_home" | sha256sum | cut -d ' ' -f 1)"
 
-php_archive="$work_dir/php-${PHP_VERSION}.tar.xz"
-php_source="$work_dir/php-${PHP_VERSION}"
-sqlite_archive="$work_dir/sqlite-autoconf-${SQLITE_VERSION}.tar.gz"
-sqlite_source="$work_dir/sqlite-autoconf-${SQLITE_VERSION}"
-sqlite_prefix="$work_dir/sqlite-prefix"
-output="$repo_root/runtime-payloads/php/jniLibs/$ANDROID_ABI/libphp_runtime.so"
+sqlite_identity="${sqlite_version}-${sqlite_sha256:0:12}-ndk$(runtime_config_get "$runtime_id" android.ndkRevision)-api${android_api}-${android_abi}-${toolchain_fingerprint:0:12}"
+sqlite_archive="$work_dir/downloads/sqlite-autoconf-${sqlite_version}.tar.gz"
+sqlite_source="$work_dir/sources/sqlite-autoconf-${sqlite_identity}"
+sqlite_prefix="$work_dir/dependencies/sqlite-${sqlite_identity}"
+php_archive="$work_dir/downloads/php-${version}.tar.xz"
+source_identity="${version}-${source_sha256:0:12}-${patch_fingerprint:0:12}-ndk$(runtime_config_get "$runtime_id" android.ndkRevision)-api${android_api}-${android_abi}-${toolchain_fingerprint:0:12}"
+php_source="$work_dir/sources/php-${source_identity}"
+payload_root="${LINKORA_RUNTIME_PAYLOAD_ROOT:-$repo_root/runtime-payloads}"
+output="$payload_root/php/jniLibs/$android_abi/libphp_runtime.so"
+candidate_dir="$work_dir/candidates/php-${source_identity}"
+candidate="$candidate_dir/libphp_runtime.so"
 
-cleanup() {
-  if [[ "$temporary_work_dir" == true ]]; then
-    rm -rf "$work_dir"
-  fi
-}
-trap cleanup EXIT
-
-download_verified() {
-  local url="$1"
-  local destination="$2"
-  local checksum="$3"
-  if [[ ! -f "$destination" ]]; then
-    curl --fail --location --silent --show-error "$url" --output "$destination"
-  fi
-  echo "$checksum  $destination" | sha256sum --check --status
-}
-
-download_verified \
-  "https://www.php.net/distributions/php-${PHP_VERSION}.tar.xz" \
+runtime_download_verified "$sqlite_url" "$sqlite_archive" "$sqlite_sha256"
+runtime_download_verified \
+  "$php_url" \
   "$php_archive" \
-  "$PHP_SOURCE_SHA256"
-download_verified \
-  "https://www.sqlite.org/2024/sqlite-autoconf-${SQLITE_VERSION}.tar.gz" \
-  "$sqlite_archive" \
-  "$SQLITE_SOURCE_SHA256"
+  "$source_sha256"
 
-if [[ ! -d "$sqlite_source" ]]; then
-  tar -xzf "$sqlite_archive" -C "$work_dir"
+if [[ ! -f "$sqlite_source/configure" ]]; then
+  mkdir -p "$work_dir/sources"
+  staging="$(mktemp -d "$work_dir/sources/sqlite-extract.XXXXXX")"
+  tar -xzf "$sqlite_archive" -C "$staging"
+  extracted="$staging/sqlite-autoconf-${sqlite_version}"
+  [[ -f "$extracted/configure" ]] || {
+    echo "SQLite archive did not contain the expected source tree." >&2
+    exit 1
+  }
+  rm -rf "$sqlite_source"
+  mv "$extracted" "$sqlite_source"
+  rmdir "$staging"
 fi
+
 if [[ ! -f "$sqlite_prefix/lib/libsqlite3.a" ]]; then
+  mkdir -p "$sqlite_prefix"
   (
     cd "$sqlite_source"
     env \
@@ -97,22 +89,36 @@ if [[ ! -f "$sqlite_prefix/lib/libsqlite3.a" ]]; then
         --prefix="$sqlite_prefix" \
         --disable-shared \
         --enable-static
-    make -j"$PHP_BUILD_JOBS"
+    make -j"$build_jobs"
     make install
   )
 fi
 
-if [[ ! -d "$php_source" ]]; then
-  tar -xJf "$php_archive" -C "$work_dir"
+if [[ ! -f "$php_source/configure" ]]; then
+  mkdir -p "$work_dir/sources"
+  staging="$(mktemp -d "$work_dir/sources/php-extract.XXXXXX")"
+  tar -xJf "$php_archive" -C "$staging"
+  extracted="$staging/php-${version}"
+  [[ -f "$extracted/configure" ]] || {
+    echo "PHP archive did not contain the expected source tree." >&2
+    exit 1
+  }
+  rm -rf "$php_source"
+  mv "$extracted" "$php_source"
+  rmdir "$staging"
 fi
 
 cd "$php_source"
-if [[ ! -f .linkora-android-patched ]]; then
-  patch --strip=1 < "$repo_root/scripts/patches/php-${PHP_VERSION}-android.patch"
-  touch .linkora-android-patched
+patched_marker=".linkora-patched-${patch_fingerprint}"
+configured_marker=".linkora-configured-${patch_fingerprint}"
+if [[ ! -f "$patched_marker" ]]; then
+  patch_path="$(runtime_config_get "$runtime_id" patches 0.path)"
+  echo "Applying runtime compatibility patch: $patch_path"
+  patch --strip=1 < "$repo_root/$patch_path"
+  touch "$patched_marker"
 fi
 
-if [[ ! -f .linkora-android-configured ]]; then
+if [[ ! -f "$configured_marker" ]]; then
   env \
     CC="$cc" \
     CXX="$cxx" \
@@ -156,15 +162,30 @@ if [[ ! -f .linkora-android-configured ]]; then
       --with-pdo-mysql=mysqlnd \
       --with-sqlite3 \
       --with-pdo-sqlite
-  patch --strip=1 < "$repo_root/scripts/patches/php-${PHP_VERSION}-android-config.patch"
-  touch .linkora-android-configured
+  patch_path="$(runtime_config_get "$runtime_id" patches 1.path)"
+  echo "Applying runtime compatibility patch: $patch_path"
+  patch --strip=1 < "$repo_root/$patch_path"
+  touch "$configured_marker"
 fi
 
-make -j"$PHP_BUILD_JOBS"
+make -j"$build_jobs"
+mkdir -p "$candidate_dir"
 "$strip" --strip-unneeded sapi/cli/php
-install -Dm755 sapi/cli/php "$output"
-install -Dm644 LICENSE "$repo_root/app/src/main/assets/licenses/PHP-LICENSE.txt"
-install -Dm644 "$ANDROID_NDK_HOME/NOTICE.toolchain" \
+install -m755 sapi/cli/php "$candidate"
+file "$candidate" | grep -q "ARM aarch64" || {
+  echo "Built PHP runtime is not an ARM64 ELF executable." >&2
+  exit 1
+}
+readelf -h "$candidate" | grep -q "AArch64" || {
+  echo "Built PHP runtime ELF machine is not AArch64." >&2
+  exit 1
+}
+
+mkdir -p "$(dirname "$output")"
+install -m755 "$candidate" "$output.pending.$$"
+mv -f "$output.pending.$$" "$output"
+install -Dm644 "$php_source/LICENSE" "$repo_root/app/src/main/assets/licenses/PHP-LICENSE.txt"
+install -Dm644 "$ndk_home/NOTICE.toolchain" \
   "$repo_root/app/src/main/assets/licenses/Android-NDK-NOTICE.txt"
 
 sha256sum "$output"

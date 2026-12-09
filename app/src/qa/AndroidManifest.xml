@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="top.linkora.runtime.sqlite" />
+        <package android:name="top.linkora.runtime.python" />
+        <package android:name="top.linkora.runtime.nginx" />
+        <package android:name="top.linkora.runtime.valkey" />
+        <package android:name="top.linkora.runtime.go" />
+        <package android:name="top.linkora.runtime.bun" />
+    </queries>
+</manifest>

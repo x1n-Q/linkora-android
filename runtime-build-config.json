@@ -1,0 +1,621 @@
+{
+  "schemaVersion": 1,
+  "runtimes": {
+    "node": {
+      "version": "24.22.1",
+      "apkVersionCode": 1,
+      "packageName": "top.linkora.runtime.node",
+      "supportedSeries": "24",
+      "releasePolicy": {
+        "scheduled": true,
+        "channel": "lts",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": true,
+        "allowPatchUpgrade": true,
+        "validationStatus": "validated"
+      },
+      "releaseVerification": {
+        "kind": "node-signed-shasums",
+        "indexUrl": "https://nodejs.org/dist/index.json",
+        "checksumsUrl": "https://nodejs.org/dist/v{version}/SHASUMS256.txt.asc",
+        "keyringUrl": "https://github.com/nodejs/release-keys/raw/481637f813e912c4aa3622d7964ab426c97b8e8d/gpg-only-active-keys/pubring.kbx",
+        "keyringSha256": "140f2ad5260fd62773b6243ce8e1d3009645d558f121b8262c55e383dc285932",
+        "trustedPrimaryFingerprints": [
+          "108F52B48DB57BB0CC439B2997B01419BD92F80A",
+          "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
+          "655F3B5C1FB3FA8D1A0CA6BDE4A7D232B936D2FD",
+          "890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4",
+          "A363A499291CBBC940DD62E41F10027AF002F8B0",
+          "C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C",
+          "CC68F5A3106FF448322E48ED27F5E38D5B0A215F",
+          "DD792F5973C6DE52C432CBDAC77ABFA00DDBF2B7"
+        ]
+      },
+      "ciTimeoutMinutes": 360,
+      "source": {
+        "url": "https://nodejs.org/dist/v{version}/node-v{version}.tar.xz",
+        "sha256": "4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231"
+      },
+      "android": {
+        "ndkRevision": "28.2.13676358",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "patches": [
+        {
+          "path": "scripts/patches/node-24.22.1-android-trap-handler.patch",
+          "sha256": "e7c9199fe21e9f8ca0e37ab27cd8053e72a47e9e8637a57d3f830fd934c0e157"
+        },
+        {
+          "path": "scripts/patches/node-24.22.1-android-zlib.patch",
+          "sha256": "c7e5034fb7c529af16d2ca84382add439daae78d1f86a362713378662c9d7df9"
+        }
+      ],
+      "gradleTask": ":runtime-node:assembleDebug",
+      "apkPath": "runtime-node/build/outputs/apk/debug/runtime-node-debug.apk",
+      "verifyScript": "scripts/verify-runtime-pack.sh",
+      "regressionCommands": [
+        ["node", "scripts/test-node-sqlite-compat.js"]
+      ],
+      "payloadSha256": {
+        "libnode_runtime.so": "c03a6a63832dc27dec14d6879a194242c7f2142301471c18d67354fe137d2b6a",
+        "libc++_shared.so": "cd61762848882a16c8244c964a6f396c0caa0b440588a210ce9cc4ab0e6d9f0c"
+      }
+    },
+    "php": {
+      "version": "8.4.27",
+      "apkVersionCode": 2,
+      "packageName": "top.linkora.runtime.php",
+      "supportedSeries": "8.4",
+      "releasePolicy": {
+        "scheduled": true,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "validated"
+      },
+      "releaseVerification": {
+        "kind": "php-official-release-api",
+        "indexUrl": "https://www.php.net/releases/index.php?json&version={series}",
+        "archiveExtension": "tar.xz"
+      },
+      "ciTimeoutMinutes": 240,
+      "source": {
+        "url": "https://www.php.net/distributions/php-{version}.tar.xz",
+        "sha256": "dcf93923b0e38e0d5252b25b796520b5a47761a08b3488b6d0b5d1115764d3f0"
+      },
+      "dependencies": {
+        "sqliteVersion": "3470200",
+        "sqliteUrl": "https://www.sqlite.org/2024/sqlite-autoconf-{version}.tar.gz",
+        "sqliteSha256": "f1b2ee412c28d7472bc95ba996368d6f0cdcf00362affdadb27ed286c179540b"
+      },
+      "android": {
+        "ndkRevision": "28.2.13676358",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "patches": [
+        {
+          "path": "scripts/patches/php-8.4.27-android.patch",
+          "sha256": "dc1f1ef243d46f9cfd873ca989d4cd6ff1d5525a364f3825a68970d163975d47"
+        },
+        {
+          "path": "scripts/patches/php-8.4.27-android-config.patch",
+          "sha256": "0646c14a5d89302cc214bcce59c9aabe09164b755daca0883f0b136db0233608"
+        }
+      ],
+      "gradleTask": ":runtime-php:assembleDebug",
+      "apkPath": "runtime-php/build/outputs/apk/debug/runtime-php-debug.apk",
+      "verifyScript": "scripts/verify-php-runtime-pack.sh",
+      "regressionCommands": [
+        ["scripts/verify-php-runtime-pack.sh"]
+      ],
+      "payloadSha256": {
+        "libphp_runtime.so": "6162e6cd7850c0eee23837859d2240a4649b398c8263cfbb19984a375e0b8576"
+      }
+    },
+    "python": {
+      "version": "3.14.10",
+      "apkVersionCode": 1,
+      "packageName": "top.linkora.runtime.python",
+      "supportedSeries": "3.14",
+      "releasePolicy": {
+        "scheduled": true,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "validated"
+      },
+      "releaseVerification": {
+        "kind": "python-sigstore",
+        "indexUrl": "https://www.python.org/downloads/source/",
+        "releasePageUrl": "https://www.python.org/downloads/release/python-{releaseSlug}/",
+        "sigstoreIdentity": "hugo@python.org",
+        "sigstoreIssuer": "https://github.com/login/oauth",
+        "sigstoreVersion": "4.6.0"
+      },
+      "ciTimeoutMinutes": 360,
+      "source": {
+        "url": "https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz",
+        "sha256": "de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032",
+        "sigstoreUrl": "https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz.sigstore",
+        "sigstoreSha256": "9d7c82682555f5be998a41f90c52b96e8605ba96cab61590a8ee29ebdeb24b0e"
+      },
+      "android": {
+        "ndkRevision": "27.3.13750724",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "androidSourceDependencies": [
+        {
+          "name": "bzip2-1.0.8-3-aarch64-linux-android.tar.gz",
+          "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/bzip2-1.0.8-3/bzip2-1.0.8-3-aarch64-linux-android.tar.gz",
+          "sha256": "2385f46e173d525f079946957c007000a8ad11d8496ba66bae99129183d74bd9"
+        },
+        {
+          "name": "libffi-3.4.4-3-aarch64-linux-android.tar.gz",
+          "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/libffi-3.4.4-3/libffi-3.4.4-3-aarch64-linux-android.tar.gz",
+          "sha256": "9f2c0255ce025c177d44db16174ad5158c7560efe3c7ef0c8c0c64b2196e6a9d"
+        },
+        {
+          "name": "openssl-3.5.9-0-aarch64-linux-android.tar.gz",
+          "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/openssl-3.5.9-0/openssl-3.5.9-0-aarch64-linux-android.tar.gz",
+          "sha256": "bf115f29963d577e20a1595dac13baec7ccd559bf8a05f37659ba6b735a8778b"
+        },
+        {
+          "name": "sqlite-3.53.4-0-aarch64-linux-android.tar.gz",
+          "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/sqlite-3.53.4-0/sqlite-3.53.4-0-aarch64-linux-android.tar.gz",
+          "sha256": "11dfa2e8360b3022fb5da98743273bee09559cb546bbd00398e1578fefb3b3db"
+        },
+        {
+          "name": "xz-5.4.6-1-aarch64-linux-android.tar.gz",
+          "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/xz-5.4.6-1/xz-5.4.6-1-aarch64-linux-android.tar.gz",
+          "sha256": "320b76d45dc3499cf855e5310f875cba61c2608e4a98bb280cc4f1b8f189da1a"
+        },
+        {
+          "name": "zstd-1.5.7-2-aarch64-linux-android.tar.gz",
+          "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/zstd-1.5.7-2/zstd-1.5.7-2-aarch64-linux-android.tar.gz",
+          "sha256": "c3ae98fbe54b0cef9601d9dc120ed692d79609087e6926c70d8fc30face07fe7"
+        }
+      ],
+      "patches": [],
+      "gradleTask": ":runtime-python:assembleDebug",
+      "apkPath": "runtime-python/build/outputs/apk/debug/runtime-python-debug.apk",
+      "qaGradleTask": ":runtime-python:assembleQa",
+      "qaApkPath": "runtime-python/build/outputs/apk/qa/runtime-python-qa.apk",
+      "deviceQaGradleTask": ":runtime-python:assembleRuntimeQa",
+      "deviceQaApkPath": "runtime-python/build/outputs/apk/runtimeQa/runtime-python-runtimeQa.apk",
+      "verifyScript": "scripts/verify-python-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-python-runtime.sh"]
+      ],
+      "executableName": "libpython_runtime.so",
+      "nativeLibraries": [
+        "libpython_runtime.so",
+        "libpython3.14.so",
+        "libpython3.so",
+        "libcrypto_python.so",
+        "libssl_python.so",
+        "libsqlite3_python.so"
+      ],
+      "runtimeAsset": "python-runtime.zip"
+    },
+    "sqlite": {
+      "version": "3.54.1",
+      "apkVersionCode": 1,
+      "packageName": "top.linkora.runtime.sqlite",
+      "supportedSeries": "3.54",
+      "releasePolicy": {
+        "scheduled": true,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "validated"
+      },
+      "releaseVerification": {
+        "kind": "sqlite-official-download-page",
+        "indexUrl": "https://www.sqlite.org/download.html",
+        "changesUrl": "https://www.sqlite.org/changes.html"
+      },
+      "ciTimeoutMinutes": 60,
+      "source": {
+        "url": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz",
+        "archiveVersion": "3540100",
+        "sha3_256": "b6ced585c750916b1052667239a12c25a7ff34e7f06e1e6e01ecb0427657d9c4"
+      },
+      "android": {
+        "ndkRevision": "28.2.13676358",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "patches": [],
+      "gradleTask": ":runtime-sqlite:assembleDebug",
+      "apkPath": "runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk",
+      "verifyScript": "scripts/verify-sqlite-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-sqlite-runtime.sh"]
+      ],
+      "payloadName": "libsqlite3_runtime.so"
+    },
+    "nginx": {
+      "version": "1.30.8",
+      "apkVersionCode": 1030008,
+      "packageName": "top.linkora.runtime.nginx",
+      "supportedSeries": "1.30",
+      "releasePolicy": {
+        "scheduled": false,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "unvalidated"
+      },
+      "releaseVerification": {
+        "kind": "nginx-openpgp-signature",
+        "indexUrl": "https://nginx.org/en/download.html",
+        "signingKeyUrl": "https://nginx.org/keys/pluknet.key",
+        "signingFingerprint": "D6786CE303D9A9022998DC6CC8464D549AF75C0A"
+      },
+      "ciTimeoutMinutes": 60,
+      "source": {
+        "url": "https://nginx.org/download/nginx-1.30.8.tar.gz",
+        "sha256": "f867314ada32e717b949930859656c48a72dc6657aec598db58af2f98a40e1c1",
+        "signatureUrl": "https://nginx.org/download/nginx-1.30.8.tar.gz.asc"
+      },
+      "android": {
+        "ndkRevision": "28.2.13676358",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "patches": [
+        {
+          "path": "runtime-nginx/patches/nginx-1.30.8-android-cross-build.patch",
+          "sha256": "1692fe363cce248041f99477bbf0201e1151e7346b6f1ad790dac6dd5871e7a7"
+        }
+      ],
+      "gradleTask": ":runtime-nginx:assembleDebug",
+      "apkPath": "runtime-nginx/build/outputs/apk/debug/runtime-nginx-debug.apk",
+      "verifyScript": "scripts/verify-nginx-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-nginx-runtime.sh"]
+      ],
+      "payloadName": "libnginx_runtime.so"
+    },
+    "postgresql": {
+      "version": "18.7",
+      "apkVersionCode": 1807001,
+      "packageName": "top.linkora.runtime.postgresql",
+      "supportedSeries": "18",
+      "releasePolicy": {
+        "scheduled": false,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "unvalidated"
+      },
+      "releaseVerification": {
+        "kind": "postgresql-official-sha256-sidecar",
+        "indexUrl": "https://www.postgresql.org/ftp/source/",
+        "archiveSha256Url": "https://ftp.postgresql.org/pub/source/v{version}/postgresql-{version}.tar.bz2.sha256"
+      },
+      "ciTimeoutMinutes": 240,
+      "source": {
+        "url": "https://ftp.postgresql.org/pub/source/v18.7/postgresql-18.7.tar.bz2",
+        "sha256": "441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd"
+      },
+      "android": {
+        "ndkRevision": "28.2.13676358",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "patches": [
+        {
+          "path": "scripts/patches/postgresql-18.7-android-shm-open.patch",
+          "sha256": "524fe2f9e5a9e5f3210bdc2bd6e36a8059b9dc4a1eceaf4f1b605497d7986e0e"
+        },
+        {
+          "path": "scripts/patches/postgresql-18.7-android-runtime-paths.patch",
+          "sha256": "daecc5b943301b965ffc864868e98dd376f24271749f4e26edbab519184c05ce"
+        },
+        {
+          "path": "scripts/patches/postgresql-18.7-android-no-sysv-shmem.patch",
+          "sha256": "7cd63b1b37a6fad9575362416bf7b66a4ea44d73b3602da5eb7cb5120c719051"
+        }
+      ],
+      "gradleTask": ":runtime-postgresql:assembleDebug",
+      "apkPath": "runtime-postgresql/build/outputs/apk/debug/runtime-postgresql-debug.apk",
+      "qaGradleTask": ":runtime-postgresql:assembleQa",
+      "qaApkPath": "runtime-postgresql/build/outputs/apk/qa/runtime-postgresql-qa.apk",
+      "verifyScript": "scripts/verify-postgresql-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-postgresql-runtime.sh"]
+      ],
+      "assetName": "postgresql-runtime.zip",
+      "nativeExecutables": [
+        "clusterdb", "createdb", "createuser", "dropdb", "dropuser", "ecpg",
+        "initdb", "oid2name", "pg_amcheck", "pg_archivecleanup", "pg_basebackup",
+        "pg_checksums", "pg_combinebackup", "pg_config", "pg_controldata",
+        "pg_createsubscriber", "pg_ctl", "pg_dump", "pg_dumpall", "pg_isready",
+        "pg_receivewal", "pg_recvlogical", "pg_resetwal", "pg_restore", "pg_rewind",
+        "pg_test_fsync", "pg_test_timing", "pg_upgrade", "pg_verifybackup", "pg_waldump",
+        "pg_walsummary", "pgbench", "postgres", "psql", "reindexdb", "vacuumdb", "vacuumlo"
+      ]
+    },
+    "valkey": {
+      "version": "9.2.1",
+      "apkVersionCode": 90201,
+      "apkVersionName": "9.2.1-90201",
+      "packageName": "top.linkora.runtime.valkey",
+      "supportedSeries": "9.2",
+      "releasePolicy": {
+        "scheduled": false,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "unvalidated"
+      },
+      "releaseVerification": {
+        "kind": "valkey-github-signed-commit",
+        "repositoryUrl": "https://github.com/valkey-io/valkey.git",
+        "releaseApiUrl": "https://api.github.com/repos/valkey-io/valkey/releases/tags/{version}",
+        "commitApiUrl": "https://api.github.com/repos/valkey-io/valkey/commits/{commit}",
+        "signingKeyUrl": "https://github.com/web-flow.gpg",
+        "signingKeyId": "B5690EEEBB952194",
+        "trustedPrimaryFingerprint": "968479A1AFF927E37D1A566BB5690EEEBB952194"
+      },
+      "ciTimeoutMinutes": 60,
+      "source": {
+        "url": "https://github.com/valkey-io/valkey.git",
+        "sha256": "632e1b59438c89bc872254d9c31556cc29a571eb21b76eb69a12c2cc152083a4",
+        "commit": "d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef",
+        "tree": "8c2c66205ac30e6ae7beb012276d1a4c89b6a0fc"
+      },
+      "android": {
+        "ndkRevision": "28.2.13676358",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "patches": [
+        {
+          "path": "runtime-valkey/patches/valkey-9.2.1-android-no-pthread-cancel.patch",
+          "sha256": "8b95223b12634cdd5889e66fc106fb4e1e0d4ada80d47f7074b38cc0d6ed2119"
+        }
+      ],
+      "gradleProjectDir": "runtime-valkey",
+      "gradleTask": "assembleDebug",
+      "apkPath": "runtime-valkey/build/outputs/apk/debug/LinkoraValkeyCandidate-debug.apk",
+      "verifyScript": "scripts/verify-valkey-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-valkey-runtime.sh"]
+      ],
+      "payloadName": "libvalkey_runtime.so"
+    },
+    "go": {
+      "version": "1.27.4",
+      "apkVersionCode": 100,
+      "apkVersionName": "1.27.4-100",
+      "packageName": "top.linkora.runtime.go",
+      "supportedSeries": "1.27",
+      "releasePolicy": {
+        "scheduled": false,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "unvalidated"
+      },
+      "releaseVerification": {
+        "kind": "go-official-downloads-json",
+        "indexUrl": "https://go.dev/dl/?mode=json",
+        "releaseNotesUrl": "https://go.dev/doc/devel/release"
+      },
+      "ciTimeoutMinutes": 60,
+      "source": {
+        "url": "https://go.dev/dl/go{version}.src.tar.gz",
+        "sha256": "73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099"
+      },
+      "buildToolchain": {
+        "url": "https://go.dev/dl/go{version}.linux-amd64.tar.gz",
+        "sha256": "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
+        "compilerPath": "bin/go"
+      },
+      "android": {
+        "ndkRevision": "28.2.13676358",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "build": {
+        "goos": "android",
+        "goarch": "arm64",
+        "goarm64": "v8.0",
+        "cgoEnabled": false
+      },
+      "patches": [],
+      "gradleProjectDir": "runtime-go",
+      "gradleTask": "assembleDebug",
+      "apkPath": "runtime-go/build/outputs/apk/debug/LinkoraGoRuntime-debug.apk",
+      "verifyScript": "scripts/verify-go-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-go-runtime.sh"]
+      ],
+      "payloadName": "libgo_runtime.so"
+    },
+    "openjdk": {
+      "version": "17.0.21.1",
+      "apkVersionCode": 17002101,
+      "apkVersionName": "17.0.21.1-17002101",
+      "packageName": "top.linkora.runtime.openjdk",
+      "supportedSeries": "17.0",
+      "releasePolicy": {
+        "scheduled": false,
+        "channel": "lts",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "unvalidated"
+      },
+      "releaseVerification": {
+        "kind": "openjdk-jdk17u-github-tags",
+        "repositoryUrl": "https://github.com/openjdk/jdk17u.git",
+        "tagsApiUrl": "https://api.github.com/repos/openjdk/jdk17u/tags?per_page=100",
+        "tagApiUrl": "https://api.github.com/repos/openjdk/jdk17u/git/ref/tags/{tag}",
+        "tagObjectApiUrl": "https://api.github.com/repos/openjdk/jdk17u/git/tags/{object}",
+        "commitApiUrl": "https://api.github.com/repos/openjdk/jdk17u/commits/{commit}",
+        "releaseNotesUrl": "https://www.oracle.com/java/technologies/javase/17all-relnotes.html",
+        "tagSignature": "unsigned"
+      },
+      "ciTimeoutMinutes": 720,
+      "source": {
+        "url": "https://github.com/openjdk/jdk17u/archive/10ebaa9a96d18973cfd08ec6828965886945f14f.tar.gz",
+        "sha256": "bf6ebb8d0cbd0b4b98c5296200cc3a61d773b3058e634ce7de64ef60dca529b1",
+        "commit": "10ebaa9a96d18973cfd08ec6828965886945f14f",
+        "tree": "3b1c1f70a099d46094b2b3f21d0ffd394b7254b1",
+        "tag": "jdk-17.0.21.1-ga",
+        "tagSignature": "unsigned"
+      },
+      "buildRecipe": {
+        "url": "https://github.com/AngelAuraMC/angelauramc-openjdk-build/archive/4527b5a73dcf3f890b45eab4c6a91651ea28a5ea.tar.gz",
+        "sha256": "761ddec8724467c051fc87de25467c8e2eba0f34a00123b2c9ea8d0daa003ec1",
+        "commit": "4527b5a73dcf3f890b45eab4c6a91651ea28a5ea",
+        "tree": "1fff4c08e0d45b41399d15302b210c46d241f18e"
+      },
+      "buildRecipePatches": [
+        {
+          "path": "scripts/patches/openjdk-android-api26-recipe.patch",
+                "sha256": "eb77f0df40ec9201331a3c35bdcf0e59dd57ab110a5d1bfae8fe59a2bb5652d6"
+        }
+      ],
+      "postRecipePatches": [
+        {
+          "path": "scripts/patches/openjdk-17-android-jsound.patch",
+          "sha256": "455477392f014857f2a78f8a5c9e338cb11cfa6f879b71404c86cfad078ed53e"
+        }
+      ],
+      "buildToolchain": {
+        "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz",
+        "sha256": "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4",
+        "javaHome": "bin/java"
+      },
+      "buildHostDependencies": {
+        "ubuntuPackages": ["autoconf", "libfontconfig1-dev", "libx11-dev", "libxrender-dev"],
+        "requiredHeaders": ["fontconfig/fontconfig.h", "X11/Xlib.h", "X11/extensions/Xrender.h"]
+      },
+      "buildHostTools": {
+        "cmake": {
+          "version": "3.31.12",
+          "archive": "cmake-3.31.12-linux-x86_64.tar.gz",
+          "url": "https://cmake.org/files/v3.31/cmake-3.31.12-linux-x86_64.tar.gz",
+          "sha256": "0dc2e9a6860f06bf10bd8fadc03e35d9eeb4df46e33763a7e480e987758f385c",
+          "rootDirectory": "cmake-3.31.12-linux-x86_64",
+          "minimumVersion": "3.25"
+        }
+      },
+      "androidSourceDependencies": [
+        {
+          "name": "freetype-2.15.0.tar.gz",
+          "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.gz",
+          "sha256": "9186627467a616d9a9e3e574748ac0c45fa77398e6364edef3041a8ba8d92f64"
+        },
+        {
+          "name": "cups-2.2.4-source.tar.gz",
+          "url": "https://github.com/apple/cups/releases/download/v2.2.4/cups-2.2.4-source.tar.gz",
+          "sha256": "596d4db72651c335469ae5f37b0da72ac9f97d73e30838d787065f559dea98cc"
+        },
+        {
+          "name": "termux-elf-cleaner-f9273bcb37bf4c187123438566657fa5ac40cd51.tar.gz",
+          "url": "https://github.com/termux/termux-elf-cleaner/archive/f9273bcb37bf4c187123438566657fa5ac40cd51.tar.gz",
+          "sha256": "99d4f54f6eca766c429a23b70a28c6be2db4c36580a55c40970098d76f650151",
+          "commit": "f9273bcb37bf4c187123438566657fa5ac40cd51",
+          "tree": "8e9e48d4634c3fa7323873cdaeefa14326a38d42",
+          "buildTimeOnly": true
+        }
+      ],
+      "android": {
+        "ndkRevision": "27.1.12297006",
+        "api": 26,
+        "abi": "arm64-v8a"
+      },
+      "patches": [
+        {
+          "path": "scripts/patches/openjdk-17-android-config-sub.patch",
+          "sha256": "70809d5a9060e25a915bb809afc8509701e8ea2e379a3eb6bf61c02fee85e7c3"
+        }
+      ],
+      "gradleTask": ":runtime-openjdk:assembleDebug",
+      "apkPath": "runtime-openjdk/build/outputs/apk/debug/runtime-openjdk-debug.apk",
+      "qaGradleTask": ":runtime-openjdk:assembleQa",
+      "qaApkPath": "runtime-openjdk/build/outputs/apk/qa/runtime-openjdk-qa.apk",
+      "verifyScript": "scripts/verify-openjdk-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-openjdk-runtime.sh"]
+      ],
+      "payloadName": "libjava_runtime.so",
+      "runtimeAssetName": "openjdk-runtime.zip"
+    },
+    "bun": {
+      "version": "1.4.5",
+      "apkVersionCode": 1,
+      "apkVersionName": "1.4.5-1",
+      "packageName": "top.linkora.runtime.bun",
+      "supportedSeries": "1.4",
+      "releasePolicy": {
+        "scheduled": false,
+        "channel": "stable-and-security",
+        "allowMajorUpgrade": false,
+        "allowMinorUpgrade": false,
+        "allowPatchUpgrade": true,
+        "validationStatus": "unvalidated"
+      },
+      "buildMethod": "verified-upstream-binary",
+      "releaseVerification": {
+        "kind": "bun-openpgp-shasums",
+        "releaseUrl": "https://github.com/oven-sh/bun/releases/download/bun-v{version}",
+        "checksumsAsset": "SHASUMS256.txt.asc",
+        "signingFingerprint": "F3DCC08A8572C0749B3E18888EAB4D40A7B22B59",
+        "signingKeyPath": "scripts/keys/bun-release-key.asc",
+        "signingKeySha256": "cf0ec54ad2f5b74f3b03d98b426d473bf45d6458bcacc60df6e5caaff8ffcaea",
+        "licensePath": "runtime-bun/src/main/assets/licenses/BUN-LICENSE.md",
+        "licenseSha256": "362fe32c954ec829240bd7429c53d705eef08c6bfa45ffc2d02005f857cba4dd",
+        "assetName": "bun-linux-aarch64-android.zip"
+      },
+      "ciTimeoutMinutes": 120,
+      "source": {
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64-android.zip",
+        "sha256": "587471d26c8cc685debc5655cd5bf6d95d052a3b4a4956bdc922f8c6f1779396",
+        "commit": "a7733435cf40429e3b35c36072769df2052b80f1",
+        "tree": "07b8065b8d89d64ac30b2bb326b3a18b43450efc"
+      },
+      "android": {
+        "api": 28,
+        "abi": "arm64-v8a"
+      },
+      "patches": [],
+      "gradleProjectDir": "runtime-bun",
+      "gradleTask": "assembleDebug",
+      "apkPath": "runtime-bun/build/outputs/apk/debug/LinkoraBunRuntime-debug.apk",
+      "verifyScript": "scripts/verify-bun-runtime.sh",
+      "regressionCommands": [
+        ["bash", "scripts/test-bun-runtime.sh"]
+      ],
+      "payloadName": "libbun_runtime.so"
+    }
+  },
+  "ciPolicy": {
+    "maxParallelRuntimeBuilds": 1,
+    "maximumWorkflowAttempts": 2,
+    "automaticRetries": 0,
+    "candidateBuildsAreProductionReleases": false
+  },
+  "manualRuntimeBuilds": {
+    "mariadb": {
+      "version": "13.0.2",
+      "packageName": "top.linkora.runtime.mariadb",
+      "reason": "The current recipe repackages a version-pinned set of Termux Android .deb files. Upstream MariaDB source releases alone do not identify matching signed package inputs or a reproducible Android build."
+    }
+  }
+}
