@@ -120,3 +120,138 @@ class ValkeyRuntimeService : Service() {
                 ValkeyRuntimeStatus.setCredentials(credentials)
                 ValkeyRuntimeStatus.appendLog("Runtime: verified Valkey Runtime Pack ${installation.version}")
 
+                reclaimStaleOwnedProcess(dataDir, pidFile)
+                waitForPortRelease(credentials)
+
+                val configFile = File(root, "valkey.conf")
+                configFile.writeText(
+                    buildString {
+                        appendLine("requirepass ${credentials.password}")
+                        appendLine("set-proc-title no")
+                    },
+                )
+                configFile.setReadable(false, false)
+                configFile.setWritable(false, false)
+                configFile.setReadable(true, true)
+                configFile.setWritable(true, true)
+
+                ValkeyRuntimeStatus.update(
+                    ValkeyRuntimePhase.Starting,
+                    "Starting Valkey on ${credentials.host}:${credentials.port}...",
+                )
+                updateNotification("Starting Valkey")
+                val process = ProcessBuilder(
+                    listOf(
+                        installation.executable.absolutePath,
+                        configFile.absolutePath,
+                        "--bind", credentials.host,
+                        "--port", credentials.port.toString(),
+                        "--protected-mode", "yes",
+                        "--dir", dataDir.absolutePath,
+                        "--dbfilename", "dump.rdb",
+                        "--pidfile", pidFile.absolutePath,
+                        "--daemonize", "no",
+                        "--maxmemory", "64mb",
+                        "--maxmemory-policy", "allkeys-lru",
+                        "--save", "60", "1",
+                        "--loglevel", "notice",
+                    ),
+                )
+                    .directory(root)
+                    .redirectErrorStream(true)
+                    .apply {
+                        environment()["HOME"] = root.absolutePath
+                        environment()["TMPDIR"] = root.absolutePath
+                    }
+                    .start()
+                childProcess = process
+                startedAtMs = SystemClock.elapsedRealtime()
+                val logJob = launch { readProcessOutput(process) }
+                waitForReady(process, credentials)
+
+                ValkeyRuntimeStatus.update(
+                    ValkeyRuntimePhase.Running,
+                    "Available to projects on ${credentials.host}:${credentials.port}.",
+                )
+                startMonitor(process)
+                val exitCode = process.waitFor()
+                logJob.join()
+                if (childProcess === process) childProcess = null
+                currentCoroutineContext().ensureActive()
+                ValkeyRuntimeStatus.update(
+                    ValkeyRuntimePhase.Error,
+                    "Valkey stopped with exit code $exitCode. Review the Valkey log.",
+                )
+                updateNotification("Valkey stopped")
+                runtimeRequested = false
+                finishOperation()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e(TAG, "Valkey runtime failed", error)
+                terminateProcess()
+                ValkeyRuntimeStatus.appendLog(error.message ?: "Valkey could not start.")
+                ValkeyRuntimeStatus.update(
+                    ValkeyRuntimePhase.Error,
+                    error.message ?: "Valkey could not start.",
+                )
+                updateNotification("Valkey failed")
+                runtimeRequested = false
+                finishOperation()
+            }
+        }
+    }
+
+    private fun stopServerProcess() {
+        stoppedByUser = true
+        ValkeyRuntimeStatus.update(ValkeyRuntimePhase.Stopping, "Stopping Valkey...")
+        operationJob?.cancel()
+        stopMonitor()
+        terminateProcess()
+        releaseWakeLock()
+        operationJob = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private suspend fun reclaimStaleOwnedProcess(dataDir: File, pidFile: File) {
+        if (!pidFile.isFile) return
+        val stalePid = runCatching { pidFile.readText().trim().toIntOrNull() }.getOrNull()
+        if (stalePid == null || stalePid <= 0 || stalePid == AndroidProcess.myPid()) {
+            runCatching { pidFile.delete() }
+            return
+        }
+        val procDir = File("/proc/$stalePid")
+        if (!procDir.exists()) {
+            runCatching { pidFile.delete() }
+            return
+        }
+        val cmdlineArgs = runCatching {
+            File(procDir, "cmdline").readBytes()
+                .toString(Charsets.UTF_8)
+                .split('\u0000')
+                .filter(String::isNotEmpty)
+        }.getOrDefault(emptyList())
+        if (!isOwnedValkeyCommandLine(cmdlineArgs, dataDir, pidFile)) {
+            Log.w(TAG, "Ignoring stale PID $stalePid because cmdline does not match this app's Valkey instance.")
+            return
+        }
+        ValkeyRuntimeStatus.appendLog("Reclaiming previous Valkey process (PID $stalePid) after app restart...")
+        runCatching { AndroidProcess.sendSignal(stalePid, OsConstants.SIGTERM) }
+        repeat(30) {
+            currentCoroutineContext().ensureActive()
+            if (!procDir.exists()) {
+                runCatching { pidFile.delete() }
+                return
+            }
+            delay(100L)
+        }
+        if (procDir.exists()) {
+            runCatching { AndroidProcess.sendSignal(stalePid, OsConstants.SIGKILL) }
+            delay(200L)
+        }
+        if (!procDir.exists()) {
+            runCatching { pidFile.delete() }
+        }
+    }
+
