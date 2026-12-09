@@ -4513,25 +4513,29 @@ private fun PcControlSettingsScreen(
         ) {
             item {
                 CleanListGroup {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CleanRowIcon(Icons.Rounded.DevicesOther)
-                        Column(modifier = Modifier.weight(1f).padding(horizontal = 11.dp)) {
-                            Text("Enable Linkora Panel", fontWeight = FontWeight.Bold)
-                            Text(
-                                if (canEnable) "The optional extension serves the dashboard from this phone."
-                                else state.summary,
-                                modifier = Modifier.padding(top = 2.dp),
-                                color = MutedText,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        Switch(
-                            checked = state.enabled,
-                            onCheckedChange = onSetEnabled,
-                            enabled = canEnable,
+                    CleanServiceToggleRow(
+                        icon = Icons.Rounded.DevicesOther,
+                        title = "LAN Dashboard",
+                        subtitle = dashboardUrl
+                            ?: if (state.enabled) state.transportReason.ifBlank { state.transportState } else "Disabled",
+                        checked = state.enabled,
+                        onCheckedChange = onSetEnabled,
+                        onClick = { if (canEnable) onSetEnabled(!state.enabled) },
+                        last = dashboardUrl == null,
+                    )
+                    if (dashboardUrl != null) {
+                        CleanActionRow(
+                            icon = Icons.Rounded.ContentCopy,
+                            title = "Copy panel address",
+                            subtitle = dashboardUrl,
+                            value = "Copy",
+                            onClick = {
+                                val clipboard = pcContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                    as? android.content.ClipboardManager
+                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Linkora Panel URL", dashboardUrl))
+                                android.widget.Toast.makeText(pcContext, "Copied $dashboardUrl", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            last = true,
                         )
                     }
                 }
