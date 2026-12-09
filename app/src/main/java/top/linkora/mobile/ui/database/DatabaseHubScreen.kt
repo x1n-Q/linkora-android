@@ -103,3 +103,124 @@ fun DatabaseHubScreen(
         mariaDbRunning = mariaDbRuntimeState.isRunning,
     )
 
+    Scaffold(
+        containerColor = LinkoraTheme.colors.canvas,
+        topBar = {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.surface,
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .height(58.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        text = "Databases",
+                        modifier = Modifier.padding(start = 6.dp).weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    TextButton(onClick = onOpenRuntimeManager) {
+                        Text("Runtimes", color = LinkoraTheme.colors.brand, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+    ) { scaffoldPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(scaffoldPadding)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                HubSectionLabel("Project Scope")
+            }
+            item {
+                ProjectScopeSelectorCard(
+                    selectedProjectKind = selectedProjectKind,
+                    activeProjectKind = activeProjectKind,
+                    onSelectProjectKind = onSelectProjectKind,
+                )
+            }
+
+            if (selectedProjectKind != ProjectKind.Static && (sqliteReady || mariaDbReady)) {
+                item { HubSectionLabel("Active Runtime Engine") }
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = LinkoraTheme.colors.surface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = LinkoraTheme.colors.actionSurface,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    availableEngines.forEach { engine ->
+                                        val isSelected = selectedEngine == engine
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    selectedEngine = engine
+                                                    top.linkora.mobile.database.ProjectDatabasePreferences.saveEngine(
+                                                        context,
+                                                        selectedProjectKind,
+                                                        engine,
+                                                    )
+                                                },
+                                            color = if (isSelected) LinkoraTheme.colors.surface else androidx.compose.ui.graphics.Color.Transparent,
+                                            shape = RoundedCornerShape(6.dp),
+                                            border = if (isSelected) BorderStroke(1.dp, LinkoraTheme.colors.border) else null,
+                                        ) {
+                                            Text(
+                                                text = engine.label,
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                                textAlign = TextAlign.Center,
+                                                color = if (isSelected) LinkoraTheme.colors.textPrimary else LinkoraTheme.colors.textSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = when (effectiveEngine) {
+                                    top.linkora.mobile.database.ProjectDatabaseEngine.Sqlite ->
+                                        "DB_CONNECTION=sqlite · DB_DATABASE=$sqliteFileName"
+                                    else ->
+                                        "DB_CONNECTION=mysql · 127.0.0.1:${mariaDbRuntimeState.credentials?.port ?: 3307}"
+                                },
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = LinkoraTheme.colors.success,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
