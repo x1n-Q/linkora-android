@@ -416,13 +416,30 @@ private fun MarketplaceCatalog(
                             }
                         }
                     } else {
-                        items(visible, key = { it.id }) { listing ->
-                            MarketplaceListingRow(
-                                listing,
-                                listing.id in installedIds,
-                                colors,
-                                onClick = { onSelect(listing) },
-                            )
+                        item {
+                            DetailGroup(colors) {
+                                visible.forEachIndexed { index, listing ->
+                                    MarketplaceListingRow(
+                                        listing = listing,
+                                        installed = listing.isInstalledIn(installed),
+                                        colors = colors,
+                                        onClick = { onSelect(listing) },
+                                        last = index == visible.lastIndex && external.isEmpty(),
+                                    )
+                                }
+                                external.forEachIndexed { index, provider ->
+                                    InstalledProviderRow(
+                                        item = provider,
+                                        colors = colors,
+                                        onClick = if (provider.openAction != null) {
+                                            { onOpenInstalled(provider) }
+                                        } else {
+                                            null
+                                        },
+                                        last = index == external.lastIndex,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -432,25 +449,30 @@ private fun MarketplaceCatalog(
 }
 
 @Composable
-private fun MarketplaceBanner(colors: MarketplacePalette) {
+private fun MarketplaceTab(
+    label: String,
+    selected: Boolean,
+    colors: MarketplacePalette,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = colors.accentSoft,
-        contentColor = colors.text,
-        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.clickable(onClick = onClick),
+        color = if (selected) colors.surface else Color.Transparent,
+        contentColor = if (selected) colors.text else colors.muted,
+        shape = RoundedCornerShape(6.dp),
+        border = if (selected) BorderStroke(1.dp, colors.border) else null,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("LINKORA ECOSYSTEM", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Box(
+            modifier = Modifier.padding(vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                "Your phone. Your server.",
-                modifier = Modifier.padding(top = 7.dp),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Text(
-                "Independent runtimes and extensions, installed on your terms.",
-                modifier = Modifier.padding(top = 6.dp),
-                color = colors.muted,
-                style = MaterialTheme.typography.bodyMedium,
+                label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
