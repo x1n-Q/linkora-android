@@ -1750,6 +1750,92 @@ function renderDatabaseSetup(project) {
   </section>`;
 }
 
+function normalizeRuntimeState(runtime, fallback = "Stopped") {
+  if (!runtime) return { label: "Unknown", online: false };
+  if (runtime.running) return { label: "Running", online: true };
+  const phase = String(runtime.phase || "").toLowerCase();
+  const msg = String(runtime.message || "").toLowerCase();
+  if (phase === "starting") return { label: "Starting", online: false };
+  if (phase === "stopping") return { label: "Stopping", online: false };
+  if (phase === "error" || phase === "failed") return { label: "Failed", online: false };
+  if (phase === "completed" || phase === "finished" || msg.includes("exit code 0") || msg.includes("(exit 0)")) {
+    return { label: "Completed", online: true };
+  }
+  if (phase === "ready") return { label: "Ready", online: false };
+  return { label: fallback, online: false };
+}
+
+function renderConsoleToolbar(consoleKey, extraButtons = "") {
+  return `<div class="console-toolbar">
+    ${extraButtons}
+    <button class="button secondary" type="button" data-console-copy="${esc(consoleKey)}">Copy</button>
+    <button class="button secondary" type="button" data-console-clear="${esc(consoleKey)}" title="Clear display only (does not delete stored logs)">Clear view</button>
+    <label class="console-follow"><input type="checkbox" data-console-follow ${state.console.follow ? "checked" : ""}>Follow</label>
+  </div>`;
+}
+
+function renderV2Project(packageName) {
+  const runtime = findV2Runtime(packageName);
+  if (!runtime) {
+    return `<div class="detail-toolbar"><a class="back-link" href="#projects">Projects</a></div>${empty("Runtime not installed.")}`;
+  }
+  const ext = v2RuntimeExt(runtime);
+  const noun = ext === ".jar" ? "JAR" : "script";
+  const busy = state.v2.busyPkg === packageName;
+  const artifacts = state.v2.artifactsByPkg[packageName] || [];
+  const uploaded = state.v2.uploadedByPkg[packageName] || null;
+  const rawLogs = state.v2.logsByPkg[packageName];
+  const consoleKey = `v2:${packageName}`;
+  const logs = state.console.clearedKeys[consoleKey] ? "" : rawLogs;
+  const err = state.v2.errorByPkg[packageName];
+  const msg = state.v2.messageByPkg[packageName];
+  const argsDraft = state.v2.argsByPkg[packageName] || "";
+  const st = normalizeRuntimeState(runtime, artifacts.length || uploaded ? "Ready" : "Stopped");
+  const statusBanner = err
+    ? `<div class="notice error sqlite-inline-notice">${esc(err)}</div>`
+    : msg ? `<div class="notice sqlite-inline-notice">${esc(msg)}</div>` : "";
+  const artifactRows = artifacts.map(item => `
+    <tr>
+      <td><code>${esc(item.name)}</code></td>
+      <td>${bytes(item.sizeBytes)}</td>
+      <td><button class="button secondary" type="button" data-v2-run-artifact="${esc(item.id)}" data-v2-pkg="${esc(packageName)}" ${busy ? "disabled" : ""}>Run</button></td>
+    </tr>`);
+  return `
+    <div class="detail-toolbar"><a class="back-link" href="#projects">Projects</a>${badge(st.label, st.online)}</div>
+    <div class="section-head project-heading">
+      <div><p class="eyebrow">${esc(runtime.displayName)} · v${esc(runtime.version || "2")}</p><h2>${esc(runtime.displayName)}</h2></div>
+      <div class="action-row">
+        <label class="button file-button">Upload &amp; run ${esc(ext || "file")}<input type="file" accept="${esc(ext || "*")}" data-v2-upload-pkg="${esc(packageName)}" ${busy ? "disabled" : ""}></label>
+        <button class="button secondary" type="button" data-v2-refresh-pkg="${esc(packageName)}" ${busy ? "disabled" : ""}>Refresh</button>
+      </div>
+    </div>
+    <section class="project-commandbar">
+      <div><span class="status-dot ${runtime.running ? "online" : ""}"></span><div><strong>${esc(st.label)}</strong><small>${esc(runtime.message || `${artifacts.length} stored ${noun}${artifacts.length === 1 ? "" : "s"}`)}</small></div></div>
+      <div class="action-row">
+        <button class="button" type="button" data-v2-action="${uploaded && !artifacts.length ? "runUploaded" : "runLast"}" data-v2-pkg="${esc(packageName)}" ${busy || runtime.running ? "disabled" : ""}>Run last ${esc(noun)}</button>
+        <button class="button secondary" type="button" data-v2-action="restart" data-v2-pkg="${esc(packageName)}" ${busy || (!runtime.running && !artifacts.length && !uploaded) ? "disabled" : ""}>Restart</button>
+        <button class="button danger" type="button" data-v2-action="stop" data-v2-pkg="${esc(packageName)}" ${busy || !runtime.running ? "disabled" : ""}>Stop</button>
+      </div>
+    </section>
+    ${statusBanner}
+    <div class="project-stats">
+      <div class="project-stat"><span>State</span><strong>${esc(st.label)}</strong><small>One-shot / process runner</small></div>
+      <div class="project-stat"><span>Version</span><strong>v${esc(runtime.version || "2")}</strong><small><code>${esc(packageName)}</code></small></div>
+      <div class="project-stat"><span>Stored files</span><strong>${esc(artifacts.length)}</strong><small>${uploaded ? esc(uploaded.fileName) : (v2RuntimeMaxBytes(runtime) != null ? `Max ${Math.round(v2RuntimeMaxBytes(runtime) / (1024 * 1024))} MB` : "Validated on upload")}</small></div>
+    </div>
+    <div class="grid project-layout lower">
+      <section class="panel">
+        <div class="panel-title-row"><h3>Files</h3><span class="muted-text">${esc(artifacts.length)} stored</span></div>
+        <label class="field" style="margin-bottom:10px;">CLI arguments (one per line)<textarea rows="2" placeholder="--port&#10;8000" data-v2-args-pkg="${esc(packageName)}">${esc(argsDraft)}</textarea></label>
+        ${artifactRows.length ? table(["File", "Size", "Action"], artifactRows) : empty(`No ${noun} uploaded yet.`)}
+      </section>
+      <section class="panel">
+        <div class="panel-title-row"><h3>Output</h3>${renderConsoleToolbar(consoleKey, `<button class="button secondary" type="button" data-v2-action="logs" data-v2-pkg="${esc(packageName)}" ${busy ? "disabled" : ""}>Refresh</button>`)}</div>
+        <pre class="log project-log" data-console-box="${esc(consoleKey)}">${esc(logs ? logs : "No output yet.")}</pre>
+      </section>
+    </div>`;
+}
+
 function renderProject() {
   const projects = state.data.projects || {};
   const project = (projects.projects || []).find(item => item.kind === state.projectKind);
