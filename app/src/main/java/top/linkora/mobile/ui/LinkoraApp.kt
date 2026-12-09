@@ -1629,29 +1629,27 @@ private fun CleanProjectsScreen(
         }
         if (installedExtensionCount > 0) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Installed extensions", style = MaterialTheme.typography.headlineSmall)
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(onClick = onCustomizeExtensions) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text("Customize", modifier = Modifier.padding(start = 5.dp))
-                    }
-                }
+                SystemSectionLabel(
+                    label = "Extensions",
+                    actionLabel = "Edit",
+                    onAction = onCustomizeExtensions,
+                )
             }
             if (installedExtensions.isEmpty()) {
                 item {
-                    Text(
-                        "No extensions selected for this shelf.",
-                        color = MutedText,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onCustomizeExtensions),
+                        color = LinkoraTheme.colors.surface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                    ) {
+                        Text(
+                            "No pinned extensions · Tap to edit",
+                            color = LinkoraTheme.colors.textSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
                 }
             } else {
                 item {
