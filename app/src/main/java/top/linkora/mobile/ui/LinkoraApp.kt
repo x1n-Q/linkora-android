@@ -4153,30 +4153,66 @@ private fun RuntimeManagerScreen(
     )
     val installedCount = runtimes.count { it.first.state == RuntimePackState.Ready }
     val deviceAbi = runtimes.firstOrNull()?.second?.artifact?.abi ?: "unknown"
+    val coreRuntimes = runtimes.take(2).filter { (insp, _) ->
+        q.isEmpty() || runtimeTitle(insp.spec.id).contains(q, ignoreCase = true) || insp.spec.id.contains(q, ignoreCase = true)
+    }
+    val addonRuntimes = runtimes.drop(2).filter { (insp, _) ->
+        q.isEmpty() || runtimeTitle(insp.spec.id).contains(q, ignoreCase = true) || insp.spec.id.contains(q, ignoreCase = true)
+    }
+    val v2Runtimes = discoveredProviders.filter {
+        it.type == MarketplaceModuleType.Runtime && (
+            q.isEmpty() || it.name.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+            )
+    }
+    val v2Extensions = discoveredProviders.filter {
+        it.type == MarketplaceModuleType.Extension && (
+            q.isEmpty() || it.name.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+            )
+    }
+    val filteredModules = packState.modules.filter { mod ->
+        q.isEmpty() ||
+            (mod.descriptor?.name?.contains(q, ignoreCase = true) == true) ||
+            mod.packageName.contains(q, ignoreCase = true)
+    }
 
     Scaffold(
-        containerColor = WarmPaper,
+        containerColor = LinkoraTheme.colors.canvas,
         topBar = {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = PaperRaised,
+                color = LinkoraTheme.colors.surface,
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.statusBars)
-                        .height(64.dp)
-                        .padding(horizontal = 14.dp),
+                        .height(58.dp)
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                     Text(
-                        text = "Runtime manager",
-                        modifier = Modifier.padding(start = 6.dp),
+                        text = "Runtime Manager",
+                        modifier = Modifier.padding(start = 6.dp).weight(1f),
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
+                    Surface(
+                        color = LinkoraTheme.colors.actionSurface,
+                        shape = RoundedCornerShape(7.dp),
+                    ) {
+                        Text(
+                            text = deviceAbi,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = LinkoraTheme.colors.textSecondary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         },
@@ -4184,29 +4220,15 @@ private fun RuntimeManagerScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(scaffoldPadding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 18.dp,
-                top = 18.dp,
-                end = 18.dp,
-                bottom = 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(scaffoldPadding)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Text("Runtime packs", style = MaterialTheme.typography.headlineLarge)
-                Text(
-                    text = "Add only what your projects need.",
-                    modifier = Modifier.padding(top = 5.dp),
-                    color = MutedText,
-                )
-            }
-
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = "$installedCount of ${runtimes.size} installed",
