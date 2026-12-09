@@ -346,3 +346,123 @@ internal class PcControlSqliteHandler(
         }
     }
 
+    private fun handleBackups(body: String): PanelSqliteResult {
+        val json = try {
+            parseBody(body)
+        } catch (error: IllegalArgumentException) {
+            return PanelSqliteResult(
+                status = 400,
+                body = errorJson("panel_sqlite_invalid", error.message ?: "Invalid SQLite request."),
+                auditType = PcControlAuditTypes.REJECTED,
+                auditOutcome = PcControlAuditOutcomes.ERROR,
+                auditSubject = "sqlite:backups",
+            )
+        }
+        val action = json.optString("action").ifBlank { "list" }
+        val isRestore = action == "restore"
+        return executeGuarded(
+            auditType = if (isRestore) PcControlAuditTypes.COMMAND else PcControlAuditTypes.READ,
+            subject = if (isRestore) "sqlite:backups:restore" else "sqlite:backups:list",
+        ) {
+            val kind = parseProjectKind(json.optString("kind"))
+            when (action) {
+                "list" -> {
+                    val backups = repository.listBackups(kind)
+                    PcControlJson.obj(
+                        "kind" to PcControlJson.string(kind.id),
+                        "backups" to PcControlJson.array(
+                            backups.map { entry ->
+                                PcControlJson.obj(
+                                    "name" to PcControlJson.string(entry.name),
+                                    "sizeBytes" to PcControlJson.num(entry.sizeBytes),
+                                    "createdAtEpochMs" to PcControlJson.num(entry.createdAtEpochMs),
+                                )
+                            },
+                        ),
+                    )
+                }
+                "restore" -> {
+                    if (!json.optBoolean("confirmRestore", false)) {
+                        throw SqlitePolicyException(
+                            "Confirm backup restore explicitly before overwriting this SQLite database.",
+                        )
+                    }
+                    val database = json.optString("database")
+                    val backupName = json.optString("backupName")
+                    val durationMs = repository.restoreVerifiedBackup(
+                        kind = kind,
+                        relativePath = database,
+                        backupName = backupName,
+                    )
+                    PcControlJson.obj(
+                        "restored" to PcControlJson.bool(true),
+                        "kind" to PcControlJson.string(kind.id),
+                        "database" to PcControlJson.string(database),
+                        "backupName" to PcControlJson.string(backupName),
+                        "durationMs" to PcControlJson.num(durationMs),
+                        "message" to PcControlJson.string(
+                            "Restored verified backup $backupName into $database ($durationMs ms).",
+                        ),
+                    )
+                }
+                else -> throw IllegalArgumentException("Choose a valid SQLite backup action (list or restore).")
+            }
+        }
+    }
+
+    private fun executeGuarded(
+        auditType: String,
+        subject: String,
+        action: () -> String,
+    ): PanelSqliteResult = try {
+        val responseBody = action()
+        PanelSqliteResult(
+            status = 200,
+            body = responseBody,
+            auditType = auditType,
+            auditOutcome = PcControlAuditOutcomes.OK,
+            auditSubject = subject,
+        )
+    } catch (error: SqlitePackUnavailableException) {
+        PanelSqliteResult(
+            status = 409,
+            body = PcControlJson.obj(
+                "error" to PcControlJson.string("panel_sqlite_unavailable"),
+                "packState" to PcControlJson.string(packStateWire(error.inspection.state)),
+                "message" to PcControlJson.string(error.inspection.message),
+            ),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.ERROR,
+            auditSubject = "$subject:pack_${error.inspection.state.name.lowercase()}",
+        )
+    } catch (error: SqlitePolicyException) {
+        PanelSqliteResult(
+            status = 403,
+            body = errorJson("panel_sqlite_policy", error.message ?: "SQLite policy blocked this query."),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.DENIED,
+            auditSubject = "$subject:policy",
+        )
+    } catch (error: SqlitePathException) {
+        PanelSqliteResult(
+            status = 400,
+            body = errorJson("panel_sqlite_path", error.message ?: "Choose a valid project SQLite database."),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.DENIED,
+            auditSubject = "$subject:path",
+        )
+    } catch (error: SqliteBusyException) {
+        val saturated = error.message.orEmpty().contains("Too many", ignoreCase = true)
+        PanelSqliteResult(
+            status = if (saturated) 429 else 409,
+            body = errorJson(
+                if (saturated) "panel_sqlite_rate_limited" else "panel_sqlite_busy",
+                error.message ?: "SQLite is busy. Try again shortly.",
+            ),
+            auditType = PcControlAuditTypes.REJECTED,
+            auditOutcome = PcControlAuditOutcomes.ERROR,
+            auditSubject = "$subject:busy",
+        )
+    } catch (error: SqliteTimeoutException) {
+        PanelSqliteResult(
+            status = 504,
