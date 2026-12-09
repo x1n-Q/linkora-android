@@ -247,3 +247,115 @@ class SqliteCoreWorkflowDeviceTest {
                 installedItems.firstOrNull { it.packageName == "top.linkora.runtime.python" },
             )
 
+            val catalog = context.assets.open("marketplace/catalog-v1.json").bufferedReader().use {
+                MarketplaceCatalogParser.parse(it.readText())
+            }
+            val sqliteListing = catalog.modules.firstOrNull { it.id == "top.linkora.runtime.sqlite" }
+            assertNotNull("SQLite community QA release must be listed", sqliteListing)
+            assertTrue("SQLite listing must be published", sqliteListing!!.published)
+            assertEquals("3.54.1", sqliteListing.version)
+            val pythonListing = catalog.modules.firstOrNull { it.id == "top.linkora.runtime.python" }
+            assertNotNull("Python community QA release must be listed", pythonListing)
+            assertTrue("Python listing must be published", pythonListing!!.published)
+            assertEquals("top.linkora.runtime.python", pythonListing.packageName)
+            assertEquals(2, pythonListing.contractVersion)
+
+            val installable = MarketplaceRuntimeBridge.installableIds(
+                marketplaceState = MarketplaceUiState.Ready(catalog = catalog, discoveredProviders = emptyList()),
+                runtimePackState = packUiState,
+            )
+            assertTrue(
+                "SQLite listing must resolve to the pinned hosted release artifact in QA",
+                installable.contains("top.linkora.runtime.sqlite"),
+            )
+            assertTrue(
+                "Independent Python APK must be installable from the catalog",
+                installable.contains("top.linkora.runtime.python"),
+            )
+
+            val dbHub = DatabaseProviderHub.build(
+                sqliteInspection = sqliteInspection,
+                mariaDbInspection = packUiState.mariaDb,
+                mariaDbRuntimeState = MariaDbRuntimeState(),
+                catalog = catalog,
+            )
+            assertTrue(
+                "DatabaseProviderHub must surface installed SQLite in readyProviders",
+                dbHub.readyProviders.any { it.id == DatabaseProviderHub.PROVIDER_SQLITE && it.isReady },
+            )
+        } finally {
+            samplePhpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun remotePanelSqliteRoutesEnforceSessionAuthWriteConfirmationAndProjectScoping() {
+        val sessionStore = PcControlSessionStore(context)
+        val priorEnabled = sessionStore.snapshot().enabled
+        val controller = PcControlTransportController(context)
+        val workspaceDir = ProjectWorkspaceManager(context).sqliteWorkspaceDirectory(ProjectKind.Static)
+        val workspaceExistedBefore = workspaceDir.exists()
+        val disposableName = "qa_panel_${System.currentTimeMillis()}.db"
+        val priorListener = controller.listener()
+        val tlsFp1 = "1".repeat(64)
+        val tlsFp2 = "2".repeat(64)
+        var activeTlsFingerprint = tlsFp1
+        var activeToken: String? = null
+        var activeSessionId: String? = null
+        var activeSessionExpiresAt = 0L
+
+        fun callPanel(
+            path: String,
+            body: JSONObject = JSONObject(),
+            method: String = "POST",
+            token: String? = activeToken,
+            tlsFingerprint: String? = activeTlsFingerprint,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Pair<Int, JSONObject> {
+            val envelope = if (tlsFingerprint != null) {
+                top.linkora.pccontrol.contract.transport.PanelAuthHeader.encodeRelayEnvelope(
+                    tlsFingerprint,
+                    token,
+                )
+            } else {
+                ""
+            }
+            val encoded = PcControlRelay.encodeRequest(
+                PcControlRelay.Request(
+                    method = method,
+                    path = path,
+                    limit = null,
+                    envelope = envelope,
+                    body = if (method == "GET") "" else body.toString(),
+                    remoteLabel = "lan-qa",
+                    source = null,
+                ),
+            )
+            val rawResponse = controller.handlePanel(encoded, nowMs)
+            val (status, responseBody) = PcControlRelay.decodeResponse(rawResponse)
+            return status to JSONObject(responseBody)
+        }
+
+        try {
+            // Establish active TLS listener identity
+            controller.handleListenerState(
+                PcControlRelay.encodeListenerState(
+                    PcControlRelay.ListenerState(
+                        state = "listening",
+                        address = "192.168.100.70",
+                        reason = "",
+                        tlsFingerprint = tlsFp1,
+                    ),
+                ),
+            )
+
+            // 1. Disabled Server Management session must deny access (403 panel_disabled)
+            sessionStore.setEnabled(false)
+            val (disabledStatus, disabledJson) = callPanel(
+                PcControlPaths.PANEL_SQLITE_DATABASES,
+                JSONObject().put("kind", "static"),
+                token = null,
+            )
+            assertEquals(403, disabledStatus)
+            assertEquals("panel_disabled", disabledJson.getString("error"))
+
