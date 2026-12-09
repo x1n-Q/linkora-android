@@ -546,3 +546,150 @@ class SqliteExplorerViewModel(application: Application) : AndroidViewModel(appli
         )
     }
 
+    fun dismissRestoreBackup() {
+        _uiState.value = _uiState.value.copy(pendingRestoreBackup = null)
+    }
+
+    fun confirmRestoreBackup() {
+        val state = _uiState.value
+        val backup = state.pendingRestoreBackup ?: return
+        val dbPath = state.selectedDatabase ?: return
+        cancelActiveJob()
+        activeJob = viewModelScope.launch {
+            _uiState.value = state.copy(
+                pendingRestoreBackup = null,
+                isLoading = true,
+                error = null,
+                message = "Restoring ${backup.name} into $dbPath...",
+            )
+            runCatching {
+                runInterruptible(Dispatchers.IO) {
+                    repository.restoreVerifiedBackup(
+                        kind = state.projectKind,
+                        relativePath = dbPath,
+                        backupName = backup.name,
+                    )
+                    val listResult = repository.listDatabases(state.projectKind)
+                    val tablesResult = repository.listTables(state.projectKind, dbPath)
+                    val backups = runCatching { repository.listBackups(state.projectKind) }.getOrDefault(emptyList())
+                    SqliteImportCompletion(
+                        selectedDatabase = dbPath,
+                        listResult = listResult,
+                        tablesResult = tablesResult,
+                        backups = backups,
+                        message = "Restored verified backup ${backup.name} into $dbPath.",
+                    )
+                }
+            }.onSuccess { completion ->
+                _uiState.value = _uiState.value.copy(
+                    databases = completion.listResult.databases,
+                    backups = completion.backups,
+                    selectedDatabase = completion.selectedDatabase,
+                    tables = completion.tablesResult.tables,
+                    tablesLimited = completion.tablesResult.limited,
+                    selectedTable = null,
+                    tablePreview = null,
+                    queryResult = null,
+                    isLoading = false,
+                    message = completion.message,
+                )
+            }.onFailure { error ->
+                if (error is CancellationException) return@onFailure
+                handleFailure(error)
+            }
+        }
+    }
+
+    private fun matchesExistingDatabase(
+        databases: List<SqliteDatabaseEntry>,
+        candidateName: String,
+    ): Boolean {
+        val normalized = runCatching {
+            SqlitePathGuard.normalizeRelativePath(candidateName, appendDefaultExtension = true)
+        }.getOrNull() ?: return false
+        return databases.any { it.relativePath == normalized }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        val resolver = getApplication<Application>().contentResolver
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val value = cursor.getString(0)?.trim().orEmpty()
+                if (value.isNotEmpty()) return value
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.trim().orEmpty().ifEmpty { "import.sql" }
+    }
+
+    private fun copyUriToTempFile(
+        uri: Uri,
+        suffix: String,
+        maxBytes: Long,
+        label: String,
+    ): File {
+        val app = getApplication<Application>()
+        val importDir = File(app.cacheDir, "sqlite-imports").apply {
+            check(mkdirs() || isDirectory) { "Temporary SQLite import storage could not be created." }
+        }
+        val tempFile = File.createTempFile("android-import-", suffix, importDir)
+        try {
+            val stream = app.contentResolver.openInputStream(uri)
+                ?: throw SqliteQueryException("The selected $label file could not be opened.")
+            stream.use { input ->
+                tempFile.outputStream().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) {
+                            throw SqliteQueryException(
+                                "The $label file must be smaller than ${maxBytes / 1_048_576L} MB.",
+                            )
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            if (tempFile.length() <= 0L) {
+                throw SqliteQueryException("The selected $label file is empty.")
+            }
+            return tempFile
+        } catch (error: Throwable) {
+            tempFile.delete()
+            throw error
+        }
+    }
+
+    fun cancelActiveOperation() {
+        if (activeJob?.isActive == true) {
+            cancelActiveJob()
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                message = "SQLite operation cancelled.",
+            )
+        }
+    }
+
+    private fun cancelActiveJob() {
+        activeJob?.cancel()
+        activeJob = null
+    }
+
+    private fun handleFailure(error: Throwable) {
+        val updatedPack = (error as? SqlitePackUnavailableException)?.inspection
+            ?: _uiState.value.packInspection
+        _uiState.value = _uiState.value.copy(
+            packInspection = updatedPack,
+            isLoading = false,
+            error = error.message?.takeIf(String::isNotBlank)
+                ?: "The SQLite operation could not complete.",
+        )
+    }
+
+    override fun onCleared() {
+        cancelActiveJob()
+        super.onCleared()
+    }
+}
