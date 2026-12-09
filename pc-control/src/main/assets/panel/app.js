@@ -520,6 +520,19 @@ async function startUploadedProject() {
   uploadDialogStatus.className = "modal-status";
   uploadDialogStatus.textContent = "The Android phone is starting the project runtime.";
   try {
+    if (kind.startsWith("v2:")) {
+      const pkg = kind.slice(3);
+      const runtime = findV2Runtime(pkg);
+      const result = await v2Post({ packageName: pkg, action: "runUploaded" }, 20000);
+      await sleep(900);
+      await refresh(false);
+      await loadV2ProjectDetails(pkg, true);
+      uploadDialogStatus.textContent = result.message || `${runtime?.displayName || "Runtime"} started on this phone.`;
+      uploadDialogStart.hidden = true;
+      showNotice(result.message || `${runtime?.displayName || "Runtime"} started.`);
+      render();
+      return;
+    }
     const result = await request("/api/server/start", {
       method: "POST",
       headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
