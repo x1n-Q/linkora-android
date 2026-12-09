@@ -802,3 +802,123 @@ pins, and Marketplace publication remain open blockers.
       SHA-256 fingerprint formatting (`AA:BB:CC:...`), and pinned client verifier (`PcControlTls.kt`).
     - Persisted the extension's TLS identity in app-private storage (`panel-tls.p12`) protected by
       an AndroidKeyStore AES-GCM sealed passphrase (`PcControlTlsIdentityStore.kt`).
+    - Updated `PcControlHttpServer.kt` to bind `SSLServerSocket` restricted strictly to `TLSv1.3`
+      and `TLSv1.2`, run `SSLSocket.startHandshake()` before reading any HTTP bytes (immediately
+      rejecting plaintext HTTP), and send `Strict-Transport-Security: max-age=31536000`.
+    - Updated `PcControlLanListener.kt` and `PcControlLanService.kt` to require TLS material (fail
+      closed without HTTP fallback), report `tlsFingerprint` in `PcControlRelay.ListenerState`,
+      support `ACTION_ROTATE_TLS` (via signature-protected `PcControlActivationActivity`), and
+      carry the active TLS fingerprint + bearer token in every `PanelAuthHeader.encodeRelayEnvelope(...)`.
+    - Updated `PcControlTransportStore.kt` and `PcControlTransportController.kt` to bind every
+      `PcControlPanelSession` to `tlsFingerprint`, reject any panel request lacking a valid TLS
+      fingerprint (`403 panel_tls_required`) or mismatched fingerprint (`403 panel_tls_mismatch`),
+      and immediately revoke all panel sessions, rotate `transportId`, and close any pairing window
+      when a new TLS identity is observed (`handleListenerState` / `rotateTlsIdentity`).
+    - Updated phone UI (`PcControlSettingsViewModel.kt`, `MainActivity.kt`, `LinkoraApp.kt`) to
+      display the `https://` dashboard URL, full SHA-256 TLS certificate fingerprint, verification
+      instructions, and a `"Rotate TLS certificate"` control. Updated browser pairing gate
+      (`pc-control/src/main/assets/panel/app.js`) to refuse non-HTTPS origins and require explicit
+      user confirmation that the browser's certificate SHA-256 fingerprint matches the phone screen
+      before enabling pairing.
+    - **Trust model note:** Public WebPKI CAs cannot issue certificates for private RFC1918 LAN
+      IPs (`192.168.x.x`). Security relies on platform TLS 1.2/1.3 encryption plus out-of-band
+      SHA-256 certificate fingerprint verification against the phone screen before pairing (TOFU
+      with explicit fingerprint verification + automatic session revocation if the certificate
+      changes).
+  - **Finding 2 — Atomic Synchronized Pairing-Code Redemption:**
+    - Replaced multi-step `PcControlPanelSessionAuthenticator.pair(...)` with
+      `PcControlPanelSessionAuthenticator.redeemAtomically(...)` + `PanelPairingTransaction`,
+      implemented inside a single `synchronized(lock)` block in
+      `PcControlTransportStore.redeemPanelPairingCode(...)` that validates the window, accounts for
+      failed attempts, performs constant-time comparison (`PcControlCrypto.constantTimeEquals`),
+      hashes the new 256-bit bearer token with SHA-256, and commits BOTH the new session and removal
+      of all `KEY_PAIRING_*` keys in one `SharedPreferences.Editor.commit()`.
+  - **Host & Compile Verification (PASS):**
+    - `node --check pc-control/src/main/assets/panel/app.js`: PASS
+    - `./gradlew :pc-control-contract:testDebugUnitTest :pc-control:testQaUnitTest :app:testQaUnitTest :pc-control-contract:compileReleaseKotlin :pc-control:compileReleaseKotlin :app:compileReleaseKotlin --console=plain`:
+      PASS (`97` contract + `47` pc-control + `100` app = `244` JVM tests, 0 failures, 0 skipped;
+      including 24-thread concurrent redemption test, real RFC1918 TLS 1.2/1.3 socket tests in
+      `PcControlTlsTest` and `PcControlLanListenerTest`, wrong-pin rejection, plain-HTTP handshake
+      rejection with zero broker invocations, and TLS rotation session revocation; Release Kotlin
+      compilation PASS).
+    - `./gradlew :app:assembleQa :app:assembleQaAndroidTest :pc-control:assembleQa --console=plain`: PASS.
+  - **Built QA APK Hashes:**
+    - `app/build/outputs/apk/qa/app-qa.apk`:
+      `dcad8f20960dc5a7c69e7c4dfe633a9c5e2efc077fea2093c57276109bf5e4a2`
+    - `pc-control/build/outputs/apk/qa/pc-control-qa.apk`:
+      `31e9198ec4ab46f611107138d8890552ebfb21d8aed871ff09290d423c59606f`
+    - `app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk`:
+      `ace1cca8854930b1ab88f0f2cc4f0b6b4c392bbcc8874c0ec98e555a7911ac98`
+  - **Physical-Device QA — TECNO LG7n (Android 12 / API 31, ARM64, serial `adb-0899237324000471-YlFOjM._adb-tls-connect._tcp`, LAN IP `192.168.100.69:47824`) (PASS):**
+    - `SqliteCoreWorkflowDeviceTest`: PASS (`OK (2 tests)`, `8.509s`) — verified plain-HTTP/missing-TLS
+      rejection (`403 panel_tls_required`) across auth + all database routes, 8-thread concurrent
+      pairing redemption on real Android `PcControlTransportStore` (exact 1 `200`, 7 `403 panel_pairing_closed`),
+      TLS identity rotation immediately revoking active sessions (`401 panel_session_revoked`,
+      `403 panel_tls_mismatch`, `panelSessions().isEmpty()`), SQLite WAL `.backup`/`.restore` +
+      `integrity_check`, MariaDB `replace=true` `400`, path traversal `400`, and expired/revoked
+      sessions `401`.
+    - Live HTTPS / Plain-HTTP / Fingerprint Verification / Rotation E2E on `https://192.168.100.69:47824`: PASS
+      - `/proc/net/tcp6` confirmed listener bound strictly to private LAN IPv4 `192.168.100.69:47824`
+        (`FFFF00004564A8C0:BAD0`, never wildcard `0.0.0.0`).
+      - Plain HTTP `curl http://192.168.100.69:47824/api/auth/pair` and `/api/sqlite/databases`
+        both failed at the TLS handshake layer (`curl` exit `52: Empty reply from server`).
+      - `openssl s_client` negotiated `TLSv1.3` (`TLS_AES_256_GCM_SHA384`) with X.509 IPv4 SAN
+        `IP Address:192.168.100.69` and SHA-256 fingerprint
+        `4B:A9:E9:7F:59:F8:D5:2B:9D:03:2A:FE:14:AD:93:FF:86:05:5C:B4:B5:0B:C7:EE:C8:F9:7C:C9:A6:C0:DD:D2`
+        matching the phone UI (`PcControlSettingsScreen`) character-for-character.
+      - Pinned `curl --cacert` (no `-k`/`--insecure`) verified `Strict-Transport-Security: max-age=31536000`,
+        missing token `401 panel_auth_required`, invalid token `401 panel_session_invalid`, wrong
+        code `403 panel_pairing_invalid`, **6 concurrent `curl` requests** racing phone-generated
+        code `MH48-MJ6R` yielding **1 `200`** + **5 `403 panel_pairing_closed`**, and authenticated
+        SQLite create/write/read (`qa_tls_live.db`, `[["1","https-ok"]]`).
+      - Tapping **Rotate TLS certificate** on phone UI generated a new certificate with SHA-256
+        fingerprint `9A:F7:8A:D4:72:A6:1F:D6:79:A8:47:69:1D:3D:CE:62:B3:8D:2D:39:40:63:F7:F1:F1:1B:3B:E6:81:99:97:FA`
+        matching the updated phone UI (`Active panel sessions (0)`), caused old `--cacert` pin to
+        fail TLS verification (`curl` exit `60`), and caused the pre-rotation bearer token to return
+        `401 panel_session_revoked` immediately on `/api/sqlite/databases` and `/api/sqlite/query`.
+      - Cleaned up disposable `qa_tls_live.db`, confirmed zero crashes in `logcat`, and confirmed
+        production `top.linkora.mobile` and all stable runtime packages remained untouched.
+  - **Emulator QA:** **UNTESTED** (no Android Emulator AVDs configured on host).
+  - **Git / Release State:** No `git commit`, `push`, `merge`, or publish performed.
+- 2026-12-08 Configurable Server Management Security Controls (Require browser pairing + Use HTTPS):
+  - **Controls & Defaults:** Added separate **Require browser pairing** and **Use HTTPS** switches
+    in `PcControlSettingsScreen` (both enabled by default, persisted in `PcControlTransportStore`
+    and synchronized to the extension via `ACTION_APPLY_TRANSPORT_MODE` + `PcControlRelay.TransportPolicy`
+    reply on `transportState`). Neither setting is ever silently downgraded after an error.
+  - **Confirmation Warnings & Persistent Banners:**
+    - Disabling **Require browser pairing** requires confirming a dedicated dialog explaining that
+      any device on the same LAN can access the panel without a paired session and that existing
+      sessions/pairing codes will be revoked.
+    - Disabling **Use HTTPS** requires confirming a separate dialog explaining that panel traffic
+      (including pairing codes and session tokens when pairing is enabled) can be observed or
+      altered on the network, that the listener restarts on `http://`, and that active sessions and
+      pairing codes will be revoked.
+    - Persistent warning cards/banners stay visible in both the phone settings screen and at the
+      top of every browser panel view (before database or project controls) while either protection
+      is off. Plain HTTP is never labeled secure and never displays a TLS fingerprint or Rotate TLS
+      button.
+  - **Session Binding & Revocation:** Changing either setting atomically revokes all active panel
+    sessions, rotates `transportId`, and closes open pairing codes. Sessions are bound to
+    `transportScheme` (`https` vs `http`), so HTTP-paired sessions cannot authenticate on HTTPS and
+    vice versa. All per-route checks (`sessionEnabled`, `POST` + `X-Linkora-Panel: 1`, explicit
+    create/write/import/overwrite/restore confirmations, path traversal rejection, and LAN-only
+    binding) remain enforced in all four mode combinations.
+  - **Host & Compile Verification (PASS):**
+    - `node --check pc-control/src/main/assets/panel/app.js`: PASS
+    - `./gradlew :pc-control-contract:testDebugUnitTest :pc-control:testQaUnitTest :app:testQaUnitTest :pc-control-contract:compileReleaseKotlin :pc-control:compileReleaseKotlin :app:compileReleaseKotlin :app:assembleQa :app:assembleQaAndroidTest :pc-control:assembleQa --console=plain`:
+      PASS (`99` contract + `48` pc-control + `100` app = `247` JVM tests, 0 failures, 0 skipped;
+      release Kotlin compilation PASS).
+  - **Built QA APK Hashes:**
+    - `app/build/outputs/apk/qa/app-qa.apk`:
+      `b14dfca5141a7228fa39facaef9b0b24dbb52aabc1c3ee3e52504215486c726a`
+    - `pc-control/build/outputs/apk/qa/pc-control-qa.apk`:
+      `4cab2a533285faafbabae0e6c384a8407471f228626389aaa86d95895c7c64c9`
+    - `app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk`:
+      `94c7566a9310ccdca18856dd8e03869aec1ecf68992fa3b984fbb474fc259743`
+  - **Physical-Device QA — TECNO LG7n (Android 12 / API 31, ARM64, serial `adb-0899237324000471-YlFOjM._adb-tls-connect._tcp`, LAN IP `192.168.100.69:47824`) (PASS):**
+    - `SqliteCoreWorkflowDeviceTest`: PASS (`OK (3 tests)`, `9.894s`), including
+      `panelSecurityModesCoverAllFourCombinationsWarningsPersistenceAndRevocation` covering all 4
+      combinations, persistence across fresh stores, warning payloads, session revocation across
+      mode switches, and preserved per-route authorization & confirmation checks.
+    - Live UI + Network E2E across all 4 modes on `192.168.100.69:47824`: PASS
+      - Verified **Disable browser pairing?** confirmation dialog, **Combo 2 (`HTTPS ON + Pairing OFF`)**
