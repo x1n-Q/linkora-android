@@ -147,6 +147,18 @@ for name in names:
     )
     if found_sysv:
         raise SystemExit(f"PostgreSQL executable imports Android-seccomp-blocked SysV IPC symbols ({name}): {found_sysv}")
+    if name == "postgres":
+        exported = {
+            parts[7].split("@", 1)[0]
+            for parts in (line.split() for line in dynsyms.splitlines())
+            if len(parts) >= 8 and parts[6] != "UND"
+        }
+        for required_sym in ("str_tolower", "MemoryContextAlloc"):
+            if required_sym not in exported:
+                raise SystemExit(
+                    f"libpostgres.so is missing exported backend symbol {required_sym!r}; "
+                    "check -Wl,--export-dynamic during Android cross-build"
+                )
     needed = [line.split("[", 1)[1].split("]", 1)[0] for line in dynamic.splitlines()
               if "NEEDED" in line and "[" in line]
     missing = {library for library in needed

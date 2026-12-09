@@ -379,7 +379,9 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
             val result = runToolInternal(
                 "initdb",
                 listOf("-D", dataDir.absolutePath, "-U", USERNAME, "--no-locale", "--encoding=UTF8",
-                    "--auth-local=scram-sha-256", "--auth-host=scram-sha-256", "--pwfile=${temporaryPassword.absolutePath}"),
+                    "--auth-local=scram-sha-256", "--auth-host=scram-sha-256",
+                    "--pwfile=${temporaryPassword.absolutePath}",
+                    "-c", "dynamic_library_path=${moduleLibDir.absolutePath}"),
                 INITDB_TIMEOUT_MS,
             )
             check(result.exitCode == 0) { "initdb failed: ${result.output.take(MAX_ERROR_CHARS)}" }
@@ -388,7 +390,8 @@ private class PostgresqlProcessManager(private val service: PostgresqlRuntimeSer
         }
         check(File(dataDir, "PG_VERSION").isFile) { "initdb did not create a PostgreSQL cluster." }
         File(dataDir, "postgresql.auto.conf").appendText(
-            "\nlisten_addresses = '$LOOPBACK'\nport = $currentPort\nunix_socket_directories = ''\n",
+            "\nlisten_addresses = '$LOOPBACK'\nport = $currentPort\nunix_socket_directories = ''\n" +
+                "dynamic_library_path = '${moduleLibDir.absolutePath}'\n",
         )
     }
 

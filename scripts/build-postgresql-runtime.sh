@@ -68,7 +68,7 @@ with tarfile.open(archive, "r:bz2") as source:
 PY
 
 patch_fingerprint="$(runtime_patch_fingerprint "$runtime_id")"
-toolchain_fingerprint="$(printf '%s:%s' "$ndk_home" "$ndk_revision" | sha256sum | cut -d ' ' -f 1)"
+toolchain_fingerprint="$(printf '%s:%s:export-dynamic' "$ndk_home" "$ndk_revision" | sha256sum | cut -d ' ' -f 1)"
 build_identity="${version}-${source_sha256:0:12}-${patch_fingerprint:0:12}-ndk${ndk_revision}-api${api}-${abi}-${toolchain_fingerprint:0:12}"
 candidate_dir="$work_dir/candidates/$build_identity"
 cached_native_dir="$candidate_dir/native"
@@ -163,6 +163,7 @@ export FLEX="${FLEX:-$(command -v flex)}"
 
 (
   cd "$build_dir"
+  pgac_cv_prog_cc_LDFLAGS_EX_BE__Wl___export_dynamic=yes \
   "$source_dir/configure" \
     --build=x86_64-pc-linux-gnu \
     --host=aarch64-linux-android \
