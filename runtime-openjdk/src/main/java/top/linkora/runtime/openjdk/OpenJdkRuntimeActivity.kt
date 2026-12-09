@@ -323,17 +323,76 @@ class OpenJdkRuntimeActivity : Activity() {
         row.addView(refreshButton, rowButtonParams(dp(4), 0))
         controlCard.addView(row, fullWidth(topMargin = dp(8)))
 
-        body.addView(sectionLabel("PROCESS OUTPUT"))
+        // Collapsed-by-default CLI arguments editor
+        argsToggleView = TextView(this).apply {
+            text = "Arguments (optional) ▸"
+            textSize = 12f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(palette.textSecondary)
+            setPadding(dp(2), dp(12), dp(2), dp(4))
+            setOnClickListener {
+                argsExpanded = !argsExpanded
+                argsToggleView.text = if (argsExpanded) "Arguments (optional) ▾" else "Arguments (optional) ▸"
+                argsInputView.visibility = if (argsExpanded) View.VISIBLE else View.GONE
+            }
+        }
+        controlCard.addView(argsToggleView, fullWidth())
+        argsInputView = EditText(this).apply {
+            hint = "One argument per line (passed on Run)"
+            textSize = 12.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
+            background = roundedDrawable(palette.actionSurface, palette.border, dp(8))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            visibility = View.GONE
+        }
+        controlCard.addView(argsInputView, fullWidth(topMargin = dp(4)))
+        body.addView(controlCard, fullWidth(bottomMargin = dp(16)))
+
+        recentHeaderView = sectionLabel("RECENT JARS").apply { visibility = View.GONE }
+        body.addView(recentHeaderView, fullWidth())
+        recentCardView = cardContainer().apply { visibility = View.GONE }
+        body.addView(recentCardView, fullWidth(bottomMargin = dp(16)))
+
+        val logHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(6))
+        }
+        logHeader.addView(TextView(this).apply {
+            text = "OUTPUT"
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(palette.textSecondary)
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        copyLogButton = TextView(this).apply {
+            text = "Copy"
+            contentDescription = "Copy output"
+            textSize = 12f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(palette.brand)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            minHeight = dp(36)
+            gravity = Gravity.CENTER
+            setOnClickListener { copyOutput() }
+        }
+        logHeader.addView(copyLogButton)
+        body.addView(logHeader, fullWidth())
+
         val logCard = cardContainer()
         logView = TextView(this).apply {
-            text = "No process output yet."
+            text = "No output yet."
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setTextColor(COLOR_TERMINAL_TEXT)
+            setTextColor(palette.consoleText)
             setTextIsSelectable(true)
-            background = pillDrawable(COLOR_TERMINAL_BG, COLOR_TERMINAL_BG, radiusDp = 8)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            minLines = 8
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            minLines = 10
         }
         logCard.addView(logView, fullWidth())
         body.addView(logCard, fullWidth())
