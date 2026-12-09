@@ -377,3 +377,54 @@ object PcControlPanelSessionAuthenticator {
         return PanelPairOutcome.Paired(session = session, sessionToken = rawToken)
     }
 
+    fun authenticate(
+        rawToken: String?,
+        currentTransportId: String,
+        currentTlsFingerprint: String,
+        lookupByHash: (String) -> PcControlPanelSession?,
+        nowMs: Long,
+        currentTransportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        touchSession: (String, Long) -> Unit = { _, _ -> },
+    ): PanelSessionValidation {
+        if (rawToken.isNullOrBlank()) return PanelSessionValidation.Missing
+        if (!rawToken.startsWith(TOKEN_PREFIX) ||
+            rawToken.length !in MIN_TOKEN_CHARS..MAX_TOKEN_CHARS ||
+            rawToken.any { it.isISOControl() || it.isWhitespace() }
+        ) {
+            return PanelSessionValidation.Invalid
+        }
+        val hash = PcControlCrypto.sha256Hex(rawToken)
+        val session = lookupByHash(hash) ?: return PanelSessionValidation.Invalid
+        val transportIdentityMatches = when (currentTransportScheme) {
+            PcControlPanelSecurityConfig.SCHEME_HTTPS ->
+                session.transportScheme == PcControlPanelSecurityConfig.SCHEME_HTTPS &&
+                    PcControlTls.isValidFingerprint(currentTlsFingerprint) &&
+                    PcControlTls.isValidFingerprint(session.tlsFingerprint) &&
+                    PcControlCrypto.constantTimeEquals(session.tlsFingerprint, currentTlsFingerprint)
+            PcControlPanelSecurityConfig.SCHEME_HTTP ->
+                session.transportScheme == PcControlPanelSecurityConfig.SCHEME_HTTP &&
+                    session.tlsFingerprint.isEmpty()
+            else -> false
+        }
+        if (session.revoked ||
+            currentTransportId.isBlank() ||
+            !PcControlCrypto.constantTimeEquals(session.transportId, currentTransportId) ||
+            !transportIdentityMatches
+        ) {
+            return PanelSessionValidation.Revoked(session.sessionId)
+        }
+        if (session.isExpired(nowMs)) {
+            return PanelSessionValidation.Expired(session.sessionId)
+        }
+        touchSession(session.sessionId, nowMs)
+        return PanelSessionValidation.Valid(session)
+    }
+
+    fun sanitizeClientName(raw: String): String {
+        val cleaned = raw
+            .replace(Regex("[\\p{Cntrl}]"), "")
+            .trim()
+            .take(PcControlTransport.MAX_CLIENT_NAME_CHARS)
+        return cleaned.ifEmpty { "LAN browser" }
+    }
+}
