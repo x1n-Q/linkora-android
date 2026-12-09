@@ -96,6 +96,13 @@ const view = document.querySelector("#view");
 const notice = document.querySelector("#notice");
 const projectDialog = document.querySelector("#project-dialog");
 const uploadInput = document.querySelector("#upload-files");
+const uploadSingleInput = document.querySelector("#upload-single-file");
+const uploadFolderPicker = document.querySelector("#upload-folder-picker");
+const uploadSinglePicker = document.querySelector("#upload-single-picker");
+const uploadFolderCopy = document.querySelector("#upload-folder-copy");
+const uploadSingleTitle = document.querySelector("#upload-single-title");
+const uploadSingleCopy = document.querySelector("#upload-single-copy");
+const uploadFootnote = document.querySelector("#upload-footnote");
 const uploadKind = document.querySelector("#upload-kind");
 const uploadState = document.querySelector("#upload-state");
 const uploadProgress = document.querySelector("#upload-progress");
@@ -108,26 +115,47 @@ const renameDialog = document.querySelector("#rename-dialog");
 const renameInput = document.querySelector("#rename-project-name");
 const renameStatus = document.querySelector("#rename-status");
 const renameSave = document.querySelector("#rename-save");
-const themeToggle = document.querySelector("#theme-toggle");
-const themeLabel = document.querySelector("#theme-label");
+const themeSwitcher = document.querySelector("#theme-switcher");
 const themeColor = document.querySelector("#theme-color");
+const connectionMeta = document.querySelector("#connection-meta");
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 let authPollTimer = null;
+state.online = true;
+state.lastSyncAt = null;
+state.console = { follow: true, clearedKeys: {} };
+state.projectsUi = { search: "", filter: "all", compact: false };
+state.runtimesUi = { search: "", expanded: {} };
+state.processesUi = { sortKey: "pid", sortDir: "asc" };
+state.logsUi = { source: "all", search: "", pausedLines: null };
+state.uploadActive = false;
+state.uploadCancelRequested = false;
+state.pendingAction = null;
 
-function applyTheme(theme, persist = false) {
-  const resolved = theme === "dark" ? "dark" : "light";
-  const next = resolved === "dark" ? "light" : "dark";
+function readThemeMode() {
+  try {
+    const saved = localStorage.getItem("linkora-panel-theme");
+    if (saved === "light" || saved === "dark" || saved === "system") return saved;
+  } catch (_) { /* Storage is optional. */ }
+  return "system";
+}
+
+function applyTheme(mode, persist = false) {
+  const normalized = (mode === "light" || mode === "dark" || mode === "system") ? mode : "system";
+  const resolved = normalized === "system" ? (systemTheme.matches ? "dark" : "light") : normalized;
+  document.documentElement.dataset.themeMode = normalized;
   document.documentElement.dataset.theme = resolved;
-  themeLabel.textContent = `${next[0].toUpperCase()}${next.slice(1)} mode`;
-  themeToggle.setAttribute("aria-label", `Switch to ${next} mode`);
-  themeToggle.title = `Switch to ${next} mode`;
-  themeColor.content = resolved === "dark" ? "#171916" : "#f4f2ec";
+  if (themeColor) themeColor.content = resolved === "dark" ? "#171916" : "#f4f2ec";
+  if (themeSwitcher) {
+    themeSwitcher.querySelectorAll("[data-theme-mode]").forEach(btn => {
+      btn.setAttribute("aria-pressed", btn.dataset.themeMode === normalized ? "true" : "false");
+    });
+  }
   if (persist) {
-    try { localStorage.setItem("linkora-panel-theme", resolved); } catch (_) { /* Storage is optional. */ }
+    try { localStorage.setItem("linkora-panel-theme", normalized); } catch (_) { /* Storage is optional. */ }
   }
 }
 
-applyTheme(document.documentElement.dataset.theme);
+applyTheme(readThemeMode(), false);
 
 const esc = (value) => String(value ?? "--").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const bytes = (value) => {
