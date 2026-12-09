@@ -503,3 +503,55 @@ class PcControlSqliteHandlerTest {
         val backupName = finishJson.getString("backupName")
         assertTrue(backupName.endsWith(".db"))
 
+        // Verify replacement table is live
+        val afterPreview = handler.handle(
+            PcControlPaths.PANEL_SQLITE_TABLE,
+            """{"kind":"static","database":"app.db","table":"next_tbl"}""",
+        )
+        assertEquals(200, afterPreview.status)
+        assertEquals("after", JSONObject(afterPreview.body).getJSONArray("rows").getJSONArray(0).getString(1))
+
+        // 3. List backups through PANEL_SQLITE_BACKUPS
+        val listBackups = handler.handle(
+            PcControlPaths.PANEL_SQLITE_BACKUPS,
+            """{"kind":"static","action":"list"}""",
+        )
+        assertEquals(200, listBackups.status)
+        val backupsArray = JSONObject(listBackups.body).getJSONArray("backups")
+        assertEquals(1, backupsArray.length())
+        assertEquals(backupName, backupsArray.getJSONObject(0).getString("name"))
+
+        // 4. Restore requires confirmRestore=true (403 otherwise)
+        val unconfirmedRestore = handler.handle(
+            PcControlPaths.PANEL_SQLITE_BACKUPS,
+            JSONObject()
+                .put("kind", "static")
+                .put("action", "restore")
+                .put("database", "app.db")
+                .put("backupName", backupName)
+                .toString(),
+        )
+        assertEquals(403, unconfirmedRestore.status)
+
+        // 5. Confirmed restore brings back original data intact
+        val restored = handler.handle(
+            PcControlPaths.PANEL_SQLITE_BACKUPS,
+            JSONObject()
+                .put("kind", "static")
+                .put("action", "restore")
+                .put("database", "app.db")
+                .put("backupName", backupName)
+                .put("confirmRestore", true)
+                .toString(),
+        )
+        assertEquals(200, restored.status)
+        assertTrue(JSONObject(restored.body).getBoolean("restored"))
+
+        val restoredPreview = handler.handle(
+            PcControlPaths.PANEL_SQLITE_TABLE,
+            """{"kind":"static","database":"app.db","table":"orig"}""",
+        )
+        assertEquals(200, restoredPreview.status)
+        assertEquals("before", JSONObject(restoredPreview.body).getJSONArray("rows").getJSONArray(0).getString(1))
+    }
+}
