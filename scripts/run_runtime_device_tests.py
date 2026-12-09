@@ -1231,14 +1231,26 @@ def build_artifacts(profile: dict, host: dict | None = None) -> dict:
         candidate_log = candidate_result.stdout + candidate_result.stderr
         stages = stage_file.read_text(encoding="utf-8").splitlines() if stage_file.is_file() else []
     is_verified_binary = runtime_config.get("buildMethod") == "verified-upstream-binary"
+    device_qa_task = runtime_config.get("deviceQaGradleTask")
+    device_qa_packaging = (
+        "passed" if "device-qa-apk-packaging-pass" in stages else
+        "failed" if device_qa_task and candidate_result.returncode == 0 else
+        "not_run" if device_qa_task else "not_applicable"
+    )
+    device_qa_verification = (
+        "passed" if "device-qa-apk-verification-pass" in stages else
+        "failed" if device_qa_task and candidate_result.returncode == 0 else
+        "not_run" if device_qa_task else "not_applicable"
+    )
+    candidate_status = "passed" if candidate_result.returncode == 0 and device_qa_packaging != "failed" and device_qa_verification != "failed" else "failed"
     return {
-        "status": "passed" if candidate_result.returncode == 0 else "failed",
+        "status": candidate_status,
         "tasks": tasks,
         "exitCode": candidate_result.returncode,
         "logTail": (qa_log + "\n" + candidate_log)[-12000:],
         "candidatePipeline": {
             "runtime": candidate_runtime,
-            "status": "passed" if candidate_result.returncode == 0 else "failed",
+            "status": candidate_status,
             "stages": stages,
             "nativeCompilation": (
                 "passed" if "native-build-pass" in stages else
@@ -1252,6 +1264,9 @@ def build_artifacts(profile: dict, host: dict | None = None) -> dict:
             "apkPackaging": "passed" if "apk-packaging-pass" in stages else "not_run",
             "apkVerification": "passed" if "apk-verification-pass" in stages else "not_run",
             "regressionTests": "passed" if "regression-tests-pass" in stages else "not_run",
+            "deviceVariantTask": device_qa_task,
+            "deviceVariantPackaging": device_qa_packaging,
+            "deviceVariantVerification": device_qa_verification,
         },
     }
 
@@ -1307,7 +1322,7 @@ def main() -> int:
         host = config["host"]
         runtime = {**profile, "runtimeId": profile["runtimeId"]}
         if not args.no_build:
-            report["build"] = build_artifacts(profile)
+            report["build"] = build_artifacts(profile, host)
             if report["build"]["status"] != "passed":
                 raise DeviceTestError("QA host, instrumentation, or runtime APK build failed.")
         else:
