@@ -14,20 +14,29 @@ import top.linkora.mobile.auth.TokenStore
 import top.linkora.mobile.connector.TunnelConnectorService
 import top.linkora.mobile.mariadb.MariaDbRuntimeStatus
 import top.linkora.mobile.project.ProjectKind
+import top.linkora.mobile.project.ProjectWorkspaceChanges
 import top.linkora.mobile.project.ProjectWorkspaceManager
+import top.linkora.pccontrol.contract.transport.PanelAuthHeader
+import top.linkora.pccontrol.contract.transport.PanelPairOutcome
+import top.linkora.pccontrol.contract.transport.PanelSessionValidation
 import top.linkora.pccontrol.contract.transport.PcControlAuditEvent
 import top.linkora.pccontrol.contract.transport.PcControlAuditOutcomes
 import top.linkora.pccontrol.contract.transport.PcControlAuditTypes
+import top.linkora.pccontrol.contract.transport.PcControlCrypto
 import top.linkora.pccontrol.contract.transport.PcControlHttpRequest
 import top.linkora.pccontrol.contract.transport.PcControlHttpResponse
 import top.linkora.pccontrol.contract.transport.PcControlEndpoints
 import top.linkora.pccontrol.contract.transport.PcControlJson
 import top.linkora.pccontrol.contract.transport.PcControlManagement
+import top.linkora.pccontrol.contract.transport.PcControlPanelSecurityConfig
+import top.linkora.pccontrol.contract.transport.PcControlPanelSession
+import top.linkora.pccontrol.contract.transport.PcControlPanelSessionAuthenticator
 import top.linkora.pccontrol.contract.transport.PcControlPaths
 import top.linkora.pccontrol.contract.transport.PcControlRelay
 import top.linkora.pccontrol.contract.transport.PcControlRedaction
 import top.linkora.pccontrol.contract.transport.PcControlReplayGuard
 import top.linkora.pccontrol.contract.transport.PcControlRequestAuth
+import top.linkora.pccontrol.contract.transport.PcControlTls
 import top.linkora.pccontrol.contract.transport.PcControlTransportCapability
 import top.linkora.pccontrol.contract.transport.PcControlTransportEngine
 import top.linkora.pccontrol.contract.transport.PcControlTransportServices
@@ -48,6 +57,8 @@ class PcControlTransportController(context: Context) {
     private val tokenStore = TokenStore(appContext)
     private val databaseBrowser = PcControlDatabaseBrowser(appContext)
     private val databaseImporter = PcControlDatabaseImporter(appContext)
+    private val sqliteHandler = PcControlSqliteHandler(appContext)
+    private val v2RuntimeBridge = PcControlV2RuntimeBridge(appContext)
     @Volatile private var panelAuthorization: PanelAuthorization? = null
     private val management =
         PcControlManagementDispatcher(AndroidPcControlRuntimeControl(appContext))
@@ -146,12 +157,25 @@ class PcControlTransportController(context: Context) {
     }
 
     /**
-     * Handles the dashboard hosted by the signed Android extension. The
-     * extension is already authenticated by Binder and the user must enable
-     * the listener on the phone, so this path does not require a second PC
-     * pairing ceremony. Routes remain fixed and never accept shell commands.
+     * Handles the dashboard hosted by the signed Android extension.
+     *
+     * Security layers:
+     * 1. Binder IPC authenticates the signed Linkora extension package.
+     * 2. Phone-side Server Management must be enabled ([sessionEnabled]).
+     * 3. Transport encryption: HTTPS/TLS 1.2/1.3 is enabled by default and
+     *    strictly enforced (`403 panel_tls_required` on plain HTTP). Plain HTTP
+     *    is accepted ONLY when the user explicitly disabled `Use HTTPS` on the
+     *    phone, and never after a silent downgrade.
+     * 4. Browser pairing: enabled by default; when enabled, every non-auth
+     *    route requires a valid, unexpired, non-revoked bearer session bound to
+     *    the current transport generation, scheme, and (under HTTPS) TLS
+     *    fingerprint. When explicitly disabled on the phone, per-route
+     *    write/import/restore confirmations, path scoping, and Binder/enable
+     *    checks still apply.
      */
-    fun handlePanel(payload: String): String {
+    fun handlePanel(payload: String): String = handlePanel(payload, System.currentTimeMillis())
+
+    internal fun handlePanel(payload: String, nowMs: Long): String {
         val relay = try {
             PcControlRelay.decodeRequest(payload)
         } catch (_: Exception) {
