@@ -147,48 +147,38 @@ fun DatabaseExplorerScreen(
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    color = LinkoraTheme.colors.actionSurface,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Database explorer",
-                            style = MaterialTheme.typography.headlineMedium,
-                        )
-                        Text(
-                            text = "Browse MariaDB safely from this phone.",
-                            modifier = Modifier.padding(top = 3.dp),
-                            color = MutedText,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        listOf(
+                            DatabaseExplorerMode.Tables to "Tables",
+                            DatabaseExplorerMode.Sql to "SQL",
+                        ).forEach { (mode, label) ->
+                            val selected = state.mode == mode
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onSetMode(mode) },
+                                color = if (selected) LinkoraTheme.colors.surface else Color.Transparent,
+                                shape = RoundedCornerShape(7.dp),
+                                border = if (selected) BorderStroke(1.dp, LinkoraTheme.colors.border) else null,
+                            ) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    textAlign = TextAlign.Center,
+                                    color = if (selected) LinkoraTheme.colors.textPrimary else LinkoraTheme.colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
-                    ExplorerButton("Back", onBack, primary = false)
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ExplorerButton(
-                        label = "Tables",
-                        onClick = { onSetMode(DatabaseExplorerMode.Tables) },
-                        modifier = Modifier.weight(1f),
-                        primary = state.mode == DatabaseExplorerMode.Tables,
-                    )
-                    ExplorerButton(
-                        label = "SQL",
-                        onClick = { onSetMode(DatabaseExplorerMode.Sql) },
-                        modifier = Modifier.weight(1f),
-                        primary = state.mode == DatabaseExplorerMode.Sql,
-                    )
-                    ExplorerButton(
-                        label = "Refresh",
-                        onClick = onRefresh,
-                        enabled = !state.isLoading,
-                        primary = false,
-                    )
                 }
             }
 
@@ -196,8 +186,8 @@ fun DatabaseExplorerScreen(
                 item {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Oxblood,
-                        trackColor = PaleStone,
+                        color = LinkoraTheme.colors.brand,
+                        trackColor = LinkoraTheme.colors.border,
                     )
                 }
             }
@@ -212,6 +202,11 @@ fun DatabaseExplorerScreen(
             when (state.mode) {
                 DatabaseExplorerMode.Tables -> {
                     if (state.selectedTable == null) {
+                        val filteredTables = if (tableSearch.isBlank()) {
+                            state.tables
+                        } else {
+                            state.tables.filter { it.name.contains(tableSearch.trim(), ignoreCase = true) }
+                        }
                         item {
                             Text("Tables", style = MaterialTheme.typography.titleLarge)
                         }
