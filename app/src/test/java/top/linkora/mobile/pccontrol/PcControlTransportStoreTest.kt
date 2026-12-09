@@ -237,3 +237,109 @@ class PcControlTransportStoreTest {
         val sealer = TestSealer()
         val store = PcControlTransportStore(prefs, sealer)
 
+        store.updateListenerStateAndDetectTlsChange(
+            state = "listening",
+            address = "192.168.100.69",
+            reason = "",
+            tlsFingerprint = tlsFp1,
+            nowMs = 1_000L,
+            transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+        )
+        val win = store.openPairingWindow(nowMs = 1_000L)
+        val paired = store.redeemPanelPairingCode(
+            rawCode = win.code,
+            rawClientName = "Browser",
+            tlsFingerprint = tlsFp1,
+            nowMs = 2_000L,
+        ) as PanelPairOutcome.Paired
+        val priorTransportId = store.transportId(createIfMissing = false)
+        store.openPairingWindow(nowMs = 2_500L)
+
+        prefs.commitCount = 0
+        assertTrue(
+            store.updateListenerStateAndDetectTlsChange(
+                state = "listening",
+                address = "192.168.100.69",
+                reason = "",
+                tlsFingerprint = tlsFp2,
+                nowMs = 3_000L,
+                transportScheme = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+            ),
+        )
+        assertEquals("TLS identity change must commit listener state + revocation atomically", 1, prefs.commitCount)
+
+        val restarted = PcControlTransportStore(prefs, sealer)
+        assertEquals(tlsFp2, restarted.listenerState().tlsFingerprint)
+        assertNull(restarted.activePairingCode(nowMs = 3_500L))
+        assertNotEquals(priorTransportId, restarted.transportId(createIfMissing = false))
+        assertTrue(restarted.findPanelSessionByTokenHash(paired.session.tokenHash)!!.revoked)
+    }
+
+    private class TestSealer : SecretSealer {
+        override fun encrypt(plaintext: ByteArray): SealedSecret = SealedSecret(
+            value = Base64.getEncoder().encodeToString(plaintext),
+            iv = "test-iv",
+        )
+
+        override fun decrypt(value: String, iv: String): ByteArray? = runCatching {
+            Base64.getDecoder().decode(value)
+        }.getOrNull()
+    }
+
+    private class InMemorySharedPreferences(initial: Map<String, Any> = emptyMap()) : SharedPreferences {
+        private val data = LinkedHashMap<String, Any>(initial)
+        private var durableData = LinkedHashMap(data)
+        var commitCount = 0
+        var failNextCommit = false
+
+        fun reopen() = InMemorySharedPreferences(durableData)
+
+        override fun getAll(): MutableMap<String, *> = LinkedHashMap(data)
+        override fun getString(key: String, defValue: String?): String? = data[key] as? String ?: defValue
+        override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+        override fun getInt(key: String, defValue: Int): Int = data[key] as? Int ?: defValue
+        override fun getLong(key: String, defValue: Long): Long = data[key] as? Long ?: defValue
+        override fun getFloat(key: String, defValue: Float): Float = data[key] as? Float ?: defValue
+        override fun getBoolean(key: String, defValue: Boolean): Boolean = data[key] as? Boolean ?: defValue
+        override fun contains(key: String): Boolean = data.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val puts = LinkedHashMap<String, Any?>()
+            private val removes = LinkedHashSet<String>()
+            private var clearAll = false
+
+            override fun putString(key: String, value: String?): SharedPreferences.Editor = apply { puts[key] = value }
+            override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor = apply { puts[key] = values }
+            override fun putInt(key: String, value: Int): SharedPreferences.Editor = apply { puts[key] = value }
+            override fun putLong(key: String, value: Long): SharedPreferences.Editor = apply { puts[key] = value }
+            override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply { puts[key] = value }
+            override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor = apply { puts[key] = value }
+            override fun remove(key: String): SharedPreferences.Editor = apply {
+                puts.remove(key)
+                removes.add(key)
+            }
+            override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
+
+            override fun commit(): Boolean {
+                commitCount += 1
+                if (clearAll) data.clear()
+                removes.forEach { data.remove(it) }
+                puts.forEach { (k, v) ->
+                    if (v == null) data.remove(k) else data[k] = v
+                }
+                if (failNextCommit) {
+                    failNextCommit = false
+                    return false
+                }
+                durableData = LinkedHashMap(data)
+                return true
+            }
+
+            override fun apply() {
+                commit()
+            }
+        }
+    }
+}
