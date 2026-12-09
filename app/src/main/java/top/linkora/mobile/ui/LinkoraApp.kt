@@ -2106,40 +2106,38 @@ private fun CleanProjectPickerScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 11.dp),
                         ) {
-                            Text(template.name, fontWeight = FontWeight.Bold)
+                            Text(template.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                             Text(
-                                template.description,
-                                modifier = Modifier.padding(top = 3.dp),
-                                color = MutedText,
-                                fontSize = 12.sp,
+                                when (template.id) {
+                                    "static" -> "Built-in · Static HTTP"
+                                    "node" -> if (ready) "Node 24 · Ready" else "Node 24 · Install required"
+                                    "php" -> if (ready) "PHP 8.4 · Ready" else "PHP 8.4 · Install required"
+                                    else -> template.description
+                                },
+                                modifier = Modifier.padding(top = 2.dp),
+                                color = LinkoraTheme.colors.textSecondary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
                             )
                         }
                         RadioButton(
                             selected = selected,
                             onClick = null,
                             colors = RadioButtonDefaults.colors(
-                                selectedColor = Oxblood,
-                                unselectedColor = StrongBorder,
+                                selectedColor = LinkoraTheme.colors.brand,
+                                unselectedColor = LinkoraTheme.colors.borderStrong,
                             ),
                         )
                     }
-                }
-                if (!ready && selected) {
-                    Text(
-                        "The runtime will be installed first.",
-                        modifier = Modifier.padding(start = 12.dp, top = 6.dp),
-                        color = MutedText,
-                        fontSize = 12.sp,
-                    )
                 }
             }
         }
         item {
             ActionButton(
                 label = when {
-                    selectedProjectId == null -> "Choose a project"
+                    selectedProjectId == null -> "Select template"
                     projectNeedsRuntime(selectedProjectId, runtimePackState) -> "Install runtime"
                     openFolderAfterPrepare -> "Choose folder"
                     else -> "Create project"
@@ -2148,26 +2146,57 @@ private fun CleanProjectPickerScreen(
                 enabled = selectedProjectId != null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = 4.dp),
             )
         }
     }
 }
 
 @Composable
-private fun CleanActivityScreen(
-    workspace: ProjectWorkspace?,
+private fun CleanProjectListScreen(
+    activeWorkspace: ProjectWorkspace?,
     nodeRuntimeState: NodeRuntimeState,
     phpRuntimeState: PhpRuntimeState,
     mariaDbRuntimeState: MariaDbRuntimeState,
+    valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState = top.linkora.mobile.valkey.ValkeyRuntimeState(),
     connectorState: TunnelConnectorState,
+    runtimePackState: RuntimePackUiState,
+    pcControlState: PcControlUiState,
+    standaloneV2Runtimes: List<top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider>,
+    onOpenV2Runtime: (top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider) -> Unit,
+    onSelectProject: (ProjectKind) -> Unit,
+    onNewProject: () -> Unit,
+    onOpenFolder: () -> Unit,
 ) {
-    val projectStatus = when (workspace?.kind) {
-        ProjectKind.Static -> "Available locally"
-        ProjectKind.Node -> nodeRuntimeState.message
-        ProjectKind.Php -> phpRuntimeState.message
-        null -> "No active project"
+    val context = LocalContext.current
+    val workspaces = remember(activeWorkspace, runtimePackState) {
+        ProjectWorkspaceManager(context).inspectAllWorkspaces()
     }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var filterTab by rememberSaveable { mutableStateOf("all") } // all | web | runtimes
+    val query = searchQuery.trim()
+    val filteredWorkspaces = workspaces.filter { inspected ->
+        filterTab != "runtimes" && (
+            query.isEmpty() ||
+                inspected.workspace.name.contains(query, ignoreCase = true) ||
+                inspected.workspace.kind.id.contains(query, ignoreCase = true) ||
+                inspected.workspace.localUrl.contains(query, ignoreCase = true)
+            )
+    }
+    val filteredRuntimes = standaloneV2Runtimes.filter { provider ->
+        filterTab != "web" && (
+            query.isEmpty() ||
+                provider.name.contains(query, ignoreCase = true) ||
+                provider.packageName.contains(query, ignoreCase = true)
+            )
+    }
+    val showMariaDb = runtimePackState.mariaDb.state == RuntimePackState.Ready || mariaDbRuntimeState.isRunning
+    val showValkey = runtimePackState.valkey.state == RuntimePackState.Ready || valkeyRuntimeState.isRunning
+    val showConnector = runtimePackState.connector.state == RuntimePackState.Ready || connectorState !is TunnelConnectorState.Stopped
+    val showPanel = runtimePackState.modules.hasReadyModule(KnownLinkoraModules.SERVER_MANAGEMENT) &&
+        (pcControlState.enabled || pcControlState.transportState == "listening")
+    val hasDaemons = showMariaDb || showValkey || showConnector || showPanel
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
