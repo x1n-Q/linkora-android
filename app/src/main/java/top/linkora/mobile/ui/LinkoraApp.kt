@@ -815,18 +815,85 @@ fun LinkoraApp(
                                         openRuntimeManager(CleanRoute.Main)
                                     } ?: onInstallMarketplace(listing)
                                 },
-                                onOpen = onOpenMarketplace,
+                                onOpen = { listing, item ->
+                                    if (
+                                        listing.id == KnownLinkoraModules.SERVER_MANAGEMENT ||
+                                        item.id == KnownLinkoraModules.SERVER_MANAGEMENT
+                                    ) {
+                                        openPcControl(CleanRoute.Main)
+                                    } else {
+                                        onOpenMarketplace(listing, item)
+                                    }
+                                },
+                                onOpenInstalled = { item ->
+                                    if (item.id == KnownLinkoraModules.SERVER_MANAGEMENT) {
+                                        openPcControl(CleanRoute.Main)
+                                    } else {
+                                        onOpenInstalledProvider(item)
+                                    }
+                                },
                             )
-                            MainDestination.Activity -> CleanActivityScreen(
-                                workspace = workspace,
+                            MainDestination.Activity -> CleanProjectListScreen(
+                                activeWorkspace = workspace,
                                 nodeRuntimeState = nodeRuntimeState,
                                 phpRuntimeState = phpRuntimeState,
                                 mariaDbRuntimeState = mariaDbRuntimeState,
+                                valkeyRuntimeState = valkeyRuntimeState,
                                 connectorState = connectorState,
+                                runtimePackState = runtimePackState,
+                                pcControlState = pcControlState,
+                                standaloneV2Runtimes = run {
+                                    val dbPkgs = databaseHubSnapshot.readyProviders
+                                        .filter {
+                                            it.id != DatabaseProviderHub.PROVIDER_SQLITE &&
+                                                it.id != DatabaseProviderHub.PROVIDER_MARIADB &&
+                                                it.id != DatabaseProviderHub.PROVIDER_VALKEY
+                                        }
+                                        .map { it.packageName }
+                                        .toSet()
+                                    (marketplaceState as? MarketplaceUiState.Ready)
+                                        ?.discoveredProviders
+                                        .orEmpty()
+                                        .filter { it.type == MarketplaceModuleType.Runtime && it.packageName !in dbPkgs }
+                                },
+                                onOpenV2Runtime = { provider ->
+                                    onOpenInstalledProvider(
+                                        MarketplaceInstalledItem(
+                                            id = provider.id,
+                                            name = provider.name,
+                                            packageName = provider.packageName,
+                                            version = provider.version,
+                                            type = provider.type,
+                                            status = "Installed",
+                                            openAction = provider.openAction,
+                                            summary = provider.summary,
+                                        ),
+                                    )
+                                },
+                                onSelectProject = { kind ->
+                                    selectedProjectId = kind.id
+                                    if (projectNeedsRuntime(kind.id, runtimePackState)) {
+                                        openRuntimeManager(CleanRoute.Main)
+                                    } else {
+                                        onPrepareProject(kind.id)
+                                        projectSection = ProjectSection.Overview
+                                        route = CleanRoute.Project
+                                    }
+                                },
+                                onNewProject = { route = CleanRoute.ProjectPicker },
+                                onOpenFolder = {
+                                    openFolderAfterPrepare = true
+                                    route = CleanRoute.ProjectPicker
+                                },
                             )
                             MainDestination.Settings -> CleanSettingsScreen(
+                                themeMode = themeMode,
+                                onSelectThemeMode = onSelectThemeMode,
                                 authState = authState,
                                 runtimePackState = runtimePackState,
+                                discoveredProviders = (marketplaceState as? MarketplaceUiState.Ready)
+                                    ?.discoveredProviders
+                                    .orEmpty(),
                                 appUpdateState = appUpdateState,
                                 pcControlState = pcControlState,
                                 onOpenRuntimes = { openRuntimeManager(CleanRoute.Main) },
