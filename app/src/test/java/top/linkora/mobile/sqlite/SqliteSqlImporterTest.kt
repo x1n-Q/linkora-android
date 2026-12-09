@@ -108,3 +108,121 @@ class SqliteSqlImporterTest {
             mode = SqliteAccessMode.ReadWrite,
         )
 
+        // Broken dump with replace=true must roll back atomically and preserve legacy table!
+        val brokenDump = tempFolder.newFile("broken.sql").apply {
+            writeText(
+                """
+                CREATE TABLE fresh(id INTEGER PRIMARY KEY);
+                INSERT INTO non_existent_table VALUES (1);
+                """.trimIndent(),
+            )
+        }
+        try {
+            repo.importSqlFile(
+                kind = ProjectKind.Php,
+                relativePath = "store.db",
+                sourceFile = brokenDump,
+                fileName = "broken.sql",
+                replace = true,
+            )
+            fail("Expected SqliteQueryException for broken SQL dump")
+        } catch (_: SqliteQueryException) {
+            // expected
+        }
+        val preserved = repo.readTable(ProjectKind.Php, "store.db", "legacy")
+        assertEquals(listOf(listOf("1", "keep")), preserved.rows)
+
+        // Valid dump with replace=true drops legacy and creates replacement cleanly
+        val validDump = tempFolder.newFile("valid.sql").apply {
+            writeText("CREATE TABLE fresh(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO fresh VALUES (1, 'new');")
+        }
+        val replaced = repo.importSqlFile(
+            kind = ProjectKind.Php,
+            relativePath = "store.db",
+            sourceFile = validDump,
+            fileName = "valid.sql",
+            replace = true,
+        )
+        assertEquals(1, replaced.tableCount)
+        assertEquals(listOf("fresh"), repo.listTables(ProjectKind.Php, "store.db").tables.map { it.name })
+    }
+
+    @Test
+    fun rejectsUnsafeStatementsDotCommandsAndInvalidFilenames() {
+        val unsafePayloads = listOf(
+            ".shell id",
+            "ATTACH DATABASE '/tmp/other.db' AS other;",
+            "DETACH DATABASE other;",
+            "SELECT load_extension('/tmp/evil.so');",
+            "VACUUM INTO '/tmp/exfil.db';",
+            "PRAGMA writable_schema = ON;",
+            "CREATE TABLE t(a TEXT); INSERT INTO t VALUES ('bad\u0000byte');",
+        )
+        for (sql in unsafePayloads) {
+            try {
+                SqliteSqlImporter.prepareSanitizedScript(
+                    input = sql.reader(),
+                    output = java.io.StringWriter(),
+                    dropStatements = emptyList(),
+                )
+                fail("Expected SqlitePolicyException for unsafe import: $sql")
+            } catch (_: SqlitePolicyException) {
+                // expected
+            }
+        }
+
+        try {
+            SqliteSqlImporter.validateFileName("notes.txt")
+            fail("Expected SqlitePathException for non-.sql extension")
+        } catch (_: SqlitePathException) {
+            // expected
+        }
+        assertTrue(SqliteSqlImporter.validateFileName("backup_2026.sql") == "backup_2026.sql")
+    }
+
+    @Test
+    fun binaryDatabaseImportCreatesVerifiedWalBackupAndRestoresCleanly() {
+        val sqlite3 = hostSqlite3()
+        assumeNotNull("Host sqlite3 binary not available", sqlite3)
+
+        val projectRoot = tempFolder.newFolder("wal-backup-project")
+        val stagingRoot = tempFolder.newFolder("wal-staging-project")
+        val repo = readyRepository(sqlite3!!, projectRoot)
+        val stagingRepo = readyRepository(sqlite3, stagingRoot)
+
+        // Create live DB in WAL mode with original data
+        repo.createDatabase(ProjectKind.Static, "live.db")
+        repo.runQuery(
+            kind = ProjectKind.Static,
+            relativePath = "live.db",
+            rawSql = "PRAGMA journal_mode = WAL; CREATE TABLE items(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO items VALUES (1, 'orig-wal-1'), (2, 'orig-wal-2');",
+            mode = SqliteAccessMode.ReadWrite,
+        )
+
+        // Create a separate valid SQLite database to import
+        stagingRepo.createDatabase(ProjectKind.Static, "incoming.db")
+        stagingRepo.runQuery(
+            kind = ProjectKind.Static,
+            relativePath = "incoming.db",
+            rawSql = "CREATE TABLE replaced_items(id INTEGER PRIMARY KEY, title TEXT); INSERT INTO replaced_items VALUES (10, 'imported-bin');",
+            mode = SqliteAccessMode.ReadWrite,
+        )
+        // Snapshot staging DB cleanly so all WAL pages are included in incomingFile
+        val incomingBackup = stagingRepo.createVerifiedBackup(ProjectKind.Static, "incoming.db")
+        val incomingFile = SqlitePathGuard.resolveExistingBackup(stagingRoot, incomingBackup.name)
+
+        // 1. Overwrite without confirmation must be rejected and preserve original DB
+        try {
+            repo.importDatabaseFile(
+                kind = ProjectKind.Static,
+                destinationRelativePath = "live.db",
+                stagedFile = incomingFile,
+                fileName = "incoming.db",
+                overwriteConfirmed = false,
+            )
+            fail("Expected SqlitePolicyException when overwriteConfirmed=false")
+        } catch (_: SqlitePolicyException) {
+            // expected
+        }
+        assertEquals(2, repo.readTable(ProjectKind.Static, "live.db", "items").rows.size)
+
