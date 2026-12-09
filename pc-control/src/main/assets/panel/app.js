@@ -3971,10 +3971,21 @@ function applyRoute() {
   }
   if (state.view !== "projects") state.uploadDraft = false;
   render();
-  if (state.view === "project") loadPublishing();
-  if (state.view === "database") loadDatabaseTables();
+  if (!state.panelAuth.authenticated) return;
+  if (state.view === "project") {
+    if (state.projectKind && state.projectKind.startsWith("v2:")) {
+      loadV2ProjectDetails(state.projectKind.slice(3), false);
+    } else {
+      loadPublishing();
+    }
+  }
+  if (state.view === "database") {
+    if (state.databaseEngine === "sqlite") loadSqliteDatabases(true);
+    else if (state.databaseEngine === "postgresql") loadPostgresTables(true);
+    else loadDatabaseTables();
+  }
 }
 window.addEventListener("hashchange", applyRoute);
 applyRoute();
 refresh(true);
-setInterval(() => { if (!document.hidden && !state.loading) refresh(false); }, 15000);
+setInterval(() => { if (!document.hidden && !state.loading && state.panelAuth.authenticated) refresh(false); }, 15000);
