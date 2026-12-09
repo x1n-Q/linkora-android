@@ -604,3 +604,94 @@ private fun ValkeyKeyDetailCard(
     }
 }
 
+@Composable
+private fun ValkeyCommandPanel(
+    commandInput: String,
+    commandOutput: String?,
+    lastElapsedMs: Long?,
+    isLoading: Boolean,
+    onUpdateCommand: (String) -> Unit,
+    onRunCommand: (String?) -> Unit,
+    onCopyOutput: (String) -> Unit,
+) {
+    val presets = listOf("PING", "DBSIZE", "INFO memory", "SET hello world", "GET hello")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            presets.forEach { preset ->
+                Surface(
+                    modifier = Modifier.clickable(enabled = !isLoading) { onRunCommand(preset) },
+                    color = LinkoraTheme.colors.surface,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                ) {
+                    Text(
+                        text = preset,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        color = LinkoraTheme.colors.textPrimary,
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = commandInput,
+            onValueChange = onUpdateCommand,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Valkey command") },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        )
+
+        Button(
+            onClick = { onRunCommand(null) },
+            enabled = commandInput.isNotBlank() && !isLoading,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = MaterialTheme.shapes.small,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LinkoraTheme.colors.brandButton,
+                contentColor = LinkoraTheme.colors.onBrandButton,
+            ),
+        ) {
+            Text("Run command", style = MaterialTheme.typography.labelLarge)
+        }
+
+        if (commandOutput != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = LinkoraTheme.colors.consoleBg,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = lastElapsedMs?.let { "OUTPUT · ${it} ms" } ?: "OUTPUT",
+                            color = LinkoraTheme.colors.consoleText.copy(alpha = 0.68f),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        TextButton(onClick = { onCopyOutput(commandOutput) }) {
+                            Text("Copy", color = LinkoraTheme.colors.consoleText, fontSize = 11.5.sp)
+                        }
+                    }
+                    Text(
+                        text = commandOutput,
+                        color = LinkoraTheme.colors.consoleText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
