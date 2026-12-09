@@ -415,4 +415,30 @@ class PcControlTransportTest {
         assertTrue(PcControlLanAddress.select(emptyList()) is PcControlLanAddress.Selection.Unavailable)
         assertNull(null)
     }
+
+    @Test
+    fun panelSnapshotSerializesInstalledV2RuntimeMetadata() {
+        val base = snapshot()
+        val withV2 = base.copy(
+            runtimes = base.runtimes + PcControlRuntime(
+                id = "postgresql",
+                displayName = "PostgreSQL",
+                installState = "installed",
+                version = "18.7",
+                packageName = "top.linkora.runtime.postgresql",
+                phase = "Running",
+                message = "Running locally on 127.0.0.1:5432.",
+                running = true,
+                uptimeSeconds = null,
+                memoryMb = null,
+                port = 5432,
+                capabilities = listOf("database.postgresql"),
+                protocol = 2,
+            ),
+        )
+        val panel = PcControlEndpoints.renderPanelSnapshot(withV2)
+        assertTrue(panel.contains("\"id\":\"postgresql\""))
+        assertTrue(panel.contains("\"protocol\":2"))
+        assertTrue(panel.contains("\"capabilities\":[\"database.postgresql\"]"))
+    }
 }
