@@ -386,20 +386,56 @@ class PcControlLanService : Service() {
         networkCallback = null
     }
 
-    private fun report(state: String, address: String, reason: String) {
+    private fun report(
+        state: String,
+        address: String,
+        reason: String,
+        tlsFingerprint: String = "",
+        transportScheme: String = if (PcControlSessionStore(this).isUseHttps()) "https" else "http",
+    ) {
         lastReportedState = state
         val link = session?.link()
         val payload = PcControlRelay.encodeListenerState(
-            PcControlRelay.ListenerState(state = state, address = address, reason = reason),
+            PcControlRelay.ListenerState(
+                state = state,
+                address = address,
+                reason = reason,
+                tlsFingerprint = if (transportScheme == "http") "" else tlsFingerprint,
+                transportScheme = transportScheme,
+            ),
         )
-        PcControlLanStateHolder.publish(state, address, reason)
+        PcControlLanStateHolder.publish(
+            state,
+            address,
+            reason,
+            if (transportScheme == "http") "" else tlsFingerprint,
+            transportScheme,
+        )
         if (link == null) {
             // No binder: at least keep the process-local state for debugging.
-            Log.i(TAG, "Listener state=$state address=$address reason=$reason (no broker link)")
+            Log.i(TAG, "Listener state=$state scheme=$transportScheme address=$address reason=$reason (no broker link)")
             return
         }
-        runCatching { link.transportState(payload) }
+        val reply = runCatching { link.transportState(payload) }
             .onFailure { Log.w(TAG, "Listener state could not be reported: ${it.message}") }
+            .getOrNull()
+        val policy = reply?.let(PcControlRelay::decodeTransportPolicy)
+        if (policy != null) {
+            val store = PcControlSessionStore(this)
+            val currentListener = listener
+            val modeMismatch = store.isUseHttps() != policy.useHttps ||
+                (currentListener?.isListening == true && currentListener.isHttpsActive != policy.useHttps)
+            if (modeMismatch && !stopping) {
+                store.setUseHttps(policy.useHttps)
+                Log.i(TAG, "Synchronizing LAN listener with main-app policy useHttps=${policy.useHttps}")
+                handler.post {
+                    val activeLink = session?.link()
+                    if (!stopping && store.isActivated() && activeLink != null && activeLink.isAlive()) {
+                        openListener(activeLink)
+                    }
+                }
+            }
+        }
     }
 
     private fun stopSelfSafely(reason: String) {
@@ -497,6 +533,9 @@ class PcControlLanService : Service() {
         private const val EXPIRY_POLL_MS = 30_000L
         const val ACTION_START = "top.linkora.pccontrol.extension.START_LISTENER"
         const val ACTION_STOP = "top.linkora.pccontrol.extension.STOP_LISTENER"
+        const val ACTION_ROTATE_TLS = "top.linkora.pccontrol.extension.ROTATE_TLS"
+        const val ACTION_APPLY_TRANSPORT_MODE = "top.linkora.pccontrol.extension.APPLY_TRANSPORT_MODE"
+        const val EXTRA_USE_HTTPS = "use_https"
 
         fun start(context: Context) {
             val intent = Intent(context, PcControlLanService::class.java).setAction(ACTION_START)
@@ -507,6 +546,26 @@ class PcControlLanService : Service() {
             context.startService(
                 Intent(context, PcControlLanService::class.java).setAction(ACTION_STOP),
             )
+        }
+
+        fun rotateTls(context: Context) {
+            val intent = Intent(context, PcControlLanService::class.java).setAction(ACTION_ROTATE_TLS)
+            if (PcControlSessionStore(context).isActivated()) {
+                context.startForegroundService(intent)
+            } else {
+                PcControlTlsIdentityStore(context).clear()
+            }
+        }
+
+        fun applyTransportMode(context: Context, useHttps: Boolean) {
+            val store = PcControlSessionStore(context)
+            store.setUseHttps(useHttps)
+            if (store.isActivated()) {
+                val intent = Intent(context, PcControlLanService::class.java)
+                    .setAction(ACTION_APPLY_TRANSPORT_MODE)
+                    .putExtra(EXTRA_USE_HTTPS, useHttps)
+                context.startForegroundService(intent)
+            }
         }
     }
 }
