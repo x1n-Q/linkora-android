@@ -116,3 +116,121 @@ open class SqliteCliExecutor(
             val stdoutCapture = BoundedStreamCapture(limits.maxStdoutBytes)
             val stderrCapture = BoundedStreamCapture(limits.maxStderrBytes)
 
+            val stdoutReader = thread(name = "sqlite-stdout", isDaemon = true) {
+                stdoutCapture.drain(startedProcess.inputStream) {
+                    destroyProcess(startedProcess)
+                }
+            }
+            val stderrReader = thread(name = "sqlite-stderr", isDaemon = true) {
+                stderrCapture.drain(startedProcess.errorStream) {}
+            }
+
+            try {
+                startedProcess.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                    writer.write(sql)
+                    if (!sql.endsWith('\n')) {
+                        writer.write("\n")
+                    }
+                    writer.flush()
+                }
+            } catch (_: Exception) {
+                // Process may exit early on readonly/open failure; rely on exit code + stderr.
+            }
+
+            val finished = try {
+                startedProcess.waitFor(limits.timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (interrupted: InterruptedException) {
+                destroyProcess(startedProcess)
+                stdoutReader.join(500)
+                stderrReader.join(500)
+                Thread.currentThread().interrupt()
+                throw interrupted
+            }
+
+            if (!finished) {
+                destroyProcess(startedProcess)
+                stdoutReader.join(500)
+                stderrReader.join(500)
+                throw SqliteTimeoutException(
+                    "SQLite query timed out after ${limits.timeoutMs} ms.",
+                )
+            }
+
+            stdoutReader.join(1_000)
+            stderrReader.join(1_000)
+
+            val durationMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(0L)
+            if (stdoutCapture.overflowed) {
+                throw SqliteQueryException(
+                    "Query output exceeded the ${limits.maxStdoutBytes / 1024} KB limit. Add a LIMIT clause.",
+                )
+            }
+
+            val exitCode = startedProcess.exitValue()
+            val stderrText = stderrCapture.text().trim()
+            if (exitCode != 0) {
+                throw mapExecutionError(stderrText, exitCode, mode)
+            }
+
+            val stdoutText = stdoutCapture.text()
+            return parseJsonResultSets(
+                stdout = stdoutText,
+                limits = limits,
+                durationMs = durationMs,
+            )
+        } finally {
+            process?.let(::destroyProcess)
+            permits.release()
+        }
+    }
+
+    /**
+     * Streams a pre-validated SQL script file into the verified SQLite CLI
+     * without loading the entire dump into memory. Always uses `-safe -batch -bail`.
+     */
+    fun executeScriptFile(
+        executable: File,
+        databaseFile: File,
+        scriptFile: File,
+        tempDirectory: File,
+        timeoutMs: Long = DEFAULT_IMPORT_TIMEOUT_MS,
+        busyTimeoutMs: Int = SqliteExecutionLimits.LOCAL.busyTimeoutMs,
+        maxStderrBytes: Int = SqliteExecutionLimits.LOCAL.maxStderrBytes,
+    ): Long {
+        val acquired = try {
+            permits.tryAcquire(acquireWaitMs, TimeUnit.MILLISECONDS)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw interrupted
+        }
+        if (!acquired) {
+            throw SqliteBusyException("Too many SQLite operations are running. Try again shortly.")
+        }
+
+        val startedNs = System.nanoTime()
+        var process: Process? = null
+        try {
+            if (!tempDirectory.isDirectory) {
+                tempDirectory.mkdirs()
+            }
+            val command = listOf(
+                executable.absolutePath,
+                "-safe",
+                "-batch",
+                "-bail",
+                "-cmd",
+                ".timeout $busyTimeoutMs",
+                databaseFile.absolutePath,
+            )
+            val builder = ProcessBuilder(command)
+            databaseFile.parentFile?.takeIf(File::isDirectory)?.let { builder.directory(it) }
+            builder.environment().apply {
+                clear()
+                put("TMPDIR", tempDirectory.absolutePath)
+                put("SQLITE_TMPDIR", tempDirectory.absolutePath)
+                put("HOME", tempDirectory.absolutePath)
+            }
+
+            val startedProcess = builder.start()
+            process = startedProcess
+
