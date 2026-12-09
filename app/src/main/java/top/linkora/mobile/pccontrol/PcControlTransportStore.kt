@@ -925,3 +925,47 @@ class PcControlTransportStore internal constructor(
         const val MAX_AUDIT_ENTRIES = 200
     }
 }
+
+private class AndroidKeyStoreSecretSealer(
+    private val keyAlias: String,
+) : SecretSealer {
+    override fun encrypt(plaintext: ByteArray): SealedSecret? = runCatching {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        SealedSecret(
+            value = Base64.encodeToString(cipher.doFinal(plaintext), Base64.NO_WRAP),
+            iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP),
+        )
+    }.getOrNull()
+
+    override fun decrypt(value: String, iv: String): ByteArray? = runCatching {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            key(),
+            GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)),
+        )
+        cipher.doFinal(Base64.decode(value, Base64.NO_WRAP))
+    }.getOrNull()
+
+    private fun key(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(
+                KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build(),
+            )
+            generateKey()
+        }
+    }
+
+    private companion object {
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+    }
+}
