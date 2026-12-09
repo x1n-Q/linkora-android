@@ -53,17 +53,21 @@ class PcControlReadOnlySource(
     private val appContext = context.applicationContext
     private val telemetry = PhoneTelemetryCollector(appContext)
     private val inspector = PcControlCallerInspector(appContext)
+    private val v2RuntimeBridge = PcControlV2RuntimeBridge(appContext)
 
     fun snapshot(nowMs: Long): PcControlSnapshot {
         val node = NodeRuntimeStatus.state.value
         val php = PhpRuntimeStatus.state.value
         val database = MariaDbRuntimeStatus.state.value
+        val valkey = top.linkora.mobile.valkey.ValkeyRuntimeStatus.state.value
         val staticRunning = ProjectServerService.running.value
         val tunnelState = TunnelConnectorStatus.state.value
 
         val nodeInspection = runCatching { RuntimePacks.inspectNode(appContext) }.getOrNull()
         val phpInspection = runCatching { RuntimePacks.inspectPhp(appContext) }.getOrNull()
         val mariaDbInspection = runCatching { RuntimePacks.inspectMariaDb(appContext) }.getOrNull()
+        val sqliteInspection = runCatching { RuntimePacks.inspectSqlite(appContext) }.getOrNull()
+        val valkeyInspection = runCatching { RuntimePacks.inspectValkey(appContext) }.getOrNull()
         val connectorInspection = runCatching { RuntimePacks.inspectConnector(appContext) }.getOrNull()
 
         val hostingAccess = runCatching { HostingSettings(appContext).read() }
@@ -115,6 +119,8 @@ class PcControlReadOnlySource(
             listenerState = view.state,
             listenerAddress = listener.address,
             tunnelState = tunnelState,
+            valkeyInstalled = valkeyInspection?.state == RuntimePackState.Ready,
+            valkeyRunning = valkey.isRunning,
         )
         val memory = telemetry.memory()
         val battery = telemetry.battery()
@@ -214,6 +220,32 @@ class PcControlReadOnlySource(
                 port = if (database.isRunning) MariaDbCredentialStore.PORT else null,
             ),
             buildPackRuntime(
+                id = "sqlite",
+                displayName = "SQLite",
+                defaultVersion = RuntimePacks.Sqlite.runtimeVersion,
+                inspection = sqliteInspection,
+                idlePhase = true,
+                runtimePhase = if (sqliteInspection?.state == RuntimePackState.Ready) "Ready" else "Missing",
+                runtimeMessage = sqliteInspection?.message ?: "SQLite is not installed.",
+                running = false,
+                uptimeSeconds = null,
+                memoryMb = null,
+                port = null,
+            ),
+            buildPackRuntime(
+                id = "valkey",
+                displayName = "Valkey",
+                defaultVersion = top.linkora.mobile.valkey.ValkeyBinary.VERSION,
+                inspection = valkeyInspection,
+                idlePhase = valkey.phase == top.linkora.mobile.valkey.ValkeyRuntimePhase.Idle,
+                runtimePhase = valkey.phase.name,
+                runtimeMessage = valkey.message,
+                running = valkey.isRunning,
+                uptimeSeconds = valkey.uptimeSeconds,
+                memoryMb = valkey.memoryMb,
+                port = if (valkey.isRunning) top.linkora.mobile.valkey.ValkeyCredentialStore.PORT else null,
+            ),
+            buildPackRuntime(
                 id = "connector",
                 displayName = "Cloudflare Connector",
                 defaultVersion = connectorInspection?.spec?.runtimeVersion,
@@ -240,13 +272,14 @@ class PcControlReadOnlySource(
                     ?.rssKb?.let { it / 1024L },
                 port = null,
             ),
-        )
+        ) + runCatching { v2RuntimeBridge.discoverRuntimeStatuses() }.getOrDefault(emptyList())
 
         val logs = buildList {
             ProjectServerService.logs.value.forEach { add(PcControlLogLine("static", it)) }
             node.logs.forEach { add(PcControlLogLine("node", it)) }
             php.logs.forEach { add(PcControlLogLine("php", it)) }
             database.logs.forEach { add(PcControlLogLine("database", it)) }
+            valkey.logs.forEach { add(PcControlLogLine("valkey", it)) }
             TunnelConnectorStatus.logs.value.forEach { add(PcControlLogLine("connector", it)) }
         }
         val boundedLogs = logs.takeLast(PcControlTransport.MAX_LOG_LINES * 2)
