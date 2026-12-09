@@ -1,28 +1,75 @@
 package top.linkora.runtime.python
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsController
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import top.linkora.module.contract.ILinkoraRuntime
 import top.linkora.module.contract.LinkoraModuleWire
 import top.linkora.module.contract.LinkoraPlatformContract
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class PythonRuntimeActivity : Activity() {
+    private data class StoredScript(val id: String, val name: String, val sizeBytes: Long)
+
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "python-ui-worker").apply { isDaemon = true }
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
     private var runtime: ILinkoraRuntime? = null
     private var bound = false
-    private lateinit var statusView: TextView
+    private var processRunning = false
+    private var hasStoredScript = false
+    private var storedScripts: List<StoredScript> = emptyList()
+    private var lastScriptsSignature = ""
+    private var lastRunStartedAtMs: Long? = null
+    private var lastRunDurationMs: Long? = null
+    private var argsExpanded = false
+    private var lastLogText = ""
+    private var darkMode = false
+    private var themePref = THEME_SYSTEM
+    private lateinit var palette: RuntimePalette
+
+    private lateinit var badgeView: TextView
+    private lateinit var themeButton: TextView
+    private lateinit var scriptTitleView: TextView
+    private lateinit var messageView: TextView
+    private lateinit var argsToggleView: TextView
+    private lateinit var argsInputView: EditText
+    private lateinit var recentHeaderView: TextView
+    private lateinit var recentCardView: LinearLayout
+    private lateinit var logScrollView: ScrollView
     private lateinit var logView: TextView
+    private lateinit var copyLogButton: TextView
+    private lateinit var chooseButton: Button
+    private lateinit var runLastButton: Button
+    private lateinit var stopButton: Button
+    private lateinit var refreshButton: Button
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -32,28 +79,47 @@ class PythonRuntimeActivity : Activity() {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             runtime = null
-            statusView.text = "Runtime disconnected"
+            runOnUiThread {
+                processRunning = false
+                setBadge("Disconnected", STATE_MUTED)
+                messageView.text = "Service disconnected."
+                updateControlStates()
+            }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Python Runtime"
+        themePref = readThemePreference()
+        darkMode = resolveDarkMode(themePref)
+        palette = if (darkMode) DARK_PALETTE else LIGHT_PALETTE
+        title = "Python"
         setContentView(buildContent())
+        configureSystemBars()
     }
 
     override fun onStart() {
         super.onStart()
         val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION).setPackage(packageName)
         bound = bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        if (!bound) statusView.text = "Could not connect to the runtime service."
+        if (!bound) {
+            setBadge("Failed", STATE_ERROR)
+            messageView.text = "Service unavailable."
+            updateControlStates()
+        }
     }
 
     override fun onStop() {
+        mainHandler.removeCallbacksAndMessages(null)
         if (bound) unbindService(connection)
         bound = false
         runtime = null
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
     }
 
     @Deprecated("Use the document picker provided by Android")
@@ -64,12 +130,16 @@ class PythonRuntimeActivity : Activity() {
         runCatching {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        lastRunStartedAtMs = System.currentTimeMillis()
+        lastRunDurationMs = null
         val intent = Intent(this, PythonRuntimeService::class.java)
             .setAction(PythonRuntimeService.ACTION_RUN_SCRIPT)
             .setData(uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startRuntimeService(intent)
-        statusView.text = "Importing Python script and starting CPython..."
+        setBadge("Starting", STATE_ACCENT)
+        messageView.text = "Starting script..."
+        scheduleAutoRefresh()
     }
 
     private fun buildContent(): android.view.View {
