@@ -26,6 +26,7 @@ object PcControlTransport {
     const val MAX_HEADER_BYTES = 4_096
     const val MAX_BODY_BYTES = 192 * 1_024
     const val MAX_RESPONSE_BYTES = 49_152
+    const val MAX_BUNDLED_ASSET_BYTES = 512 * 1_024
     const val MAX_CONCURRENT_CONNECTIONS = 8
     const val SOCKET_TIMEOUT_MS = 5_000
     const val MAX_PATH_CHARS = 128
@@ -57,6 +58,12 @@ object PcControlTransport {
 
     /** Length of the public session id handed to the extension in Phase 2. */
     const val SESSION_ID_CHARS = 22
+
+    /** Per-client browser/API session bounds for the phone-hosted LAN panel. */
+    const val HEADER_PANEL_SESSION = "x-linkora-session"
+    const val PANEL_SESSION_TTL_MS = 8L * 60L * 60L * 1_000L
+    const val MAX_PANEL_SESSIONS = 8
+    const val MAX_RETAINED_REVOKED_SESSIONS = 16
 }
 
 object PcControlPaths {
@@ -73,6 +80,11 @@ object PcControlPaths {
     const val DEVICES = "/v1/devices"
     const val SETTINGS = "/v1/settings"
 
+    /** Per-client pairing and session endpoints for the LAN panel. */
+    const val PANEL_AUTH_STATUS = "/v1/panel/auth/status"
+    const val PANEL_AUTH_PAIR = "/v1/panel/auth/pair"
+    const val PANEL_AUTH_LOGOUT = "/v1/panel/auth/logout"
+
     /** Source-file upload used only by the signed phone-hosted panel. */
     const val PANEL_PROJECT_FILE = "/v1/panel/projects/file"
 
@@ -83,6 +95,13 @@ object PcControlPaths {
     const val PANEL_DATABASE_TABLES = "/v1/panel/database/tables"
     const val PANEL_DATABASE_TABLE = "/v1/panel/database/table"
     const val PANEL_DATABASE_IMPORT = "/v1/panel/database/import"
+    const val PANEL_SQLITE_DATABASES = "/v1/panel/sqlite/databases"
+    const val PANEL_SQLITE_CREATE = "/v1/panel/sqlite/create"
+    const val PANEL_SQLITE_TABLES = "/v1/panel/sqlite/tables"
+    const val PANEL_SQLITE_TABLE = "/v1/panel/sqlite/table"
+    const val PANEL_SQLITE_QUERY = "/v1/panel/sqlite/query"
+    const val PANEL_SQLITE_IMPORT = "/v1/panel/sqlite/import"
+    const val PANEL_SQLITE_BACKUPS = "/v1/panel/sqlite/backups"
     const val PANEL_SNAPSHOT = "/v1/panel/snapshot"
     const val PANEL_ACCOUNT = "/v1/panel/account"
     const val PANEL_ACCOUNT_DEVICE_START = "/v1/panel/account/device/start"
@@ -91,22 +110,40 @@ object PcControlPaths {
     const val PANEL_PUBLISH_CLAIM = "/v1/panel/publish/claim"
     const val PANEL_PUBLISH_CONNECT = "/v1/panel/publish/connect"
     const val PANEL_PUBLISH_STOP = "/v1/panel/publish/stop"
+    const val PANEL_V2_RUNTIME_ACTION = "/v1/panel/v2/runtime/action"
+    const val PANEL_VALKEY_ACTION = "/v1/panel/valkey/action"
 
     val PANEL_POST = setOf(
+        PANEL_AUTH_PAIR,
+        PANEL_AUTH_LOGOUT,
         PANEL_PROJECT_FILE,
         PANEL_PROJECT_ACTIVATE,
         PANEL_PROJECT_RENAME,
         PANEL_DATABASE_TABLE,
         PANEL_DATABASE_IMPORT,
+        PANEL_SQLITE_DATABASES,
+        PANEL_SQLITE_CREATE,
+        PANEL_SQLITE_TABLES,
+        PANEL_SQLITE_TABLE,
+        PANEL_SQLITE_QUERY,
+        PANEL_SQLITE_IMPORT,
+        PANEL_SQLITE_BACKUPS,
         PANEL_ACCOUNT_DEVICE_START,
         PANEL_ACCOUNT_DEVICE_POLL,
         PANEL_ACCOUNT_SIGN_OUT,
         PANEL_PUBLISH_CLAIM,
         PANEL_PUBLISH_CONNECT,
         PANEL_PUBLISH_STOP,
+        PANEL_V2_RUNTIME_ACTION,
+        PANEL_VALKEY_ACTION,
     )
 
-    val PANEL_ALL = PANEL_POST + setOf(PANEL_SNAPSHOT, PANEL_ACCOUNT, PANEL_DATABASE_TABLES)
+    val PANEL_ALL = PANEL_POST + setOf(
+        PANEL_AUTH_STATUS,
+        PANEL_SNAPSHOT,
+        PANEL_ACCOUNT,
+        PANEL_DATABASE_TABLES,
+    )
 
     /**
      * Management endpoints. Each one is a fixed action on the active project
