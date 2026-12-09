@@ -120,3 +120,119 @@ object SqliteSqlImporter {
         var executed = 0
         var skipped = 0
 
+        output.write("PRAGMA foreign_keys = OFF;\n")
+        output.write("BEGIN IMMEDIATE;\n")
+        for (drop in dropStatements) {
+            output.write(drop)
+            if (!drop.endsWith(';')) output.write(";")
+            output.write("\n")
+        }
+
+        readStatements(input) { rawStatement ->
+            if (rawStatement.lineSequence().any { it.trimStart().startsWith('.') }) {
+                throw SqlitePolicyException("SQLite CLI dot-commands are disabled during SQL import.")
+            }
+            val words = extractWordsAndCalls(rawStatement)
+            if (words.isEmpty()) {
+                return@readStatements
+            }
+            validateImportStatementSafety(words)
+
+            val collapsed = words.joinToString(" ") { it.text.uppercase(Locale.US) }
+            if (collapsed in TRANSACTION_WRAPPERS) {
+                skipped += 1
+                return@readStatements
+            }
+            if (words[0].text.equals("PRAGMA", ignoreCase = true) &&
+                words.getOrNull(1)?.text.equals("FOREIGN_KEYS", ignoreCase = true)
+            ) {
+                skipped += 1
+                return@readStatements
+            }
+
+            if (executed >= MAX_STATEMENTS) {
+                throw SqlitePolicyException("The SQL file exceeds the $MAX_STATEMENTS statement limit.")
+            }
+            output.write(rawStatement)
+            output.write(";\n")
+            executed += 1
+        }
+
+        if (executed == 0 && dropStatements.isEmpty()) {
+            throw SqliteQueryException("The selected .sql file contains no SQL statements to import.")
+        }
+
+        output.write("COMMIT;\n")
+        output.write("PRAGMA foreign_keys = ON;\n")
+        output.flush()
+        return SqlitePreparedImportStats(statements = executed, skippedStatements = skipped)
+    }
+
+    private fun validateImportStatementSafety(tokens: List<WordToken>) {
+        for (index in tokens.indices) {
+            val upper = tokens[index].text.uppercase(Locale.US)
+            if (upper == "ATTACH" || upper == "DETACH") {
+                throw SqlitePolicyException("ATTACH and DETACH are disabled during SQL import.")
+            }
+            if (upper == "LOAD_EXTENSION" && tokens[index].followedByParen) {
+                throw SqlitePolicyException("load_extension is disabled during SQL import.")
+            }
+            if (upper == "VACUUM") {
+                val hasInto = tokens.drop(index + 1).any { it.text.equals("INTO", ignoreCase = true) }
+                if (hasInto) {
+                    throw SqlitePolicyException("VACUUM INTO is disabled during SQL import.")
+                }
+            }
+            if (upper == "PRAGMA") {
+                val target = tokens.getOrNull(index + 1)?.text?.uppercase(Locale.US)
+                if (target == "WRITABLE_SCHEMA") {
+                    throw SqlitePolicyException("PRAGMA writable_schema is disabled during SQL import.")
+                }
+            }
+        }
+    }
+
+    /**
+     * Streams SQL statements from [reader], respecting SQLite string/identifier
+     * quoting (`''`, `""`, `` `` ``, `[...]`), `--` and `/* ... */` comments,
+     * and `CREATE TRIGGER ... BEGIN ... END;` compound bodies.
+     */
+    internal fun readStatements(reader: Reader, consume: (String) -> Unit) {
+        val buffered = if (reader is BufferedReader) reader else BufferedReader(reader)
+        val input = PushbackReader(buffered, 2)
+        val statement = StringBuilder()
+        var quote: Char? = null
+        var inBracket = false
+        var lineComment = false
+        var blockComment = false
+        var seenFirstLine = false
+
+        // Track CREATE [TEMP|TEMPORARY] TRIGGER ... BEGIN ... END;
+        val headWords = mutableListOf<String>()
+        val currentWord = StringBuilder()
+        var inTriggerHeader = false
+        var triggerDepth = 0
+
+        fun flushWord() {
+            if (currentWord.isEmpty()) return
+            val upper = currentWord.toString().uppercase(Locale.US)
+            currentWord.setLength(0)
+            if (headWords.size < 4) {
+                headWords += upper
+                if ((headWords.size >= 2 && headWords[0] == "CREATE" && headWords[1] == "TRIGGER") ||
+                    (headWords.size >= 3 && headWords[0] == "CREATE" &&
+                        (headWords[1] == "TEMP" || headWords[1] == "TEMPORARY") &&
+                        headWords[2] == "TRIGGER")
+                ) {
+                    inTriggerHeader = true
+                }
+            }
+            if (inTriggerHeader) {
+                when (upper) {
+                    "BEGIN" -> triggerDepth += 1
+                    "CASE" -> if (triggerDepth > 0) triggerDepth += 1
+                    "END" -> if (triggerDepth > 0) triggerDepth -= 1
+                }
+            }
+        }
+
