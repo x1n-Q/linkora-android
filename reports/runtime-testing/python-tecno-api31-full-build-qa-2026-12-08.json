@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-08T13:54:26+00:00",
+  "framework": "Linkora Runtime Device Tests",
+  "build": {
+    "status": "passed",
+    "tasks": [
+      ":app:assembleRuntimeQa",
+      ":app:assembleRuntimeQaAndroidTest"
+    ],
+    "exitCode": 0,
+    "logTail": "e forked. For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.\nDaemon will be stopped at the end of the build \n> Task :runtime-python:preBuild UP-TO-DATE\n> Task :runtime-python:preQaBuild UP-TO-DATE\n> Task :runtime-python:mergeQaNativeDebugMetadata NO-SOURCE\n> Task :module-contract:preBuild UP-TO-DATE\n> Task :module-contract:preDebugBuild UP-TO-DATE\n> Task :module-contract:compileDebugAidl UP-TO-DATE\n> Task :module-contract:generateDebugResources UP-TO-DATE\n> Task :module-contract:packageDebugResources UP-TO-DATE\n> Task :module-contract:processDebugNavigationResources UP-TO-DATE\n> Task :module-contract:parseDebugLocalResources UP-TO-DATE\n> Task :module-contract:generateDebugRFile UP-TO-DATE\n> Task :module-contract:compileDebugKotlin UP-TO-DATE\n> Task :module-contract:javaPreCompileDebug UP-TO-DATE\n> Task :module-contract:compileDebugJavaWithJavac UP-TO-DATE\n> Task :module-contract:bundleLibCompileToJarDebug UP-TO-DATE\n> Task :runtime-python:generateQaBuildConfig UP-TO-DATE\n> Task :runtime-python:generateQaResources UP-TO-DATE\n> Task :runtime-python:packageQaResources UP-TO-DATE\n> Task :runtime-python:processQaNavigationResources UP-TO-DATE\n> Task :runtime-python:parseQaLocalResources UP-TO-DATE\n> Task :runtime-python:generateQaRFile UP-TO-DATE\n> Task :runtime-python:compileQaKotlin UP-TO-DATE\n> Task :runtime-python:javaPreCompileQa UP-TO-DATE\n> Task :runtime-python:compileQaJavaWithJavac UP-TO-DATE\n> Task :module-contract:generateDebugAssets UP-TO-DATE\n> Task :module-contract:mergeDebugAssets UP-TO-DATE\n> Task :runtime-python:generateQaAssets UP-TO-DATE\n> Task :runtime-python:mergeQaAssets UP-TO-DATE\n> Task :runtime-python:compressQaAssets UP-TO-DATE\n> Task :runtime-python:generateQaGlobalSynthetics UP-TO-DATE\n> Task :runtime-python:checkQaDuplicateClasses UP-TO-DATE\n> Task :runtime-python:desugarQaFileDependencies UP-TO-DATE\n> Task :runtime-python:mergeExtDexQa UP-TO-DATE\n> Task :module-contract:bundleLibRuntimeToDirDebug UP-TO-DATE\n> Task :module-contract:mapDebugSourceSetPaths UP-TO-DATE\n> Task :module-contract:compileDebugLibraryResources UP-TO-DATE\n> Task :module-contract:writeDebugAarMetadata UP-TO-DATE\n> Task :runtime-python:mergeLibDexQa UP-TO-DATE\n> Task :runtime-python:checkQaAarMetadata UP-TO-DATE\n> Task :runtime-python:mapQaSourceSetPaths UP-TO-DATE\n> Task :runtime-python:compileQaNavigationResources UP-TO-DATE\n> Task :runtime-python:mergeQaResources UP-TO-DATE\n> Task :runtime-python:createQaCompatibleScreenManifests UP-TO-DATE\n> Task :module-contract:extractDeepLinksDebug UP-TO-DATE\n> Task :module-contract:processDebugManifest UP-TO-DATE\n> Task :runtime-python:extractDeepLinksQa UP-TO-DATE\n> Task :runtime-python:processQaMainManifest UP-TO-DATE\n> Task :runtime-python:processQaManifest UP-TO-DATE\n> Task :runtime-python:processQaManifestForPackage UP-TO-DATE\n> Task :runtime-python:processQaResources UP-TO-DATE\n> Task :runtime-python:dexBuilderQa UP-TO-DATE\n> Task :runtime-python:mergeProjectDexQa UP-TO-DATE\n> Task :module-contract:processDebugJavaRes UP-TO-DATE\n> Task :runtime-python:processQaJavaRes UP-TO-DATE\n> Task :runtime-python:mergeQaJavaResource UP-TO-DATE\n> Task :module-contract:mergeDebugJniLibFolders UP-TO-DATE\n> Task :module-contract:mergeDebugNativeLibs NO-SOURCE\n> Task :module-contract:copyDebugJniLibsProjectOnly UP-TO-DATE\n> Task :runtime-python:mergeQaJniLibFolders UP-TO-DATE\n> Task :runtime-python:mergeQaNativeLibs UP-TO-DATE\n> Task :runtime-python:stripQaDebugSymbols UP-TO-DATE\n> Task :runtime-python:validateSigningQa UP-TO-DATE\n> Task :runtime-python:writeQaAppMetadata UP-TO-DATE\n> Task :runtime-python:writeQaSigningConfigVersions UP-TO-DATE\n> Task :runtime-python:packageQa UP-TO-DATE\n> Task :runtime-python:createQaApkListingFileRedirect UP-TO-DATE\n> Task :runtime-python:assembleQa UP-TO-DATE\n\nBUILD SUCCESSFUL in 12s\n58 actionable tasks: 58 up-to-date\nConsider enabling configuration cache to speed up this build: https://docs.gradle.org/9.6.0/userguide/configuration_cache_enabling.html\nPython Binder APK verified: top.linkora.runtime.python.qa 3.14.10 (3.14.10-1-qa), 60 native libraries, API 26+\nCPython launcher SHA-256: 89f064e4de4952de848f8c81980b23b38b9c82b2f4303bee71ac6d6b4179be50\nStdlib archive SHA-256: a53d7fd435ee9b2160bc5d3a53e1556df3577d4f76589466e4265fdd2d8f77ac\nTo honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.\nDaemon will be stopped at the end of the build \n> Task :runtime-python:preBuild UP-TO-DATE\n> Task :runtime-python:preRuntimeQaBuild UP-TO-DATE\n> Task :runtime-python:mergeRuntimeQaNativeDebugMetadata NO-SOURCE\n> Task :module-contract:preBuild UP-TO-DATE\n> Task :module-contract:preDebugBuild UP-TO-DATE\n> Task :module-contract:compileDebugAidl UP-TO-DATE\n> Task :module-contract:generateDebugResources UP-TO-DATE\n> Task :module-contract:packageDebugResources UP-TO-DATE\n> Task :module-contract:processDebugNavigationResources UP-TO-DATE\n> Task :module-contract:parseDebugLocalResources UP-TO-DATE\n> Task :module-contract:generateDebugRFile UP-TO-DATE\n> Task :module-contract:compileDebugKotlin UP-TO-DATE\n> Task :module-contract:javaPreCompileDebug UP-TO-DATE\n> Task :module-contract:compileDebugJavaWithJavac UP-TO-DATE\n> Task :module-contract:bundleLibCompileToJarDebug UP-TO-DATE\n> Task :runtime-python:generateRuntimeQaBuildConfig\n> Task :runtime-python:generateRuntimeQaResources UP-TO-DATE\n> Task :runtime-python:packageRuntimeQaResources UP-TO-DATE\n> Task :runtime-python:processRuntimeQaNavigationResources UP-TO-DATE\n> Task :runtime-python:parseRuntimeQaLocalResources UP-TO-DATE\n> Task :runtime-python:generateRuntimeQaRFile UP-TO-DATE\n> Task :runtime-python:javaPreCompileRuntimeQa UP-TO-DATE\n> Task :module-contract:generateDebugAssets UP-TO-DATE\n> Task :module-contract:mergeDebugAssets UP-TO-DATE\n> Task :runtime-python:generateRuntimeQaAssets UP-TO-DATE\n> Task :runtime-python:mergeRuntimeQaAssets\n> Task :runtime-python:generateRuntimeQaGlobalSynthetics UP-TO-DATE\n> Task :runtime-python:checkRuntimeQaDuplicateClasses UP-TO-DATE\n> Task :runtime-python:desugarRuntimeQaFileDependencies UP-TO-DATE\n> Task :runtime-python:mergeExtDexRuntimeQa UP-TO-DATE\n> Task :module-contract:bundleLibRuntimeToDirDebug UP-TO-DATE\n> Task :module-contract:mapDebugSourceSetPaths UP-TO-DATE\n> Task :module-contract:compileDebugLibraryResources UP-TO-DATE\n> Task :module-contract:writeDebugAarMetadata UP-TO-DATE\n> Task :runtime-python:mergeLibDexRuntimeQa UP-TO-DATE\n> Task :runtime-python:checkRuntimeQaAarMetadata UP-TO-DATE\n> Task :runtime-python:mapRuntimeQaSourceSetPaths UP-TO-DATE\n> Task :runtime-python:compileRuntimeQaNavigationResources UP-TO-DATE\n> Task :runtime-python:mergeRuntimeQaResources UP-TO-DATE\n> Task :runtime-python:createRuntimeQaCompatibleScreenManifests UP-TO-DATE\n> Task :module-contract:extractDeepLinksDebug UP-TO-DATE\n> Task :module-contract:processDebugManifest UP-TO-DATE\n> Task :runtime-python:extractDeepLinksRuntimeQa UP-TO-DATE\n> Task :runtime-python:processRuntimeQaMainManifest UP-TO-DATE\n> Task :runtime-python:processRuntimeQaManifest UP-TO-DATE\n> Task :runtime-python:processRuntimeQaManifestForPackage UP-TO-DATE\n> Task :runtime-python:processRuntimeQaResources UP-TO-DATE\n> Task :runtime-python:compressRuntimeQaAssets\n> Task :module-contract:processDebugJavaRes UP-TO-DATE\n> Task :module-contract:mergeDebugJniLibFolders UP-TO-DATE\n> Task :module-contract:mergeDebugNativeLibs NO-SOURCE\n> Task :module-contract:copyDebugJniLibsProjectOnly UP-TO-DATE\n> Task :runtime-python:mergeRuntimeQaJniLibFolders\n> Task :runtime-python:validateSigningRuntimeQa UP-TO-DATE\n> Task :runtime-python:writeRuntimeQaAppMetadata UP-TO-DATE\n> Task :runtime-python:writeRuntimeQaSigningConfigVersions UP-TO-DATE\n> Task :runtime-python:mergeRuntimeQaNativeLibs\n> Task :runtime-python:stripRuntimeQaDebugSymbols\n> Task :runtime-python:compileRuntimeQaKotlin\n> Task :runtime-python:compileRuntimeQaJavaWithJavac\n> Task :runtime-python:dexBuilderRuntimeQa\n> Task :runtime-python:processRuntimeQaJavaRes UP-TO-DATE\n> Task :runtime-python:mergeRuntimeQaJavaResource UP-TO-DATE\n> Task :runtime-python:mergeProjectDexRuntimeQa\n> Task :runtime-python:packageRuntimeQa\n> Task :runtime-python:createRuntimeQaApkListingFileRedirect UP-TO-DATE\n> Task :runtime-python:assembleRuntimeQa\n\nBUILD SUCCESSFUL in 27s\n58 actionable tasks: 11 executed, 47 up-to-date\nConsider enabling configuration cache to speed up this build: https://docs.gradle.org/9.6.0/userguide/configuration_cache_enabling.html\nPython Binder APK verified: top.linkora.runtime.python.runtimeqa 3.14.10 (3.14.10-1-runtime-qa), 60 native libraries, API 26+\nCPython launcher SHA-256: 89f064e4de4952de848f8c81980b23b38b9c82b2f4303bee71ac6d6b4179be50\nStdlib archive SHA-256: a53d7fd435ee9b2160bc5d3a53e1556df3577d4f76589466e4265fdd2d8f77ac\nRunning regression: bash scripts/test-python-runtime.sh\nRuntime build config and compatibility patch digests verified.\nPython Binder APK verified: top.linkora.runtime.python 3.14.10 (3.14.10-1), 60 native libraries, API 26+\nCPython launcher SHA-256: 89f064e4de4952de848f8c81980b23b38b9c82b2f4303bee71ac6d6b4179be50\nStdlib archive SHA-256: a53d7fd435ee9b2160bc5d3a53e1556df3577d4f76589466e4265fdd2d8f77ac\nPython host packaging regressions passed. Android execution remains a separate device-test stage.\nVerified candidate APK: /home/xinq/Projects/linkora-runtime-qa/runtime-python/build/outputs/apk/debug/runtime-python-debug.apk\nCandidate native payload SHA-256: 89f064e4de4952de848f8c81980b23b38b9c82b2f4303bee71ac6d6b4179be50  /mnt/Storage/linkora-runtime-builds/candidate-python.NeF2Yj/runtime-payloads/python/jniLibs/arm64-v8a/libpython_runtime.so\nThe candidate was built from an isolated payload directory; checked-in runtime binaries were not changed.\nOK: /mnt/Storage/linkora-runtime-builds/python-3.14.10/downloads/Python-3.14.10.tar.xz\nWARNING: A restricted method in java.lang.System has been called\nWARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/home/xinq/Android/Sdk/build-tools/36.0.0/lib/apksigner.jar)\nWARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module\nWARNING: Restricted methods will be blocked in a future release unless native access is enabled\n\nWARNING: A restricted method in java.lang.System has been called\nWARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/home/xinq/Android/Sdk/build-tools/36.0.0/lib/apksigner.jar)\nWARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module\nWARNING: Restricted methods will be blocked in a future release unless native access is enabled\n\nWARNING: A restricted method in java.lang.System has been called\nWARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/home/xinq/Android/Sdk/build-tools/36.0.0/lib/apksigner.jar)\nWARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module\nWARNING: Restricted methods will be blocked in a future release unless native access is enabled\n\n.....\n----------------------------------------------------------------------\nRan 5 tests in 0.013s\n\nOK\n......\n----------------------------------------------------------------------\nRan 6 tests in 0.004s\n\nOK\nWARNING: A restricted method in java.lang.System has been called\nWARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/home/xinq/Android/Sdk/build-tools/36.0.0/lib/apksigner.jar)\nWARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module\nWARNING: Restricted methods will be blocked in a future release unless native access is enabled\n\n",
+    "candidatePipeline": {
+      "runtime": "python",
+      "status": "passed",
+      "stages": [
+        "native-build-start",
+        "native-build-pass",
+        "apk-packaging-start",
+        "apk-packaging-pass",
+        "apk-verification-start",
+        "qa-apk-packaging-start",
+        "qa-apk-packaging-pass",
+        "qa-apk-verification-pass",
+        "device-qa-apk-packaging-start",
+        "device-qa-apk-packaging-pass",
+        "device-qa-apk-verification-pass",
+        "apk-verification-pass",
+        "regression-tests-start",
+        "regression-tests-pass",
+        "candidate-pass"
+      ],
+      "nativeCompilation": "passed",
+      "upstreamArtifactVerification": "not_applicable",
+      "apkPackaging": "passed",
+      "apkVerification": "passed",
+      "regressionTests": "passed",
+      "deviceVariantTask": ":runtime-python:assembleRuntimeQa",
+      "deviceVariantPackaging": "passed",
+      "deviceVariantVerification": "passed"
+    }
+  },
+  "profile": "python",
+  "runtimeModel": "binder_module",
+  "devices": [
+    {
+      "serial": "adb-0899237324000471-YlFOjM._adb-tls-connect._tcp",
+      "type": "physical",
+      "manufacturer": "TECNO",
+      "model": "TECNO LG7n",
+      "device": "TECNO-LG7n",
+      "androidRelease": "12",
+      "apiLevel": 31,
+      "status": "passed",
+      "readiness": {
+        "status": "passed",
+        "bootCompleted": true,
+        "packageManagerService": "ready"
+      },
+      "checks": {
+        "apkInstallation": {
+          "status": "passed",
+          "hostAction": "fresh_install",
+          "runtimeAction": "fresh_install",
+          "runtimePackage": "top.linkora.runtime.python.runtimeqa",
+          "runtimeVersionCode": 1,
+          "runtimeVersionName": "3.14.10-1-runtime-qa"
+        },
+        "upgrade": {
+          "status": "not_applicable",
+          "reason": "A version upgrade is only exercised when replacing a different installed runtime with a higher versionCode.",
+          "previousVersionCode": null,
+          "candidateVersionCode": null
+        },
+        "discoveryAndHandshake": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "packDiscoveryAndIntegrity": {
+          "status": "not_applicable",
+          "reason": "This runtime is an independently installed Binder provider, not a code-free pack."
+        },
+        "officialPackTrust": {
+          "status": "not_applicable",
+          "reason": "Core release trust inspection applies to code-free runtime packs, not Binder providers."
+        },
+        "coreExecution": {
+          "status": "not_applicable",
+          "reason": "This runtime executes in its independent provider process, not through a Core runtime pack."
+        },
+        "execution": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "processLifecycle": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "filesystemIsolation": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "filesystemAccess": {
+          "status": "not_applicable",
+          "reason": "Filesystem access is asserted as isolation for this Binder provider."
+        },
+        "networking": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "persistence": {
+          "status": "passed",
+          "statusCode": 0,
+          "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+          "stack": null,
+          "stream": "."
+        },
+        "resourceConsumption": {
+          "status": "passed",
+          "pssStatus": "passed",
+          "cpuStatus": "passed",
+          "cpuReason": null,
+          "sampleCount": 3,
+          "peakPssKb": 92281,
+          "minimumPssKb": 82388,
+          "cpuTimeTicksDelta": 41,
+          "cpuTimeTicksDeltaByPid": {
+            "23225": 41
+          },
+          "cpuTimeDeltaScope": "Observed intervals per PID across the complete instrumentation run, not operation-only CPU time.",
+          "processScope": "independent Binder provider process",
+          "samples": [
+            {
+              "pid": 22704,
+              "processRole": "binder_provider",
+              "pssKb": 91918,
+              "cpuTicks": 245,
+              "sampledAt": "2026-12-08T13:56:21+00:00"
+            },
+            {
+              "pid": 23225,
+              "processRole": "binder_provider",
+              "pssKb": 82388,
+              "cpuTicks": 182,
+              "sampledAt": "2026-12-08T13:56:26+00:00"
+            },
+            {
+              "pid": 23225,
+              "processRole": "binder_provider",
+              "pssKb": 92281,
+              "cpuTicks": 223,
+              "sampledAt": "2026-12-08T13:56:27+00:00"
+            }
+          ]
+        },
+        "instrumentation": {
+          "status": "passed",
+          "totalTestCount": 7,
+          "completedTestCount": 7,
+          "passedTestCount": 7,
+          "skippedTestCount": 0,
+          "failedTestCount": 0,
+          "passedTests": [
+            "installedPackageIsDiscoveredAndCompletesProtocolHandshake",
+            "providerCanBeReactivatedAndReboundAfterProcessStop",
+            "pythonPrivateFilesSurviveRuntimeProcessRestart",
+            "pythonRuntimeImportsStandardLibraryAndRunsUserScript",
+            "pythonRuntimeServesLoopbackHttpFromItsOwnProcess",
+            "runtimeExecutionAndStatusRespondWithinContractLimits",
+            "runtimePrivateFilesystemIsNotReadableByTheHost"
+          ],
+          "skippedTests": [],
+          "failedTests": [],
+          "testResults": {
+            "installedPackageIsDiscoveredAndCompletesProtocolHandshake": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            },
+            "providerCanBeReactivatedAndReboundAfterProcessStop": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            },
+            "pythonPrivateFilesSurviveRuntimeProcessRestart": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+              "statusCode": 0
+            },
+            "pythonRuntimeImportsStandardLibraryAndRunsUserScript": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+              "statusCode": 0
+            },
+            "pythonRuntimeServesLoopbackHttpFromItsOwnProcess": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.PythonRuntimeDeviceTest",
+              "statusCode": 0
+            },
+            "runtimeExecutionAndStatusRespondWithinContractLimits": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            },
+            "runtimePrivateFilesystemIsNotReadableByTheHost": {
+              "status": "passed",
+              "class": "top.linkora.mobile.runtime.RuntimeModuleDeviceTest",
+              "statusCode": 0
+            }
+          }
+        }
+      },
+      "logs": {
+        "instrumentation": "INSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\ntop.linkora.mobile.runtime.RuntimeModuleDeviceTest:\nINSTRUMENTATION_STATUS: test=runtimePrivateFilesystemIsNotReadableByTheHost\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=runtimePrivateFilesystemIsNotReadableByTheHost\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=providerCanBeReactivatedAndReboundAfterProcessStop\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=2\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=providerCanBeReactivatedAndReboundAfterProcessStop\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=runtimeExecutionAndStatusRespondWithinContractLimits\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=3\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=runtimeExecutionAndStatusRespondWithinContractLimits\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=installedPackageIsDiscoveredAndCompletesProtocolHandshake\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.RuntimeModuleDeviceTest\nINSTRUMENTATION_STATUS: current=4\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=installedPackageIsDiscoveredAndCompletesProtocolHandshake\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\ntop.linkora.mobile.runtime.PythonRuntimeDeviceTest:\nINSTRUMENTATION_STATUS: test=pythonRuntimeImportsStandardLibraryAndRunsUserScript\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=5\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=pythonRuntimeImportsStandardLibraryAndRunsUserScript\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonRuntimeServesLoopbackHttpFromItsOwnProcess\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=6\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=pythonRuntimeServesLoopbackHttpFromItsOwnProcess\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=\nINSTRUMENTATION_STATUS: test=pythonPrivateFilesSurviveRuntimeProcessRestart\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=top.linkora.mobile.runtime.PythonRuntimeDeviceTest\nINSTRUMENTATION_STATUS: current=7\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=7\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=pythonPrivateFilesSurviveRuntimeProcessRestart\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_RESULT: stream=\n\nTime: 7.726\n\nOK (7 tests)\n\n\nINSTRUMENTATION_CODE: -1\n"
+      },
+      "runtimeArtifact": {
+        "packageName": "top.linkora.runtime.python.runtimeqa",
+        "versionCode": 1,
+        "versionName": "3.14.10-1-runtime-qa",
+        "sha256": "7768485e24938e4646cdffb168ea37f215976d77533a4b571c99db4fd377d48d",
+        "path": "/home/xinq/Projects/linkora-runtime-qa/runtime-python/build/outputs/apk/runtimeQa/runtime-python-runtimeQa.apk",
+        "bytes": 13958444
+      },
+      "hostArtifact": {
+        "packageName": "top.linkora.mobile.runtimeqa",
+        "versionCode": 12,
+        "versionName": "0.7.1-runtime-qa",
+        "sha256": "4e896e006a673b90c7cb65ef5dcd65e7c76683f7844156dae6cb94219e437190",
+        "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/runtimeQa/app-runtimeQa.apk",
+        "bytes": 20556316
+      },
+      "runtimeModel": "binder_module",
+      "executionBoundary": "The runtime implementation runs in its independent Android package process and is called over Binder.",
+      "failureCount": 0,
+      "incompleteChecks": [],
+      "failures": [],
+      "cleanup": {
+        "top.linkora.mobile.runtimeqa.test": "removed_fresh_test_install",
+        "top.linkora.runtime.python.runtimeqa": "removed_fresh_test_install",
+        "top.linkora.mobile.runtimeqa": "removed_fresh_test_install"
+      }
+    }
+  ],
+  "untestedMatrixTargets": [],
+  "summary": {
+    "passedDevices": 1,
+    "failedDevices": 0,
+    "partialDevices": 0,
+    "untestedDevices": 0
+  },
+  "policy": {
+    "productionPackagesAreNeverUninstalled": true,
+    "differentInstalledRuntimeIsNotReplacedWithoutOptIn": true,
+    "originalApksAreRestoredAfterOptInReplacement": true,
+    "devicePassRequiresActualInstrumentation": true
+  },
+  "architectureBoundary": "Independent APK, UID, process, and Binder service; Core calls the provider through the module contract.",
+  "instrumentationArtifact": {
+    "status": "passed",
+    "path": "/home/xinq/Projects/linkora-runtime-qa/app/build/outputs/apk/androidTest/runtimeQa/app-runtimeQa-androidTest.apk",
+    "sha256": "fa7dc784c68daf40810c4d3a55c3e701b5b168565c1389138466201db270c2c5",
+    "verifiedClasses": [
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#installedPackageIsDiscoveredAndCompletesProtocolHandshake",
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#runtimeExecutionAndStatusRespondWithinContractLimits",
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#runtimePrivateFilesystemIsNotReadableByTheHost",
+      "top.linkora.mobile.runtime.RuntimeModuleDeviceTest#providerCanBeReactivatedAndReboundAfterProcessStop",
+      "top.linkora.mobile.runtime.PythonRuntimeDeviceTest"
+    ]
+  },
+  "adb": {
+    "path": "/home/xinq/Android/Sdk/platform-tools/adb",
+    "onlineDeviceCount": 1
+  },
+  "overall": "passed",
+  "deviceValidation": "performed"
+}
