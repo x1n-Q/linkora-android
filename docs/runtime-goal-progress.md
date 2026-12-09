@@ -116,3 +116,109 @@ the QA-build (`BuildConfig.DEBUG`) debug-signed catalog pin, not a
 production-signed Marketplace release; production signing, production catalog
 pins, and Marketplace publication remain open blockers.
 
+## SQLite3 CLI
+
+- **Latest TECNO LG7n sample-project E2E + Gradle verification (2026-12-08):**
+  - **Gradle host tests & compilation:** `./gradlew --no-daemon :pc-control-contract:testDebugUnitTest :pc-control:testQaUnitTest :app:testQaUnitTest :runtime-python:compileDebugKotlin :runtime-python:compileQaKotlin` and `:app:compileReleaseKotlin :pc-control:compileReleaseKotlin :app:assembleQa :app:assembleQaAndroidTest` **PASSED** (`pc-control-contract`: 99/99, `pc-control`: 48/48, `app`: 109/109 incl. `MarketplaceRuntimeBridgeTest`; total 256 JVM tests, 0 failures). `node scripts/test-node-sqlite-compat.js` **PASSED**.
+  - **Real sample-project E2E on TECNO LG7n (corrected per-test parser counts):** Added `SqliteCoreWorkflowDeviceTest#samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd` and ran the backup-and-restore harness (`reports/runtime-testing/sqlite-tecno-api31-sample-project-e2e-2026-12-08.json`, regenerated with the fixed AndroidJUnitRunner `-4` parser): **10 passed / 5 skipped / 0 failed** (`numtests=15`, `16.489s`, PID `7059`, PSS `1,915–1,918 KiB`, `cpuTimeTicksDelta: 0`; `checks.instrumentation.status == "partial"`, `devices[0].status == "partial"`, `overall == "partial"`). The 5 skipped tests ended with `INSTRUMENTATION_STATUS_CODE: -4` (`AssumptionViolatedException` for non-SQLite cross-profile PHP/Bun/Python/network tests). All 10 executed SQLite tests genuinely passed, including `samplePhpProjectSqliteWorkflowAndMarketplaceBridgeWorkEndToEnd` (bundled `starter-php/index.php` via production-signed `top.linkora.runtime.php` (`16954b75...`) -> `linkora.sqlite` (`visits`, 2 rows) -> `SqliteRepository` + `top.linkora.runtime.sqlite` (`ade2f577...`) + verified backup + `MarketplaceRuntimeBridge` / `DatabaseProviderHub` / `catalog-v1.json`). Both `top.linkora.mobile.pccontrolqa` (`f94c2ba4...`) and `.test` (`b7dc6c70...`) were restored by exact hash; `top.linkora.mobile` (`649d7e91...`) was untouched.
+  - **Audit gap noted (not silently ignored):** In `ProjectWorkspaceManager.kt`, when `panelSourceEnabled(ProjectKind.Php | ProjectKind.Node)` is `true`, `preparePhpLaunch()`/`prepareNodeLaunch()` execute in `files/{php,node}/projects/<hash>` while `sqliteWorkspaceDirectory()` points to `files/panel-projects/{php,node}` (starter and tree-URI projects match cleanly).
+- **Latest TECNO LG7n framework QA closeout (2026-12-08):**
+  - **Framework/config/report adapter fix (narrow scope):** Updated
+    `scripts/runtime-device-test-config.json` (`profiles.sqlite.instrumentationClasses`
+    now appends `top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest#coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable`;
+    all other runtime profiles unchanged), `scripts/run_runtime_device_tests.py`
+    (mapped that method to `coreExecution`, prevented `corePhpServiceStartsApprovedRuntimePack`'s
+    `not_applicable` skip from overwriting higher-priority `passed`/`failed`
+    `coreExecution` results, and failed `checks["instrumentation"]` if any
+    unmapped test fails), and `scripts/tests/test_runtime_device_tests.py` (added
+    3 focused tests; `python3 scripts/runtime_build_config.py validate` PASS and
+    `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_*.py'`
+    PASS: `113` tests, `1` skipped, `0` failures). No Core, Marketplace/UI,
+    module-contract, `runtime-build-config.json`, or signing files were edited.
+  - **Device QA execution & machine-readable report:**
+    - Command: `ANDROID_HOME=/mnt/Storage/android-sdk python3 scripts/run_runtime_device_tests.py --profile sqlite --serial adb-0899237324000471-YlFOjM._adb-tls-connect._tcp --no-build --replace-and-restore --expected-device emulator-api31 --expected-device android-api35+ --output reports/runtime-testing/sqlite-tecno-api31-core-execution-2026-12-08.json`
+    - Report: `reports/runtime-testing/sqlite-tecno-api31-core-execution-2026-12-08.json`
+      (SHA-256 `350e1e4bdf2e4426e350061990a264b9b3b6b4989f1bc1f7fb7a9a09d77b4186`;
+      all prior reports including `sqlite-tecno-api31-recheck-2026-12-08.json`
+      preserved untouched).
+    - **Runtime-model boundary (`code_free_runtime_pack`, distinct from `binder_module`):**
+      Binder `discoveryAndHandshake` and `filesystemIsolation` are explicitly
+      `not_applicable`; Core launches `libsqlite3_runtime.so` under the host UID.
+    - **Physical device status — TECNO LG7n (`TECNO-LG7n`, Android 12 / API 31, `arm64-v8a`):**
+      **PASS** (`devices[0].status == "passed"`, `failureCount: 0`,
+      `incompleteChecks: []`, `completedTestCount: 14`, `OK (14 tests)` in
+      `14.39s`): `apkInstallation`, `packDiscoveryAndIntegrity`,
+      `officialPackTrust` (QA-build pin), `coreExecution`
+      (`SqliteCoreWorkflowDeviceTest#coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable`),
+      `execution`, `processLifecycle`, `filesystemAccess`, `persistence`,
+      `resourceConsumption` (2 live child samples for PID `8725`, PSS
+      `1,873–1,882 KiB`, CPU ticks delta `0`), and `instrumentation` all passed.
+    - **Aggregate matrix status:** **PARTIAL** (`overall: "partial"`,
+      `deviceValidation: "performed"`, `passedDevices: 1`, `failedDevices: 0`,
+      `partialDevices: 0`, `untestedDevices: 2`) with `emulator-api31` and
+      `android-api35+` recorded in `untestedMatrixTargets` as `untested`.
+    - **Catalog trust distinction (blocker remains open):** `officialPackTrust`
+      and `coreExecution` passed against the QA host build's `BuildConfig.DEBUG`
+      catalog pin (`ade2f577...`, debug signer `a892cfea...`). Production
+      `release` builds (`BuildConfig.DEBUG == false`) have empty SQLite catalog
+      artifacts and trust only `RELEASE_SIGNER_SHA256` (`30938a07...`); SQLite
+      remains debug-signed, unpublished, not listed in Marketplace, and not
+      marked stable.
+    - **Post-run restoration & safety check (verified):**
+      - `top.linkora.mobile` (production): untouched (`versionCode=11`, `0.7.0`,
+        `lastUpdateTime=2026-11-25 22:11:07`, SHA-256 `649d7e919bac4ec6e8fa955a1b154b2e531e9b530254687821e02e73f8697aab`).
+      - `top.linkora.mobile.pccontrolqa` (isolated QA host): restored by harness
+        to exact original APK SHA-256 `f94c2ba489ec54c163517979fcb60302adf95ccb18da69ed96a86861b9f72aeb`
+        (debug signer `a892cfea...`, `versionCode=11`), app data preserved without clearing.
+      - `top.linkora.runtime.sqlite`: left unchanged (`ade2f57750b7000e14ab1076b1c5eb6aa7200dfec90d96a733a27e8f4179ab41`,
+        `versionCode=1`, `3.54.1-1`, debug signer `a892cfea...`).
+      - `top.linkora.mobile.pccontrolqa.test`: left unchanged (`b7dc6c70a42806db8e83638ab264d6ef9a9e4bca441644f12c79d6d17beff5d8`).
+
+- **Worktree & branch:** `/home/xinq/Projects/linkora-runtime-qa` on branch `codex/runtime-qa-2026-12-07` (pre-existing dirty Marketplace/Project files preserved; MariaDB explorer and remote MariaDB browser behavior preserved untouched; no production signing keys accessed; no Marketplace release registered; no production APK published).
+- **Architecture decision:** Standalone SQLite uses the existing **code-free runtime-pack** model (`top.linkora.runtime.sqlite`, display name `"SQLite"`, `android:hasCode="false"`, zero Android components, protocol `1`) launched via Core's `RuntimePackManager.inspect(RuntimePacks.Sqlite)` + `SqliteCliExecutor`. No Binder module or Termux dependency.
+- **Upstream source & provenance:** SQLite `3.54.1` official autoconf archive `https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz`, verified SHA3-256 `b6ced585c750916b1052667239a12c25a7ff34e7f06e1e6e01ecb0427657d9c4`. Compatibility patches: none. Public-domain notice packaged at `assets/licenses/sqlite-public-domain.txt`.
+- **Target & binary hardening:** Reproducible ARM64 (`arm64-v8a`) build (`-ffile-prefix-map` + `-Wl,--build-id=none`), Android API 26, NDK `28.2.13676358`, PIE executable requesting `/system/bin/linker64`, `GNU_RELRO`, `BIND_NOW`, 16 KiB `LOAD` alignment (`0x4000`), Bionic-only `DT_NEEDED` (`libc.so`, `libm.so`, `libdl.so`), FTS5/R\*Tree/DBSTAT/math functions enabled, `SQLITE_OMIT_LOAD_EXTENSION=1`.
+- **User-facing workflow implemented (2026-12-08):**
+  1. **Core integration & verification:** Registered `RuntimePacks.Sqlite` (`displayName = "SQLite"`, `packageName = "top.linkora.runtime.sqlite"`), `RuntimePackCatalog.Sqlite` (QA-only verified candidate hash pins in `BuildConfig` under `buildTypes.qa`; production `release` keeps empty QA pins and zero unpublished download URLs), `RuntimePackViewModel`, `RuntimePackDownloadViewModel` (guards blank `downloadUrl` cleanly), and `<queries>` visibility in `app/src/main/AndroidManifest.xml`.
+  2. **Project-scoped storage, execution & `.sql` import engine (`app/src/main/java/top/linkora/mobile/sqlite/`):**
+     - `ProjectWorkspaceManager.sqliteWorkspaceDirectory(kind)`: non-destructive app-private workspace lookup scoped to each project kind (`panel-projects/<kind>`, `node/projects/<id>`, `php/projects/<id>`, or `sqlite/projects/static/<id>`).
+     - `SqlitePathGuard`: enforces `.db`/`.sqlite`/`.sqlite3` relative paths inside project root; rejects `..`, absolute paths, `\\`, `:`, hidden/ignored directories, `-wal`/`-shm`/`-journal` sidecars, existing-DB overwrite on create, and symlinks at the project root, every ancestor directory, and the target file.
+     - `SqliteQueryPolicy`: defaults to `ReadOnly` (single `SELECT`/`WITH`/`EXPLAIN`/`VALUES`/allow-listed read-only `PRAGMA`); always blocks CLI dot-commands (`.shell`, `.open`, `.output`, etc.), `ATTACH`, `DETACH`, `load_extension(...)`, and `VACUUM INTO`; bounds SQL length (8,192 chars) and write batch statements (20).
+     - `SqliteSqlImporter` + `SqliteCliExecutor.executeScriptFile`: streams `.sql` dumps (up to 16 MB, 50,000 statements), respects SQLite quoting and `CREATE TRIGGER ... BEGIN ... END;` blocks, skips redundant `BEGIN`/`COMMIT`/`PRAGMA foreign_keys` wrappers from `sqlite3 .dump`, rejects dot-commands/`ATTACH`/`DETACH`/`load_extension`/`VACUUM INTO`/`PRAGMA writable_schema`/NUL bytes, and wraps optional table/view/trigger replacement + all statements inside one atomic `BEGIN IMMEDIATE; ... COMMIT;` transaction so any failure rolls back cleanly.
+     - `SqliteCliExecutor`: always runs `-safe` (+ `-readonly` in read-only mode), `-batch -bail -json -cmd ".timeout ..."`, clean `TMPDIR`/`SQLITE_TMPDIR`/`HOME`, concurrency semaphore (2), hard timeout (8s local / 3.5s remote / 30s import), 128 KiB stdout & 16 KiB stderr caps, 100 rows / 32 columns / 180–240 cell-char caps, busy/locked error mapping, and forced subprocess destruction on timeout/cancellation.
+  3. **Android UI (`SqliteExplorerScreen.kt`, `SqliteExplorerViewModel.kt`, `LinkoraApp.kt`, `MainActivity.kt`):**
+     - Added `"SQLite"` action row on `CleanProjectScreen` (separate from MariaDB's `"Database"` row), `"SQLite"` entry in `RuntimeManagerScreen` and installed items, and dedicated `SqliteExplorerScreen` with truthful `Missing` / `Invalid` (untrusted) / `Incompatible` (unsupported) banners, project DB selector & creator, `Tables` / `SQL` tabs, `"Import .sql"` (SAF `OpenDocument` picker + confirmation dialog + optional `"Replace existing tables"` checkbox), read-only default with confirmation `AlertDialog` before enabling writes, `Cancel` button, and edge-to-edge `statusBarsPadding()` + `navigationBarsPadding()`.
+  4. **Remote Server Management Panel (`PcControlTransportContract.kt`, `PcControlLanListener.kt`, `PcControlSqliteImporter.kt`, `PcControlSqliteHandler.kt`, `PcControlTransportController.kt`, `PcControlReadOnlySource.kt`, `pc-control/src/main/assets/panel/{app.js,app.css}`):**
+     - Exposed 6 allow-listed `POST`-only panel routes (`/api/sqlite/{databases,create,tables,table,query,import}`) strictly over the existing LAN-only `PcControlLanListener` (`X-Linkora-Panel: 1` required -> `403 panel_origin` without) and signature-verified Binder `PcControlTransportController.handlePanel` (`sessionEnabled()` -> `403 panel_disabled` when off). Zero unauthenticated endpoints or new ports.
+     - Enforces `confirmCreate: true` for DB creation, `confirmImport: true` for chunked `.sql` dump import (64 KB base64 chunks, up to 16 MB, optional atomic `replace`), read-only default (`allowWrite = false`), explicit `allowWrite: true && writeConfirmed: true` for writes (`403` otherwise), 36 KB response payload cap (below `MAX_RESPONSE_BYTES = 49_152`), relative paths only (no host path leakage), and audit logging.
+     - Added `"SQLite"` runtime status in `/api/runtimes`, `"SQLite"` button on each project detail page, and a `MariaDB` / `SQLite` switcher in `#database` (defaulting to MariaDB so MariaDB UX is unchanged) with inline `"Import SQL dump"` UI.
+- **Exact verification commands, artifacts & results (2026-12-08):**
+  - Reproducible native build & APK verification:
+    - Commands: `bash scripts/build-runtime-candidate.sh sqlite`, `LINKORA_SQLITE_RUNTIME_SHA256=6b2ba67d0e9ea8171ceefecab2a894c712a4954781cc7a53f0a6bb0b80254c5e bash scripts/verify-sqlite-runtime.sh`, `bash scripts/test-sqlite-runtime.sh`
+    - Result: **PASS** (verified bit-for-bit reproducible across independent builds).
+    - Embedded `lib/arm64-v8a/libsqlite3_runtime.so` SHA-256: `6b2ba67d0e9ea8171ceefecab2a894c712a4954781cc7a53f0a6bb0b80254c5e`.
+    - Candidate APK `runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk` (1,989,651 bytes): SHA-256 `ade2f57750b7000e14ab1076b1c5eb6aa7200dfec90d96a733a27e8f4179ab41` (debug signer `a892cfeaaf6c5e2cdf1f80d4d522af3364fb23985d5bf456400ad9aa1a2c8ea2`).
+  - Host unit tests, JS syntax, config validation & release compilation:
+    - `node --check pc-control/src/main/assets/panel/app.js` -> **PASS** (`JS_SYNTAX_OK`).
+    - `python3 scripts/runtime_build_config.py validate && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_*.py'` -> **PASS** (110 tests, 1 skipped, 0 failures).
+    - `./gradlew --no-daemon :pc-control-contract:testDebugUnitTest :pc-control:testQaUnitTest :app:testQaUnitTest :app:assembleQa :app:assembleQaAndroidTest :pc-control:assembleQa :app:compileReleaseKotlin :pc-control:compileReleaseKotlin` -> **PASS** (`pc-control-contract`: 90/90, `pc-control`: 43/43, `app`: 92/92 — covering `SqlitePathGuardTest`, `SqliteQueryPolicyTest`, `SqliteCliExecutorTest`, `SqliteSqlImporterTest`, `PcControlSqliteHandlerTest`, `SqliteRuntimePackContractTest`, and `PcControlLanListenerTest`).
+    - Built QA APK hashes:
+      - `app/build/outputs/apk/qa/app-qa.apk`: SHA-256 `41ad91102ae866deeef9cf890af2a2bcbd06a47340dee54493be5114a025eb0d`
+      - `app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk`: SHA-256 `9bd9b8de8f432e8a62a46378576503b138b60b82b1e67458b0daccb54c9e1b9d`
+      - `pc-control/build/outputs/apk/qa/pc-control-qa.apk`: SHA-256 `17c007e6452fe71084af04bd143c8a4b70694e1bfe87a6f719af93d8da3d576d`
+  - Physical-device QA — **TECNO LG7n** (`TECNO-LG7n`, Android 12 / API 31, `arm64-v8a`, serial `adb-0899237324000471-YlFOjM._adb-tls-connect._tcp`; production `top.linkora.mobile` and real projects untouched; QA APKs left installed per user request to test on phone):
+    - `adb shell am instrument -w -r -e class top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest top.linkora.mobile.pccontrolqa.test/androidx.test.runner.AndroidJUnitRunner` -> **PASS** (`OK (2 tests)` in 2.848s: real `RuntimePackManager.inspect(RuntimePacks.Sqlite)` == `Ready`, real Core launch, DB create, CRUD/transactions/persistence, traversal & symlink rejection, and `PcControlTransportController.handlePanel` session auth + write confirmation + chunked `.sql` import + scoping).
+    - `python3 scripts/run_runtime_device_tests.py --profile sqlite --serial adb-0899237324000471-YlFOjM._adb-tls-connect._tcp --no-build --keep-new-installs --output reports/runtime-testing/sqlite-workflow-tecno-api31-2026-12-08.json` -> Report `reports/runtime-testing/sqlite-workflow-tecno-api31-2026-12-08.json` (SHA-256 `21e92c97a9f04955bed49ae0ee3792298996ae6b9d4cdfb2ce50a688127e19d1`): **PASS** for `apkInstallation`, `packDiscoveryAndIntegrity`, `officialPackTrust` (Core trust inspection passed!), `execution`, `processLifecycle`, `filesystemAccess`, `persistence`, `resourceConsumption` (2 live samples, PID 9207, PSS 1,875 KiB, CPU ticks delta 0), `instrumentation` (13 tests, 0 failures).
+    - Live LAN Server Management HTTP E2E against `http://192.168.100.70:47824`: **PASS** across DB browse/query AND live chunked `/api/sqlite/import` (`GET` -> `405`, missing header -> `403`, unconfirmed -> `403`, confirmed 2-chunk upload of `.sql` dump with `BEGIN TRANSACTION`/`CREATE TRIGGER`/`INSERT`/`COMMIT` -> `200`, verified both `posts` and trigger-populated `post_log` rows via `/api/sqlite/table`, plus MariaDB non-regression). Disposable DBs deleted afterward.
+    - Live Android UI check on TECNO (`uiautomator dump` + `logcat`): verified `CleanProjectScreen` shows both MariaDB `"Database"` and `"SQLite"` rows, tapping `"SQLite"` opens `SqliteExplorerScreen` with verified pack Ready and clean system-bar insets (`'SQLite' bounds=[36,108][172,170]`), zero `AndroidRuntime:E` errors.
+    - Prior upgrade-safety suite report preserved at `reports/runtime-testing/sqlite-tecno-api31-upgrade-2026-12-08.json` (`3.54.1-1 -> 3.54.1-2` + DB survival + downgrade refusal `2 -> 1`).
+  - Live upstream monitor dry-run observation:
+    - `sqlite.org/download.html` published **SQLite 3.55.0** on `2026-12-07` (SHA3-256 `21ba795069fe2197759d1622c281c299e1953c6640c327bc5604e2b0a8367a27`), blocked by `supportedSeries: "3.54"`.
+- **Emulator QA:** **UNTESTED** for current APK hashes (no emulator run executed; prior API 31 TCG instrumentation timed out).
+- **Remaining blockers before stable production release:**
+  1. Production signing & official release publication: release-signed `top.linkora.runtime.sqlite` APK (`RELEASE_SIGNER_SHA256 = 30938a07...`), production archive/native/DEX SHA-256 pins in `RuntimePacks.kt` / `RuntimePackCatalog.kt`, hosted HTTPS release download URL on `x1n-Q/linkora-runtime-packs`, Marketplace catalog registration (`app/src/main/assets/marketplace/catalog-v1.json` with `capabilities: ["database.sqlite"]`), and adding `:runtime-sqlite:assembleRelease` / `sqlite` checks to `scripts/build-signed-release.sh` & `scripts/verify-release-artifacts.sh`. (The Marketplace runtime-id bridge defect in `LinkoraApp.kt` has been fixed via `MarketplaceRuntimeBridge.kt` + `MarketplaceRuntimeBridgeTest.kt`; Gradle Kotlin compilation/JVM unit test execution is deferred while Android SDK access is denied in this session.)
+  2. Emulator coverage for current APK hashes and Android API 35+ / additional physical device matrix coverage.
+  3. Policy decision on `sqlite.supportedSeries` (`"3.54"` vs `"3"` with `allowMinorUpgrade: true`) now that SQLite `3.55.0` is live on `sqlite.org/download.html`.
+  4. Detailed release checklist recorded in `docs/marketplace-release-readiness-sqlite-python.md`.
+- **Next action:** Stop after SQLite, present full release-readiness evidence and changed files for user review and approval before committing, pushing, releasing, or starting Python.
+
