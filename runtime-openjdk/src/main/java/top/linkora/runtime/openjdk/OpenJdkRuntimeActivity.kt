@@ -5,23 +5,46 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.Color
 import android.graphics.Typeface
-import android.net.Uri
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import top.linkora.module.contract.ILinkoraRuntime
 import top.linkora.module.contract.LinkoraModuleWire
+import top.linkora.module.contract.LinkoraPlatformContract
+import java.util.concurrent.Executors
 
 class OpenJdkRuntimeActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "openjdk-ui-worker").apply { isDaemon = true }
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
     private var runtime: ILinkoraRuntime? = null
     private var bound = false
-    private lateinit var statusView: TextView
+    private var processRunning = false
+    private var hasStoredJar = false
+
+    private lateinit var statusBadgeView: TextView
+    private lateinit var jarSummaryView: TextView
+    private lateinit var messageView: TextView
+    private lateinit var chooseJarButton: Button
+    private lateinit var runLastButton: Button
+    private lateinit var stopButton: Button
+    private lateinit var refreshButton: Button
     private lateinit var logView: TextView
 
     private val connection = object : ServiceConnection {
@@ -32,28 +55,44 @@ class OpenJdkRuntimeActivity : Activity() {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             runtime = null
-            statusView.text = "Runtime disconnected"
+            runOnUiThread {
+                processRunning = false
+                setBadge("Disconnected", STATE_MUTED)
+                messageView.text = "OpenJDK runtime service disconnected."
+                updateControlStates()
+            }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "OpenJDK Runtime"
+        configureSystemBars()
         setContentView(buildContent())
     }
 
     override fun onStart() {
         super.onStart()
-        val intent = Intent("top.linkora.runtime.v2.BIND").setPackage(packageName)
+        val intent = Intent(LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION).setPackage(packageName)
         bound = bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        if (!bound) statusView.text = "Could not connect to the runtime service."
+        if (!bound) {
+            setBadge("Unavailable", STATE_ERROR)
+            messageView.text = "Could not connect to the OpenJDK runtime service."
+            updateControlStates()
+        }
     }
 
     override fun onStop() {
+        mainHandler.removeCallbacksAndMessages(null)
         if (bound) unbindService(connection)
         bound = false
         runtime = null
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
     }
 
     @Deprecated("Use the document picker provided by Android")
@@ -69,87 +108,225 @@ class OpenJdkRuntimeActivity : Activity() {
             .setData(uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startRuntimeService(intent)
-        statusView.text = "Importing JAR and starting Java 17..."
+        setBadge("Starting", STATE_ACCENT)
+        messageView.text = "Importing JAR and starting Java ${BuildConfig.OPENJDK_VERSION}..."
+        scheduleAutoRefresh()
     }
 
-    private fun buildContent(): android.view.View {
-        val root = LinearLayout(this).apply {
+    private fun configureSystemBars() {
+        window.statusBarColor = COLOR_PAPER_RAISED
+        window.navigationBarColor = COLOR_WARM_PAPER
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.setSystemBarsAppearance(
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+    }
+
+    private fun buildContent(): View {
+        val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(16))
+            setBackgroundColor(COLOR_WARM_PAPER)
         }
-        root.addView(TextView(this).apply {
-            text = "OpenJDK ${BuildConfig.OPENJDK_VERSION}"
-            textSize = 23f
-            setTypeface(typeface, Typeface.BOLD)
-        }, fullWidth())
-        root.addView(TextView(this).apply {
-            text = "JAR code runs with this runtime app's UID and permissions, including its network access. Only run code you trust; this is not an additional sandbox. Java heap is limited to 512 MiB and imported JAR storage to 512 MiB."
-            textSize = 14f
-            setPadding(0, dp(8), 0, dp(18))
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Choose JAR"
-            setOnClickListener {
-                startActivityForResult(
-                    Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .setType("*/*")
-                        .addCategory(Intent.CATEGORY_OPENABLE)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),
-                    PICK_JAR_REQUEST,
-                )
-            }
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Run last JAR"
-            setOnClickListener {
-                startRuntimeService(Intent(this@OpenJdkRuntimeActivity, OpenJdkRuntimeService::class.java)
-                    .setAction(OpenJdkRuntimeService.ACTION_RUN_STORED_JAR))
-                statusView.text = "Starting the last imported JAR..."
-            }
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Stop Java process"
-            setOnClickListener {
-                startRuntimeService(Intent(this@OpenJdkRuntimeActivity, OpenJdkRuntimeService::class.java)
-                    .setAction(OpenJdkRuntimeService.ACTION_STOP))
-                statusView.text = "Stopping Java process..."
-            }
-        }, fullWidth())
-        root.addView(Button(this).apply {
-            text = "Refresh status and logs"
-            setOnClickListener { refresh() }
-        }, fullWidth())
-        statusView = TextView(this).apply {
-            text = "Checking runtime..."
-            textSize = 16f
-            setPadding(0, dp(12), 0, dp(12))
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(COLOR_PAPER_RAISED)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        root.addView(statusView, fullWidth())
-        logView = TextView(this).apply {
-            textSize = 13f
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleBlock.addView(TextView(this).apply {
+            text = "OpenJDK"
+            textSize = 18f
+            setTextColor(COLOR_CHARCOAL)
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        })
+        titleBlock.addView(TextView(this).apply {
+            text = "v${BuildConfig.OPENJDK_VERSION} · Java 17 JAR runner"
+            textSize = 12f
+            setTextColor(COLOR_MUTED)
             typeface = Typeface.MONOSPACE
+        })
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        statusBadgeView = TextView(this).apply {
+            text = "Checking"
+            textSize = 11.5f
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
+            setTextColor(COLOR_MUTED)
+        }
+        header.addView(statusBadgeView, wrapContent())
+        shell.addView(header, fullWidth())
+        shell.addView(View(this).apply { setBackgroundColor(COLOR_PALE_STONE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+        }
+
+        body.addView(sectionLabel("RUNTIME"))
+        val controlCard = cardContainer()
+        jarSummaryView = TextView(this).apply {
+            text = "No JAR imported yet"
+            textSize = 15f
+            typeface = Typeface.MONOSPACE
+            setTextColor(COLOR_CHARCOAL)
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        controlCard.addView(jarSummaryView, fullWidth())
+        messageView = TextView(this).apply {
+            text = "Heap limited to 512 MiB; imported JAR storage limited to 512 MiB. Only run trusted JARs."
+            textSize = 12.5f
+            setTextColor(COLOR_MUTED)
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        controlCard.addView(messageView, fullWidth())
+
+        chooseJarButton = styledButton("Choose & run JAR", primary = true) {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .setType("*/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),
+                PICK_JAR_REQUEST,
+            )
+        }
+        controlCard.addView(chooseJarButton, fullWidth(bottomMargin = dp(8)))
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        runLastButton = styledButton("Run last JAR", primary = false) {
+            startRuntimeService(
+                Intent(this@OpenJdkRuntimeActivity, OpenJdkRuntimeService::class.java)
+                    .setAction(OpenJdkRuntimeService.ACTION_RUN_STORED_JAR),
+            )
+            setBadge("Starting", STATE_ACCENT)
+            messageView.text = "Starting the last imported JAR..."
+            scheduleAutoRefresh()
+        }
+        stopButton = styledButton("Stop", primary = false, destructive = true) {
+            startRuntimeService(
+                Intent(this@OpenJdkRuntimeActivity, OpenJdkRuntimeService::class.java)
+                    .setAction(OpenJdkRuntimeService.ACTION_STOP),
+            )
+            setBadge("Stopping", STATE_ACCENT)
+            messageView.text = "Stopping Java process..."
+            scheduleAutoRefresh()
+        }
+        refreshButton = styledButton("Refresh", primary = false) { refresh() }
+        row.addView(runLastButton, weighted(1.2f, rightMargin = dp(6)))
+        row.addView(stopButton, weighted(0.9f, rightMargin = dp(6)))
+        row.addView(refreshButton, weighted(0.9f))
+        controlCard.addView(row, fullWidth())
+        body.addView(controlCard, fullWidth(bottomMargin = dp(14)))
+
+        body.addView(sectionLabel("PROCESS OUTPUT"))
+        val logCard = cardContainer()
+        logView = TextView(this).apply {
+            text = "No process output yet."
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(COLOR_TERMINAL_TEXT)
             setTextIsSelectable(true)
+            background = pillDrawable(COLOR_TERMINAL_BG, COLOR_TERMINAL_BG, radiusDp = 8)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minLines = 8
         }
+        logCard.addView(logView, fullWidth())
+        body.addView(logCard, fullWidth())
+
         val scroll = ScrollView(this).apply {
-            addView(logView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            isFillViewport = true
+            addView(body, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        return root
+        shell.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        updateControlStates()
+        return shell
+    }
+
+    private fun scheduleAutoRefresh() {
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.postDelayed({ refresh() }, 700)
+        mainHandler.postDelayed({ refresh() }, 2000)
     }
 
     private fun refresh() {
-        val service = runtime ?: return
-        runCatching {
-            val state = LinkoraModuleWire.decode(service.status(""))
-            statusView.text = buildString {
-                append(state["status"] ?: "unknown")
-                state["jarName"]?.takeIf(String::isNotBlank)?.let { append(" | ").append(it) }
-                state["message"]?.takeIf(String::isNotBlank)?.let { append("\n").append(it) }
+        worker.execute {
+            val service = runtime ?: return@execute
+            val statusResult = runCatching { LinkoraModuleWire.decode(service.status("")) }
+            val logsResult = runCatching {
+                LinkoraModuleWire.decode(service.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))))
             }
-            val logs = LinkoraModuleWire.decode(service.execute(LinkoraModuleWire.encode(mapOf("action" to "logs"))))
-            logView.text = logs["output"].orEmpty().ifBlank { "No process output yet." }
-        }.onFailure {
-            statusView.text = it.message ?: "Could not read runtime status."
+            val listResult = runCatching {
+                LinkoraModuleWire.decode(service.execute(LinkoraModuleWire.encode(mapOf("action" to "list"))))
+            }
+            runOnUiThread {
+                statusResult.onSuccess { state ->
+                    val status = state["status"] ?: "stopped"
+                    val jarName = state["jarName"]?.takeIf(String::isNotBlank)
+                    val msg = state["message"]?.takeIf(String::isNotBlank)
+                    val jars = listResult.getOrNull()?.get("jars").orEmpty()
+                    hasStoredJar = jarName != null || jars.isNotBlank()
+                    processRunning = status == "running" || status == "starting"
+                    jarSummaryView.text = jarName ?: if (hasStoredJar) "Stored JAR ready" else "No JAR imported yet"
+                    messageView.text = msg ?: "Heap limited to 512 MiB; imported JAR storage limited to 512 MiB."
+                    when (status) {
+                        "running" -> setBadge("Running", STATE_RUNNING)
+                        "starting" -> setBadge("Starting", STATE_ACCENT)
+                        "error", "failed" -> setBadge("Error", STATE_ERROR)
+                        else -> setBadge("Stopped", STATE_MUTED)
+                    }
+                }.onFailure { error ->
+                    processRunning = false
+                    setBadge("Error", STATE_ERROR)
+                    messageView.text = error.message ?: "Could not read OpenJDK runtime status."
+                }
+                val output = logsResult.getOrNull()?.get("output").orEmpty()
+                logView.text = output.ifBlank { "No process output yet." }
+                updateControlStates()
+            }
+        }
+    }
+
+    private fun updateControlStates() {
+        val connected = runtime != null
+        chooseJarButton.isEnabled = connected
+        runLastButton.isEnabled = connected && hasStoredJar && !processRunning
+        stopButton.isEnabled = connected && processRunning
+        refreshButton.isEnabled = connected
+        applyButtonAppearance(chooseJarButton, primary = true, destructive = false)
+        applyButtonAppearance(runLastButton, primary = false, destructive = false)
+        applyButtonAppearance(stopButton, primary = false, destructive = true)
+        applyButtonAppearance(refreshButton, primary = false, destructive = false)
+    }
+
+    private fun setBadge(label: String, state: Int) {
+        statusBadgeView.text = label
+        when (state) {
+            STATE_RUNNING -> {
+                statusBadgeView.background = pillDrawable(COLOR_GOOD_SOFT, COLOR_GOOD_LINE)
+                statusBadgeView.setTextColor(COLOR_DUSTY_OLIVE)
+            }
+            STATE_ACCENT -> {
+                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE)
+                statusBadgeView.setTextColor(COLOR_OXBLOOD)
+            }
+            STATE_ERROR -> {
+                statusBadgeView.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD)
+                statusBadgeView.setTextColor(COLOR_OXBLOOD)
+            }
+            else -> {
+                statusBadgeView.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE)
+                statusBadgeView.setTextColor(COLOR_MUTED)
+            }
         }
     }
 
@@ -158,14 +335,109 @@ class OpenJdkRuntimeActivity : Activity() {
         else startService(intent)
     }
 
-    private fun fullWidth() = LinearLayout.LayoutParams(
+    private fun sectionLabel(label: String): TextView = TextView(this).apply {
+        text = label
+        textSize = 10.5f
+        letterSpacing = 0.08f
+        setTextColor(COLOR_MUTED)
+        setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        setPadding(dp(2), 0, 0, dp(6))
+    }
+
+    private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = pillDrawable(COLOR_PAPER_RAISED, COLOR_PALE_STONE, radiusDp = 10)
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+    }
+
+    private fun styledButton(
+        label: String,
+        primary: Boolean,
+        destructive: Boolean = false,
+        onClick: () -> Unit,
+    ): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 13f
+        setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+        minHeight = dp(42)
+        minimumHeight = dp(42)
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        stateListAnimator = null
+        applyButtonAppearance(this, primary, destructive)
+        setOnClickListener { onClick() }
+    }
+
+    private fun applyButtonAppearance(button: Button, primary: Boolean, destructive: Boolean) {
+        if (!button.isEnabled) {
+            button.background = pillDrawable(COLOR_DISABLED_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
+            button.setTextColor(COLOR_DISABLED_TEXT)
+            return
+        }
+        when {
+            primary -> {
+                button.background = pillDrawable(COLOR_OXBLOOD, COLOR_OXBLOOD, radiusDp = 8)
+                button.setTextColor(COLOR_PAPER_RAISED)
+            }
+            destructive -> {
+                button.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE, radiusDp = 8)
+                button.setTextColor(COLOR_OXBLOOD)
+            }
+            else -> {
+                button.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
+                button.setTextColor(COLOR_CHARCOAL)
+            }
+        }
+    }
+
+    private fun pillDrawable(fillColor: Int, strokeColor: Int, radiusDp: Int = 999): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(fillColor)
+            setStroke(dp(1), strokeColor)
+        }
+
+    private fun fullWidth(bottomMargin: Int = 0) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { this.bottomMargin = bottomMargin }
+
+    private fun wrapContent() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
     )
+
+    private fun weighted(weight: Float, rightMargin: Int = 0) = LinearLayout.LayoutParams(
+        0,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        weight,
+    ).apply { this.rightMargin = rightMargin }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val PICK_JAR_REQUEST = 4107
+        private const val STATE_MUTED = 0
+        private const val STATE_RUNNING = 1
+        private const val STATE_ACCENT = 2
+        private const val STATE_ERROR = 3
+
+        private val COLOR_WARM_PAPER = Color.parseColor("#F7F8F6")
+        private val COLOR_PAPER_RAISED = Color.parseColor("#FFFFFF")
+        private val COLOR_CHARCOAL = Color.parseColor("#202421")
+        private val COLOR_OXBLOOD = Color.parseColor("#813C42")
+        private val COLOR_OXBLOOD_SOFT = Color.parseColor("#F5E9EA")
+        private val COLOR_OXBLOOD_LINE = Color.parseColor("#DFC0C1")
+        private val COLOR_DUSTY_OLIVE = Color.parseColor("#267553")
+        private val COLOR_GOOD_SOFT = Color.parseColor("#EDF2E9")
+        private val COLOR_GOOD_LINE = Color.parseColor("#C7D2BF")
+        private val COLOR_PALE_STONE = Color.parseColor("#D8DDD8")
+        private val COLOR_MUTED = Color.parseColor("#687169")
+        private val COLOR_ACTION_SURFACE = Color.parseColor("#F0F2EF")
+        private val COLOR_DISABLED_SURFACE = Color.parseColor("#E7EAE7")
+        private val COLOR_DISABLED_TEXT = Color.parseColor("#737B74")
+        private val COLOR_TERMINAL_BG = Color.parseColor("#20231F")
+        private val COLOR_TERMINAL_TEXT = Color.parseColor("#E9E8E1")
     }
 }
