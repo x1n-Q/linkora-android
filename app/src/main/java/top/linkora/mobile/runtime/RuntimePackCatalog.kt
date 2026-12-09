@@ -9,6 +9,9 @@ data class RuntimePackArtifact(
     val downloadUrl: String,
     val estimatedBytes: Long,
     val archiveSha256: String,
+    val nativeLibraryHashes: Map<String, String>? = null,
+    val assetHashes: Map<String, String>? = null,
+    val dexHashes: Map<String, String>? = null,
 )
 
 private data class RuntimeArtifactRelease(
@@ -26,6 +29,16 @@ object RuntimePackCatalog {
         "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.0"
     private const val SQLITE_RELEASE_BASE =
         "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.7.1"
+    private const val SQLITE_RELEASE_FILE = "linkora-runtime-sqlite-arm64-v8a.apk"
+    private const val SQLITE_RELEASE_SIZE = 932_409L
+    private const val SQLITE_RELEASE_SHA256 =
+        "57bdbf512fb3554d69fab6afe9f570e854c7d4441553cee234ce7be3f9a98c85"
+    private const val SQLITE_RELEASE_NATIVE_SHA256 =
+        "6b2ba67d0e9ea8171ceefecab2a894c712a4954781cc7a53f0a6bb0b80254c5e"
+
+    private val SQLITE_RELEASE_DEX_HASHES = mapOf(
+        "classes.dex" to "c5c6ba665d3388cc20aa8159bfef4bb7dcd0b9a34f27fe235595278c964f62ef",
+    )
 
     val Node = release(
         spec = RuntimePacks.Node,
@@ -53,21 +66,6 @@ object RuntimePackCatalog {
             "arm64-v8a" to RuntimeArtifactRelease(
                 size = 12_343_754L,
                 sha256 = "362cc87faadf09d88409c02af084ca258688ede75a7236e1b0e688bb61d33071",
-            ),
-        ),
-    )
-
-    val Sqlite = RuntimePackRelease(
-        spec = RuntimePacks.Sqlite,
-        artifacts = listOf(
-            RuntimePackArtifact(
-                spec = RuntimePacks.Sqlite,
-                abi = "arm64-v8a",
-                fileName = "linkora-runtime-sqlite-arm64-v8a.apk",
-                downloadUrl = "$SQLITE_RELEASE_BASE/linkora-runtime-sqlite-arm64-v8a.apk",
-                estimatedBytes = 932_409L,
-                archiveSha256 =
-                    "57bdbf512fb3554d69fab6afe9f570e854c7d4441553cee234ce7be3f9a98c85",
             ),
         ),
     )
