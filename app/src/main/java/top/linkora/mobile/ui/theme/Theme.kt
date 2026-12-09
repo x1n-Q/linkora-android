@@ -110,24 +110,48 @@ val LocalLinkoraPalette = staticCompositionLocalOf { LinkoraLightPalette }
 private val LinkoraLightColorScheme = lightColorScheme(
     primary = Oxblood,
     onPrimary = WarmPaper,
-    primaryContainer = ColorTokens.OxbloodSoft,
+    primaryContainer = OxbloodSoft,
     onPrimaryContainer = OxbloodDark,
     secondary = DustyOlive,
-    onSecondary = Charcoal,
+    onSecondary = WarmPaper,
+    secondaryContainer = SuccessSoftLight,
+    onSecondaryContainer = DustyOlive,
     background = WarmPaper,
     onBackground = Charcoal,
     surface = PaperRaised,
     onSurface = Charcoal,
-    surfaceVariant = ColorTokens.PaperMuted,
+    surfaceVariant = ActionSurface,
     onSurfaceVariant = MutedText,
     outline = StrongBorder,
     outlineVariant = PaleStone,
+    error = DangerLight,
+    onError = WarmPaper,
+    errorContainer = DangerSoftLight,
+    onErrorContainer = DangerLight,
 )
 
-private object ColorTokens {
-    val OxbloodSoft = androidx.compose.ui.graphics.Color(0xFFF5E9EA)
-    val PaperMuted = androidx.compose.ui.graphics.Color(0xFFF0F2EF)
-}
+private val LinkoraDarkColorScheme = darkColorScheme(
+    primary = DarkOxbloodButton,
+    onPrimary = DarkOnOxbloodButton,
+    primaryContainer = DarkOxbloodSoft,
+    onPrimaryContainer = DarkOxbloodOnSoft,
+    secondary = DarkSuccess,
+    onSecondary = DarkCanvas,
+    secondaryContainer = DarkSuccessSoft,
+    onSecondaryContainer = DarkSuccess,
+    background = DarkCanvas,
+    onBackground = DarkInk,
+    surface = DarkSurface,
+    onSurface = DarkInk,
+    surfaceVariant = DarkActionSurface,
+    onSurfaceVariant = DarkMutedText,
+    outline = DarkStrongBorder,
+    outlineVariant = DarkBorder,
+    error = DarkDanger,
+    onError = DarkCanvas,
+    errorContainer = DarkDangerSoft,
+    onErrorContainer = DarkDanger,
+)
 
 private val LinkoraShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
@@ -137,12 +161,26 @@ private val LinkoraShapes = Shapes(
     extraLarge = RoundedCornerShape(8.dp),
 )
 
+object LinkoraTheme {
+    val colors: LinkoraPalette
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLinkoraPalette.current
+}
+
 @Composable
-fun LinkoraTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = LinkoraColorScheme,
-        typography = LinkoraTypography,
-        shapes = LinkoraShapes,
-        content = content,
-    )
+fun LinkoraTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    val palette = if (darkTheme) LinkoraDarkPalette else LinkoraLightPalette
+    val colorScheme = if (darkTheme) LinkoraDarkColorScheme else LinkoraLightColorScheme
+    CompositionLocalProvider(LocalLinkoraPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = LinkoraTypography,
+            shapes = LinkoraShapes,
+            content = content,
+        )
+    }
 }
