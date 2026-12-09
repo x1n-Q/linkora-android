@@ -343,32 +343,50 @@ class PhoneTelemetryCollector(private val context: Context) {
             is TunnelConnectorState.Stopped -> null
         }
 
-        val ports = listOf(
-            PcControlPortBinding(
-                port = ProjectWorkspaceManager.LOCAL_PORT,
-                protocol = "TCP/HTTP",
-                service = "project-${activeKind.id}",
-                bindHost = hostingAccess.bindHost,
-                listening = projectOriginRunning,
-                scope = if (hostingAccess == HostingAccess.LocalNetwork) "lan" else "loopback",
-            ),
-            PcControlPortBinding(
-                port = MariaDbCredentialStore.PORT,
-                protocol = "TCP",
-                service = "mariadb",
-                bindHost = MariaDbCredentialStore.HOST,
-                listening = mariaDbRunning,
-                scope = "loopback",
-            ),
-            PcControlPortBinding(
-                port = PcControlTransport.DEFAULT_PORT,
-                protocol = "TCP/HTTP",
-                service = "pc-control",
-                bindHost = listenerAddress.ifBlank { "127.0.0.1" },
-                listening = listenerState == "listening",
-                scope = if (listenerState == "listening" && listenerAddress.isNotBlank()) "lan" else "stopped",
-            ),
-        )
+        val ports = buildList {
+            add(
+                PcControlPortBinding(
+                    port = ProjectWorkspaceManager.LOCAL_PORT,
+                    protocol = "TCP/HTTP",
+                    service = "project-${activeKind.id}",
+                    bindHost = hostingAccess.bindHost,
+                    listening = projectOriginRunning,
+                    scope = if (hostingAccess == HostingAccess.LocalNetwork) "lan" else "loopback",
+                ),
+            )
+            add(
+                PcControlPortBinding(
+                    port = MariaDbCredentialStore.PORT,
+                    protocol = "TCP",
+                    service = "mariadb",
+                    bindHost = MariaDbCredentialStore.HOST,
+                    listening = mariaDbRunning,
+                    scope = "loopback",
+                ),
+            )
+            if (valkeyInstalled || valkeyRunning) {
+                add(
+                    PcControlPortBinding(
+                        port = top.linkora.mobile.valkey.ValkeyCredentialStore.PORT,
+                        protocol = "TCP",
+                        service = "valkey",
+                        bindHost = top.linkora.mobile.valkey.ValkeyCredentialStore.HOST,
+                        listening = valkeyRunning,
+                        scope = "loopback",
+                    ),
+                )
+            }
+            add(
+                PcControlPortBinding(
+                    port = PcControlTransport.DEFAULT_PORT,
+                    protocol = "TCP/HTTP",
+                    service = "pc-control",
+                    bindHost = listenerAddress.ifBlank { "127.0.0.1" },
+                    listening = listenerState == "listening",
+                    scope = if (listenerState == "listening" && listenerAddress.isNotBlank()) "lan" else "stopped",
+                ),
+            )
+        }
 
         return PcControlNetwork(
             hostingAccess = hostingAccess.id,
