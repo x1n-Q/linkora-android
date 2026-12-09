@@ -1837,51 +1837,55 @@ function renderV2Project(packageName) {
 }
 
 function renderProject() {
+  if (state.projectKind && state.projectKind.startsWith("v2:")) {
+    return renderV2Project(state.projectKind.slice(3));
+  }
   const projects = state.data.projects || {};
   const project = (projects.projects || []).find(item => item.kind === state.projectKind);
   if (!project) {
-    return `<div class="detail-toolbar"><a class="back-link" href="#projects">Back to projects</a></div>${empty("This project is no longer available on the phone.")}`;
+    return `<div class="detail-toolbar"><a class="back-link" href="#projects">Projects</a></div>${empty("Project not found.")}`;
   }
   const active = project.kind === projects.active;
   const runtime = (state.data.runtimes?.runtimes || []).find(item => item.id === project.kind) || {};
   const connector = (state.data.runtimes?.runtimes || []).find(item => item.id === "connector") || {};
   const network = state.data.network || {};
   const tunnelOnline = active && network.tunnelState === "running" && network.tunnelHostname;
-  const runtimeLogs = (state.data.logs?.lines || []).filter(line => line.source === project.kind);
+  const consoleKey = `proj:${project.kind}`;
+  const runtimeLogs = state.console.clearedKeys[consoleKey] ? [] : (state.data.logs?.lines || []).filter(line => line.source === project.kind);
   const controls = active
     ? `<button class="button" type="button" data-action="server/start" ${project.running || !project.runtimeReady ? "disabled" : ""}>Start</button><button class="button secondary" type="button" data-action="server/restart" ${project.runtimeReady ? "" : "disabled"}>Restart</button><button class="button danger" type="button" data-action="server/stop" ${project.running ? "" : "disabled"}>Stop</button>`
-    : `<button class="button" type="button" data-activate-project="${esc(project.kind)}">Make active</button>`;
+    : `<button class="button" type="button" data-activate-project="${esc(project.kind)}">Set active</button>`;
   const publishContent = renderPublishing(project, active, network, connector);
   const fileRows = (project.files || []).map(file => `<li><code>${esc(file)}</code></li>`).join("");
   const logRows = runtimeLogs.length
     ? runtimeLogs.map(line => `<span class="log-line"><span class="log-source">${esc(line.source)}</span><span>${esc(line.text)}</span></span>`).join("")
-    : "No runtime output for this project yet.";
+    : "No output yet.";
   const databaseSetup = renderDatabaseSetup(project);
   const nextAction = !project.runtimeReady
-    ? `<a class="button button-link" href="#runtimes">Set up runtime</a>`
+    ? `<a class="button button-link" href="#runtimes">Install runtime</a>`
     : !active
-      ? `<button class="button" type="button" data-run-project="${esc(project.kind)}">Activate and run</button>`
+      ? `<button class="button" type="button" data-run-project="${esc(project.kind)}">Activate &amp; run</button>`
       : project.running
         ? `<button class="button secondary" type="button" data-action="server/restart">Restart</button><button class="button danger" type="button" data-action="server/stop">Stop</button>`
-        : `<button class="button" type="button" data-action="server/start">Start project</button>`;
+        : `<button class="button" type="button" data-action="server/start">Start server</button>`;
   return `
-    <div class="detail-toolbar"><a class="back-link" href="#projects">Back to projects</a>${active ? badge("Active project") : badge("Inactive", false)}</div>
-    <div class="section-head project-heading"><div><p class="eyebrow">${esc(project.kind)} project</p><h2>${esc(project.name)}</h2><p>${esc(project.location)}</p></div><button class="button secondary" type="button" data-project-rename="${esc(project.kind)}">Rename</button></div>
-    <section class="project-commandbar"><div><span class="status-dot ${project.running ? "online" : ""}"></span><div><strong>${project.running ? "Project is online" : !project.runtimeReady ? "Runtime setup required" : active ? "Project is ready to start" : "Project is not active"}</strong><small>${project.running ? `Running for ${duration(project.uptimeSeconds)} on the Android phone.` : !project.runtimeReady ? `Install the ${project.kind} runtime before starting.` : active ? "Start it when you are ready to serve requests." : "Linkora will activate this project and stop the currently active project."}</small></div></div><div class="action-row">${nextAction}${tunnelOnline ? `<a class="button button-link" href="https://${esc(network.tunnelHostname)}" target="_blank" rel="noopener">Open website</a>` : `<a class="button secondary button-link" href="#public-access">Public access</a>`}</div></section>
+    <div class="detail-toolbar"><a class="back-link" href="#projects">Projects</a>${project.running ? badge("Running") : active ? badge("Ready", false) : badge("Inactive", false)}</div>
+    <div class="section-head project-heading"><div><p class="eyebrow">${esc(project.kind)}</p><h2>${esc(project.name)}</h2></div><div class="action-row"><button class="button secondary" type="button" data-open-project-sqlite="${esc(project.kind)}">SQLite</button><button class="button secondary" type="button" data-project-rename="${esc(project.kind)}">Rename</button></div></div>
+    <section class="project-commandbar"><div><span class="status-dot ${project.running ? "online" : ""}"></span><div><strong>${project.running ? "Running" : !project.runtimeReady ? "Runtime missing" : active ? "Stopped" : "Inactive"}</strong><small>${project.running ? `Uptime ${duration(project.uptimeSeconds)} · ${esc(project.localUrl || "127.0.0.1:8787")}` : !project.runtimeReady ? `Install ${project.kind} on the phone.` : active ? esc(project.localUrl || "Ready to start") : "Activating stops the current project."}</small></div></div><div class="action-row">${nextAction}${tunnelOnline ? `<a class="button button-link" href="https://${esc(network.tunnelHostname)}" target="_blank" rel="noopener">Open public URL</a>` : `<a class="button secondary button-link" href="#public-access">Public access</a>`}</div></section>
     <div class="project-stats">
-      <div class="project-stat"><span>Server</span><strong>${project.running ? "Running" : "Stopped"}</strong><small>${project.running ? `${duration(project.uptimeSeconds)} uptime` : "Not serving requests"}</small></div>
-      <div class="project-stat"><span>Runtime</span><strong>${esc(runtime.version || runtime.installState || "Unavailable")}</strong><small>${esc(runtime.message || "No runtime status")}</small></div>
-      <div class="project-stat"><span>Memory</span><strong>${project.memoryMb == null ? "--" : `${esc(project.memoryMb)} MB`}</strong><small>${project.running ? "Current runtime use" : "Starts with the server"}</small></div>
-      <div class="project-stat"><span>Storage</span><strong>${bytes(project.storageBytes)}</strong><small>${esc(project.fileCount)} visible entries</small></div>
+      <div class="project-stat"><span>Server</span><strong>${project.running ? "Running" : "Stopped"}</strong><small>${project.running ? duration(project.uptimeSeconds) : "Local only"}</small></div>
+      <div class="project-stat"><span>Runtime</span><strong>${esc(runtime.version || runtime.installState || "Unavailable")}</strong><small>${project.runtimeReady ? "Ready" : "Missing"}</small></div>
+      <div class="project-stat"><span>Process RAM</span><strong>${project.memoryMb == null ? "--" : `${esc(project.memoryMb)} MB`}</strong><small>${project.running ? "Active process" : "Idle"}</small></div>
+      <div class="project-stat"><span>Storage</span><strong>${bytes(project.storageBytes)}</strong><small>${esc(project.fileCount)} files</small></div>
     </div>
     <div class="grid project-layout">
-      <section class="panel"><div class="panel-title-row"><h3>Project server</h3>${project.runtimeReady ? badge("Runtime ready") : badge("Runtime missing", false)}</div><p class="status-copy">${active ? "This project owns the phone's local service port." : "Only the active project can use the phone's local service port."}</p><div class="action-row project-actions">${controls}</div><dl class="facts project-facts"><dt>Internal URL</dt><dd>${esc(project.localUrl || "Not available")}</dd><dt>Entry point</dt><dd>${esc(project.entryPoint || "Built-in server")}</dd><dt>Launch command</dt><dd>${esc(project.launchCommand || "Managed by Linkora")}</dd><dt>Dependencies</dt><dd>${project.hasDependencies ? "Declared in project" : "None detected"}</dd></dl></section>
-      <section id="public-access" class="panel"><div class="panel-title-row"><h3>Public access</h3>${tunnelOnline ? badge("Online") : badge(network.tunnelState || "Not published", false)}</div>${publishContent}<dl class="facts project-facts"><dt>Connector</dt><dd>${connector.installState === "installed" ? `Installed ${esc(connector.version || "")}` : "Connector pack required"}</dd><dt>Management panel</dt><dd>Works without a Linkora account</dd><dt>Public hostname</dt><dd>Authorized from this PC</dd></dl></section>
+      <section class="panel"><div class="panel-title-row"><h3>Local server</h3>${project.runtimeReady ? badge("Ready") : badge("Missing", false)}</div><div class="action-row project-actions">${controls}</div><dl class="facts project-facts"><dt>Local URL</dt><dd>${esc(project.localUrl || "--")}</dd><dt>Entry</dt><dd>${esc(project.entryPoint || "Built-in")}</dd><dt>Command</dt><dd>${esc(project.launchCommand || "Managed")}</dd><dt>Location</dt><dd>${esc(project.location)}</dd></dl></section>
+      <section id="public-access" class="panel"><div class="panel-title-row"><h3>Public access</h3>${tunnelOnline ? badge("Running") : badge(network.tunnelState || "Stopped", false)}</div>${publishContent}<dl class="facts project-facts"><dt>Connector</dt><dd>${connector.installState === "installed" ? `v${esc(connector.version || "")}` : "Not installed"}</dd></dl></section>
     </div>
     ${databaseSetup}
     <div class="grid project-layout lower">
-      <section class="panel"><div class="panel-title-row"><h3>Project files</h3><span class="muted-text">${esc(project.fileCount)} entries</span></div>${fileRows ? `<ul class="file-list">${fileRows}</ul>` : empty("No files were reported.")}</section>
-      <section class="panel"><div class="panel-title-row"><h3>Runtime output</h3><a class="text-link" href="#logs">All logs</a></div><pre class="log project-log">${logRows}</pre></section>
+      <section class="panel"><div class="panel-title-row"><h3>Files</h3><span class="muted-text">${esc(project.fileCount)}</span></div>${fileRows ? `<ul class="file-list">${fileRows}</ul>` : empty("No files.")}</section>
+      <section class="panel"><div class="panel-title-row"><h3>Output</h3>${renderConsoleToolbar(consoleKey, `<a class="button secondary button-link" href="#logs">All logs</a>`)}</div><pre class="log project-log" data-console-box="${esc(consoleKey)}">${logRows}</pre></section>
     </div>`;
 }
 function renderRuntimes() {
