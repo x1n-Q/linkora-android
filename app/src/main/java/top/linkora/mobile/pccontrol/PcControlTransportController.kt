@@ -651,6 +651,7 @@ class PcControlTransportController(context: Context) {
                 check(stopped.accepted) { stopped.message }
             }
             val workspace = projects.prepareProject(kind)
+            ProjectWorkspaceChanges.notifyChanged(kind)
             store.audit(event(PcControlAuditTypes.COMMAND, PcControlAuditOutcomes.OK, "activate:${kind.id}"))
             PcControlJson.obj(
                 "accepted" to PcControlJson.bool(true),
@@ -731,6 +732,16 @@ class PcControlTransportController(context: Context) {
     }
 
     private fun handlePanelDatabaseImport(body: String, nowMs: Long): String {
+        val preflightJson = runCatching { JSONObject(body) }.getOrNull()
+        if (preflightJson?.optString("action") == "begin" && preflightJson.optBoolean("replace", false)) {
+            return panelResponse(
+                400,
+                panelError(
+                    "panel_database_import_replace_disabled",
+                    "Replacing existing MariaDB tables is disabled until a complete verified backup and restore workflow is available. Use additive import instead.",
+                ),
+            )
+        }
         if (!MariaDbRuntimeStatus.state.value.isRunning) {
             return panelResponse(
                 409,
@@ -738,7 +749,7 @@ class PcControlTransportController(context: Context) {
             )
         }
         val result = runCatching {
-            val json = JSONObject(body)
+            val json = preflightJson ?: JSONObject(body)
             when (json.optString("action")) {
                 "begin" -> {
                     val upload = databaseImporter.begin(
@@ -998,26 +1009,60 @@ class PcControlTransportController(context: Context) {
         )
     }
 
-    /** Records what the extension's listener is doing, for the settings screen and audit. */
+    /**
+     * Records what the extension's listener is doing, for the settings screen
+     * and audit. Any change in the listener's TLS certificate identity or
+     * transport scheme immediately revokes all existing panel sessions.
+     *
+     * Returns the authoritative [PcControlRelay.TransportPolicy] so the
+     * extension stays synchronized with the user's HTTPS preference after
+     * restarts or network changes.
+     */
     fun handleListenerState(payload: String): String {
         val state = try {
             top.linkora.pccontrol.contract.transport.PcControlRelay.decodeListenerState(payload)
         } catch (_: Exception) {
             return ""
         }
+        val previous = store.listenerState()
         val now = System.currentTimeMillis()
-        store.setListenerState(state.state, state.address, state.reason, now)
-        val type = when (state.state) {
-            "listening" -> PcControlAuditTypes.TRANSPORT_STARTED
-            "error" -> PcControlAuditTypes.REJECTED
-            else -> PcControlAuditTypes.TRANSPORT_STOPPED
+        val tlsChanged = store.updateListenerStateAndDetectTlsChange(
+            state = state.state,
+            address = state.address,
+            reason = state.reason,
+            tlsFingerprint = state.tlsFingerprint,
+            nowMs = now,
+            transportScheme = state.transportScheme,
+        )
+        if (tlsChanged) {
+            store.audit(
+                event(
+                    type = PcControlAuditTypes.REVOKED,
+                    outcome = PcControlAuditOutcomes.OK,
+                    subject = "tls_identity_changed",
+                ),
+            )
         }
-        store.audit(
-            event(
-                type = type,
-                outcome = if (state.state == "error") PcControlAuditOutcomes.ERROR else PcControlAuditOutcomes.OK,
-                subject = state.address.ifEmpty { state.reason },
-            ),
+        val stateChanged = previous.state != state.state ||
+            previous.address != state.address ||
+            previous.reason != state.reason ||
+            previous.transportScheme != state.transportScheme
+        if (stateChanged) {
+            val type = when (state.state) {
+                "listening" -> PcControlAuditTypes.TRANSPORT_STARTED
+                "error" -> PcControlAuditTypes.REJECTED
+                else -> PcControlAuditTypes.TRANSPORT_STOPPED
+            }
+            store.audit(
+                event(
+                    type = type,
+                    outcome = if (state.state == "error") PcControlAuditOutcomes.ERROR else PcControlAuditOutcomes.OK,
+                    subject = state.address.ifEmpty { state.reason },
+                ),
+            )
+        }
+        return PcControlRelay.encodeTransportPolicy(
+            PcControlRelay.TransportPolicy(useHttps = store.panelSecurityConfig().useHttps),
         )
         return ""
     }
