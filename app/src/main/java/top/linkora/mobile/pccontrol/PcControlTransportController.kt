@@ -1064,7 +1064,47 @@ class PcControlTransportController(context: Context) {
         return PcControlRelay.encodeTransportPolicy(
             PcControlRelay.TransportPolicy(useHttps = store.panelSecurityConfig().useHttps),
         )
-        return ""
+    }
+
+    // --------------------------------------------------------- security policy
+
+    fun panelSecurityConfig(): PcControlPanelSecurityConfig = store.panelSecurityConfig()
+
+    /**
+     * Changes whether browser pairing is required on the LAN panel, revoking
+     * all active panel sessions and closing open pairing codes on change.
+     */
+    fun setRequireBrowserPairing(requirePairing: Boolean): Boolean {
+        val changed = store.setRequireBrowserPairing(requirePairing)
+        if (changed) {
+            store.audit(
+                event(
+                    PcControlAuditTypes.REVOKED,
+                    PcControlAuditOutcomes.OK,
+                    if (requirePairing) "panel_pairing:enabled" else "panel_pairing:disabled",
+                ),
+            )
+        }
+        return changed
+    }
+
+    /**
+     * Changes whether the LAN panel uses HTTPS (`https://`) or explicit plain
+     * HTTP (`http://`), revoking all active panel sessions and closing open
+     * pairing codes on change.
+     */
+    fun setUseHttps(useHttps: Boolean): Boolean {
+        val changed = store.setUseHttps(useHttps)
+        if (changed) {
+            store.audit(
+                event(
+                    PcControlAuditTypes.REVOKED,
+                    PcControlAuditOutcomes.OK,
+                    if (useHttps) "panel_https:enabled" else "panel_https:disabled",
+                ),
+            )
+        }
+        return changed
     }
 
     // ----------------------------------------------------------------- pairing
@@ -1090,6 +1130,35 @@ class PcControlTransportController(context: Context) {
 
     fun pairedClients(): List<PcControlPairedClient> = store.pairedClients()
 
+    fun panelSessions(): List<PcControlPanelSession> = store.activePanelSessions(System.currentTimeMillis())
+
+    fun revokePanelSession(sessionId: String): Boolean {
+        val revoked = store.revokePanelSession(sessionId)
+        if (revoked) {
+            store.audit(
+                event(PcControlAuditTypes.REVOKED, PcControlAuditOutcomes.OK, "panel:${sessionId.take(8)}"),
+            )
+        }
+        return revoked
+    }
+
+    fun revokeAllPanelSessions() {
+        store.revokeAllPanelSessions()
+        store.audit(event(PcControlAuditTypes.REVOKED, PcControlAuditOutcomes.OK, "panel:all"))
+    }
+
+    /**
+     * Immediately revokes existing panel sessions and closes any open pairing
+     * window ahead of regenerating the LAN TLS certificate.
+     */
+    fun rotateTlsIdentity(): Boolean {
+        val committed = store.revokePanelSessionsAndRotateTransport()
+        if (committed) {
+            store.audit(event(PcControlAuditTypes.REVOKED, PcControlAuditOutcomes.OK, "tls_rotate"))
+        }
+        return committed
+    }
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         store.registerListener(listener)
     }
@@ -1108,7 +1177,7 @@ class PcControlTransportController(context: Context) {
         return removed
     }
 
-    /** Revocation: drops every paired PC and rotates the pairing generation. */
+    /** Revocation: drops every paired PC, revokes panel sessions, and rotates the pairing generation. */
     fun revokeAll() {
         store.removeAllClients()
         store.rotateTransportId()
@@ -1164,6 +1233,12 @@ class PcControlTransportController(context: Context) {
 
     private fun panelResponse(status: Int, body: String): String =
         PcControlRelay.encodeResponse(status, body)
+
+    private fun handlePanelSqlite(path: String, body: String): String {
+        val result = sqliteHandler.handle(path, body)
+        store.audit(event(result.auditType, result.auditOutcome, result.auditSubject))
+        return panelResponse(result.status, result.body)
+    }
 
     private fun panelError(code: String, message: String): String = PcControlJson.obj(
         "error" to PcControlJson.string(code),
