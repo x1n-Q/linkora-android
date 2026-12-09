@@ -240,3 +240,46 @@ class SqliteCliExecutorTest {
         assertTrue(started.await(1, TimeUnit.SECONDS))
         Thread.sleep(150)
 
+        try {
+            limitedExecutor.execute(
+                executable = sleeperScript,
+                databaseFile = dummyDb,
+                sql = "SELECT 1;",
+                mode = SqliteAccessMode.ReadOnly,
+                tempDirectory = tmpDir,
+                limits = SqliteExecutionLimits.LOCAL.copy(timeoutMs = 1_000L),
+            )
+            fail("Expected SqliteBusyException when concurrency limit is saturated")
+        } catch (_: SqliteBusyException) {
+            // expected
+        }
+
+        // 3. Interrupting the running thread cancels cleanly
+        worker.interrupt()
+        worker.join(2_000)
+        assertFalse("Cancelled worker thread should terminate promptly", worker.isAlive)
+        assertTrue(firstError.get() is InterruptedException)
+    }
+
+    @Test
+    fun parsesMultipleJsonResultSetsAndBoundsRowsColumnsAndCells() {
+        val stdout = """
+            [{"ignored":1}]
+            [{"a":1,"b":"${"x".repeat(300)}","c":null},{"a":2,"b":"ok","c":"z"},{"a":3,"b":"extra","c":"w"}]
+        """.trimIndent()
+        val parsed = SqliteCliExecutor.parseJsonResultSets(
+            stdout = stdout,
+            limits = SqliteExecutionLimits.REMOTE.copy(
+                maxRows = 2,
+                maxColumns = 2,
+                maxCellChars = 10,
+            ),
+            durationMs = 7L,
+        )
+        assertEquals(listOf("a", "b"), parsed.columns)
+        assertEquals(2, parsed.rows.size)
+        assertEquals("xxxxxxxxxx...", parsed.rows[0][1])
+        assertTrue(parsed.truncated)
+        assertEquals(7L, parsed.durationMs)
+    }
+}
