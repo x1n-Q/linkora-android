@@ -4369,83 +4369,11 @@ private fun RuntimeManagerScreen(
                 }
             }
 
-            item { Text("Add-ons", style = MaterialTheme.typography.headlineSmall) }
-            item {
-                RuntimePackGroup(
-                    runtimes = runtimes.drop(2),
-                    onDownload = onDownload,
-                    onCancel = onCancel,
-                    onInstall = onInstall,
-                    onRemoveInstaller = onRemoveInstaller,
-                )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        Icons.Rounded.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MutedText,
-                    )
-                    Text(
-                        text = "Android manages downloads and installation. Downloads continue in the background.",
-                        modifier = Modifier.padding(start = 9.dp),
-                        color = MutedText,
-                        fontSize = 12.sp,
-                    )
+            if (coreRuntimes.isEmpty() && addonRuntimes.isEmpty() && v2Runtimes.isEmpty() && filteredModules.isEmpty() && v2Extensions.isEmpty()) {
+                item {
+                    CleanMessagePanel("No runtimes or extensions match \"$q\".")
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ModuleListGroup(
-    modules: List<LinkoraModuleInspection>,
-    pcControlState: PcControlUiState,
-    onOpenPcControl: () -> Unit,
-) {
-    CleanListGroup {
-        modules.forEachIndexed { index, module ->
-            val descriptor = module.descriptor
-            val isServerManagement = descriptor?.id == KnownLinkoraModules.SERVER_MANAGEMENT
-            CleanSettingsRow(
-                icon = Icons.Rounded.DevicesOther,
-                title = descriptor?.name ?: module.packageName,
-                subtitle = when {
-                    module.trust == LinkoraModuleTrust.Community -> module.message
-                    isServerManagement -> pcControlState.summary
-                    descriptor != null ->
-                        "${descriptor.kind.wireValue} ${descriptor.version} · " +
-                            "${descriptor.capabilities.size} capabilities"
-                    else -> module.message
-                },
-                value = when (module.state) {
-                    LinkoraModuleState.Ready -> when (module.trust) {
-                        LinkoraModuleTrust.Official -> "Official"
-                        LinkoraModuleTrust.Verified -> "Verified"
-                        LinkoraModuleTrust.Community -> "Community"
-                    }
-                    LinkoraModuleState.Incompatible -> "Update"
-                    LinkoraModuleState.Invalid -> "Blocked"
-                },
-                onClick = if (
-                    isServerManagement &&
-                    module.state == LinkoraModuleState.Ready &&
-                    module.trust != LinkoraModuleTrust.Community
-                ) {
-                    onOpenPcControl
-                } else {
-                    null
-                },
-                last = index == modules.lastIndex,
-            )
         }
     }
 }
