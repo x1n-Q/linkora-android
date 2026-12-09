@@ -4230,47 +4230,52 @@ private fun RuntimeManagerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "$installedCount of ${runtimes.size} installed",
-                        color = if (installedCount == runtimes.size) DustyOlive else Charcoal,
-                        fontWeight = FontWeight.Bold,
+                    SystemTelemetryTile(
+                        label = "PACKS",
+                        value = "$installedCount/${runtimes.size}",
+                        highlight = installedCount == runtimes.size,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = deviceAbi,
-                        color = MutedText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                    SystemTelemetryTile(
+                        label = "V2 RUNTIMES",
+                        value = "${discoveredProviders.count { it.type == MarketplaceModuleType.Runtime }}",
+                        modifier = Modifier.weight(1f),
+                    )
+                    SystemTelemetryTile(
+                        label = "EXTENSIONS",
+                        value = "${packState.modules.size + discoveredProviders.count { it.type == MarketplaceModuleType.Extension }}",
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
 
-            item { Text("Project runtimes", style = MaterialTheme.typography.headlineSmall) }
             item {
-                RuntimePackGroup(
-                    runtimes = runtimes.take(2),
-                    onDownload = onDownload,
-                    onCancel = onCancel,
-                    onInstall = onInstall,
-                    onRemoveInstaller = onRemoveInstaller,
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search runtimes & extensions", fontSize = 13.sp) },
+                    shape = RoundedCornerShape(9.dp),
                 )
             }
 
-            val officialModules = packState.modules.filter {
-                it.trust != LinkoraModuleTrust.Community
-            }
-            val communityModules = packState.modules.filter {
-                it.trust == LinkoraModuleTrust.Community
-            }
-
-            if (officialModules.isNotEmpty()) {
-                item { Text("Extensions", style = MaterialTheme.typography.headlineSmall) }
+            if (coreRuntimes.isNotEmpty()) {
+                item { SystemSectionLabel("Core Runtimes") }
                 item {
-                    ModuleListGroup(officialModules, pcControlState, onOpenPcControl)
+                    RuntimePackGroup(
+                        runtimes = coreRuntimes,
+                        runningPackIds = runningPackIds,
+                        onDownload = onDownload,
+                        onCancel = onCancel,
+                        onInstall = onInstall,
+                        onRemoveInstaller = onRemoveInstaller,
+                    )
                 }
             }
 
-            if (communityModules.isNotEmpty()) {
-                item { Text("Community modules", style = MaterialTheme.typography.headlineSmall) }
+            if (addonRuntimes.isNotEmpty()) {
+                item { SystemSectionLabel("Add-on Runtimes") }
                 item {
                     Surface(
                         color = OxbloodSoft,
