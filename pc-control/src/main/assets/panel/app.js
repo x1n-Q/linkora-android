@@ -1980,8 +1980,25 @@ function renderRuntimes() {
   return `<div class="section-head"><div><h2>Runtimes</h2><p>${totalInstalled} installed</p></div></div>${searchBar}${allRows ? `<div class="runtime-list">${allRows}</div>` : empty(q ? `No runtimes match "${q}".` : "No optional runtimes installed.")}`;
 }
 function renderProcesses() {
-  const data = state.data.processes || {}, rows = (data.processes || []).map(p => `<tr><td>${esc(p.pid)}</td><td><strong>${esc(p.name)}</strong><small>${esc(p.role)}</small></td><td>${esc(p.state)}</td><td>${p.rssKb == null ? "--" : bytes(p.rssKb * 1024)}</td><td>${duration(p.uptimeSeconds)}</td><td>${esc(p.command)}</td></tr>`);
-  return `<div class="section-head"><div><h2>Linkora processes</h2><p>${esc(data.scopeNote || "Phone process status")}</p></div></div>${table(["PID", "Process", "State", "Memory", "Uptime", "Command"], rows)}`;
+  const data = state.data.processes || {};
+  const list = [...(data.processes || [])];
+  const { sortKey, sortDir } = state.processesUi;
+  const dir = sortDir === "desc" ? -1 : 1;
+  list.sort((a, b) => {
+    if (sortKey === "memory") return ((a.rssKb ?? -1) - (b.rssKb ?? -1)) * dir;
+    if (sortKey === "uptime") return ((a.uptimeSeconds ?? -1) - (b.uptimeSeconds ?? -1)) * dir;
+    return (Number(a.pid || 0) - Number(b.pid || 0)) * dir;
+  });
+  const sortLabel = (key, label) => {
+    const active = sortKey === key;
+    const arrow = active ? (sortDir === "desc" ? " ↓" : " ↑") : "";
+    return `<button class="sort-th ${active ? "active" : ""}" type="button" data-process-sort="${key}">${esc(label)}${arrow}</button>`;
+  };
+  const rows = list.map(p => `<tr><td>${esc(p.pid)}</td><td><strong>${esc(p.name)}</strong><small>${esc(p.role)}</small></td><td>${esc(p.state)}</td><td>${p.rssKb == null ? "--" : bytes(p.rssKb * 1024)}</td><td>${duration(p.uptimeSeconds)}</td><td>${esc(p.command)}</td></tr>`);
+  const tableHtml = rows.length
+    ? `<div class="table-wrap"><table><thead><tr><th>${sortLabel("pid", "PID")}</th><th>Process</th><th>State</th><th>${sortLabel("memory", "Memory")}</th><th>${sortLabel("uptime", "Uptime")}</th><th>Command</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+    : empty("No Linkora-owned processes are running.");
+  return `<div class="section-head"><div><h2>Processes</h2><p>Linkora-owned processes on this phone</p></div>${badge(`${list.length} active`, list.length > 0)}</div>${tableHtml}`;
 }
 function renderStorage() {
   const s = state.data.storage || {};
