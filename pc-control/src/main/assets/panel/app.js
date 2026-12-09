@@ -3852,6 +3852,98 @@ const followSystemTheme = () => {
 };
 if (typeof systemTheme.addEventListener === "function") systemTheme.addEventListener("change", followSystemTheme);
 else if (typeof systemTheme.addListener === "function") systemTheme.addListener(followSystemTheme);
+
+view.addEventListener("click", event => {
+  const projFilter = event.target.closest("[data-projects-filter]");
+  if (projFilter) {
+    state.projectsUi.filter = projFilter.dataset.projectsFilter || "all";
+    render();
+    return;
+  }
+  const projToggle = event.target.closest("[data-projects-toggle-view]");
+  if (projToggle) {
+    state.projectsUi.compact = !state.projectsUi.compact;
+    render();
+    return;
+  }
+  const procSort = event.target.closest("[data-process-sort]");
+  if (procSort) {
+    const key = procSort.dataset.processSort;
+    if (state.processesUi.sortKey === key) {
+      state.processesUi.sortDir = state.processesUi.sortDir === "asc" ? "desc" : "asc";
+    } else {
+      state.processesUi.sortKey = key;
+      state.processesUi.sortDir = key === "pid" ? "asc" : "desc";
+    }
+    render();
+    return;
+  }
+  const copyTextBtn = event.target.closest("[data-copy-text]");
+  if (copyTextBtn) {
+    const text = copyTextBtn.getAttribute("data-copy-text") || "";
+    copyText(text, copyTextBtn);
+    return;
+  }
+  const logsPauseBtn = event.target.closest("[data-logs-pause]");
+  if (logsPauseBtn) {
+    if (state.logsUi.pausedLines != null) {
+      state.logsUi.pausedLines = null;
+    } else {
+      state.logsUi.pausedLines = [...(state.data.logs?.lines || [])];
+    }
+    render();
+    return;
+  }
+  const reconnectBtn = event.target.closest("[data-panel-reconnect]");
+  if (reconnectBtn) {
+    refresh(false);
+    return;
+  }
+  const copyBtn = event.target.closest("[data-console-copy]");
+  if (copyBtn) {
+    const key = copyBtn.getAttribute("data-console-copy");
+    const box = view.querySelector(`[data-console-box="${CSS.escape(key)}"]`);
+    const text = box ? box.innerText : "";
+    if (!text || text === "No output yet." || text === "No logs yet.") {
+      showNotice("No output to copy.");
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showNotice("Output copied."),
+        () => showNotice("Could not access clipboard.", true),
+      );
+    } else {
+      showNotice("Clipboard unavailable.", true);
+    }
+    return;
+  }
+  const clearBtn = event.target.closest("[data-console-clear]");
+  if (clearBtn) {
+    const key = clearBtn.getAttribute("data-console-clear");
+    state.console.clearedKeys[key] = true;
+    render();
+    return;
+  }
+});
+
+view.addEventListener("change", event => {
+  const followBox = event.target.closest("[data-console-follow]");
+  if (followBox) {
+    state.console.follow = !!followBox.checked;
+    if (state.console.follow) {
+      view.querySelectorAll("[data-console-box]").forEach(el => {
+        el.scrollTop = el.scrollHeight;
+      });
+    }
+  }
+});
+
+document.querySelector("#refresh").addEventListener("click", () => {
+  state.console.clearedKeys = {};
+  state.logsUi.pausedLines = null;
+  render();
+});
 document.addEventListener("click", event => {
   if (!document.body.classList.contains("menu-open")) return;
   if (event.target.closest(".sidebar") || event.target.closest("#menu")) return;
