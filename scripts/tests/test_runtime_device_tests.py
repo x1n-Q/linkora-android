@@ -600,6 +600,80 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         self.assertEqual(checks["coreExecution"]["status"], "untested")
         self.assertIn("not catalog-trusted", checks["coreExecution"]["reason"])
 
+    def test_sqlite_core_workflow_maps_to_core_execution_regardless_of_php_skip_order(self):
+        profile = load_config()["profiles"]["sqlite"]
+        php_skip = {
+            "status": "not_applicable",
+            "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+            "stream": "",
+        }
+        sqlite_pass = {
+            "status": "passed",
+            "class": "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest",
+            "stream": ".",
+        }
+        checks_php_first = test_statuses(
+            {
+                "corePhpServiceStartsApprovedRuntimePack": php_skip,
+                "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable": sqlite_pass,
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        checks_sqlite_first = test_statuses(
+            {
+                "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable": sqlite_pass,
+                "corePhpServiceStartsApprovedRuntimePack": php_skip,
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        for checks in (checks_php_first, checks_sqlite_first):
+            self.assertEqual(checks["coreExecution"]["status"], "passed")
+            self.assertEqual(
+                checks["coreExecution"]["class"],
+                "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest",
+            )
+
+    def test_sqlite_core_workflow_failure_is_not_hidden_by_php_skip(self):
+        profile = load_config()["profiles"]["sqlite"]
+        checks = test_statuses(
+            {
+                "coreRuntimePackManagerVerifiesInstalledSqlitePackAndLaunchesExecutable": {
+                    "status": "failed",
+                    "class": "top.linkora.mobile.runtime.SqliteCoreWorkflowDeviceTest",
+                    "stack": "AssertionError: Expected Ready",
+                },
+                "corePhpServiceStartsApprovedRuntimePack": {
+                    "status": "not_applicable",
+                    "class": "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest",
+                    "stream": "",
+                },
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        self.assertEqual(checks["coreExecution"]["status"], "failed")
+
+    def test_unmapped_instrumentation_failure_fails_instrumentation_check(self):
+        profile = load_config()["profiles"]["sqlite"]
+        checks = test_statuses(
+            {
+                "unmappedDeviceAssertion": {
+                    "status": "failed",
+                    "stack": "AssertionError",
+                },
+            },
+            profile,
+            {"status": "passed"},
+            [],
+        )
+        self.assertEqual(checks["instrumentation"]["status"], "failed")
+        self.assertEqual(checks["instrumentation"]["failedTests"], ["unmappedDeviceAssertion"])
+
     def test_binder_profile_marks_pack_and_core_execution_checks_not_applicable(self):
         checks = blank_checks(load_config()["profiles"]["snapshot"], "untested")
         self.assertEqual(checks["coreExecution"]["status"], "not_applicable")
@@ -628,6 +702,7 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
             "INSTRUMENTATION_STATUS_CODE: 0",
             "INSTRUMENTATION_STATUS: class=RuntimeDeviceTest",
             "INSTRUMENTATION_STATUS: test=network",
+            "INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No network scenario",
             "INSTRUMENTATION_STATUS_CODE: -4",
             "INSTRUMENTATION_STATUS: class=RuntimeDeviceTest",
             "INSTRUMENTATION_STATUS: test=filesystem",
