@@ -469,3 +469,120 @@ class PcControlV2RuntimeBridge(context: Context) {
         return payload
     }
 
+    private fun startUploadedArtifact(provider: DiscoveredV2Runtime, file: File): JSONObject {
+        check(file.isFile) { "Uploaded file is no longer available on the phone." }
+        stopIfRunning(provider)
+        pinRuntimeConnection(provider)
+        val contentUri = FileProvider.getUriForFile(
+            appContext,
+            "${appContext.packageName}.runtime-files",
+            file,
+        )
+        appContext.grantUriPermission(
+            provider.packageName,
+            contentUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        )
+        val binderReply = invokeRuntimeAction(
+            provider,
+            mapOf("action" to "importUri", "uri" to contentUri.toString()),
+        )
+        val binderAccepted = binderReply != null &&
+            binderReply["status"] != "error" &&
+            binderReply["status"] != "failed"
+        if (!binderAccepted) {
+            val runAction = when {
+                provider.isPython -> ACTION_PYTHON_RUN_SCRIPT
+                provider.isOpenJdk -> ACTION_OPENJDK_RUN_JAR
+                else -> error("Unsupported runnable v2 runtime.")
+            }
+            val intent = Intent(runAction)
+                .setComponent(ComponentName(provider.packageName, provider.serviceClassName))
+                .setData(contentUri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startForegroundRuntimeService(intent)
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("id", provider.id)
+            .put("packageName", provider.packageName)
+            .put("status", "starting")
+            .put("fileName", file.name)
+            .put("message", "Importing ${file.name} and starting ${provider.name}...")
+    }
+
+    private fun stopIfRunning(provider: DiscoveredV2Runtime) {
+        val status = withBoundRuntime(provider, timeoutMs = 2_500L) { runtime ->
+            runCatching { LinkoraModuleWire.decode(runtime.status("")) }.getOrNull()
+        }
+        if (status?.get("status")?.equals("running", ignoreCase = true) == true) {
+            invokeRuntimeAction(provider, mapOf("action" to "stop"))
+        }
+    }
+
+    private fun parseArtifactsList(
+        provider: DiscoveredV2Runtime,
+        fields: Map<String, String>,
+    ): List<JSONObject> {
+        val raw = when {
+            provider.isPython -> fields["scripts"].orEmpty()
+            provider.isOpenJdk -> fields["jars"].orEmpty()
+            else -> fields["scripts"] ?: fields["jars"] ?: ""
+        }
+        return raw.lineSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .mapNotNull { line ->
+                val parts = line.split('\t')
+                if (parts.size < 2) return@mapNotNull null
+                JSONObject()
+                    .put("id", parts[0])
+                    .put("name", parts[1])
+                    .put("sizeBytes", parts.getOrNull(2)?.toLongOrNull() ?: 0L)
+            }
+            .toList()
+    }
+
+    private fun sanitizeArtifactName(rawName: String, provider: DiscoveredV2Runtime): String {
+        val base = rawName.replace('\\', '/').substringAfterLast('/').trim()
+        require(base.isNotEmpty() && base.length <= 128) { "Invalid file name." }
+        require(base.matches(SAFE_FILENAME)) {
+            "File name may only contain letters, numbers, dots, hyphens, and underscores."
+        }
+        require(!base.startsWith('.')) { "Hidden filenames are not allowed." }
+        when {
+            provider.isPython -> require(base.lowercase().endsWith(".py")) {
+                "Python runtime expects a .py script file."
+            }
+            provider.isOpenJdk -> require(base.lowercase().endsWith(".jar")) {
+                "OpenJDK runtime expects a runnable .jar file."
+            }
+        }
+        return base
+    }
+
+    private fun maxArtifactBytes(provider: DiscoveredV2Runtime): Long = when {
+        provider.isPython -> MAX_PYTHON_SCRIPT_BYTES
+        provider.isOpenJdk -> MAX_JAR_BYTES
+        else -> MAX_PYTHON_SCRIPT_BYTES
+    }
+
+    private fun expectedExtensionLabel(provider: DiscoveredV2Runtime): String = when {
+        provider.isPython -> ".py script"
+        provider.isOpenJdk -> ".jar file"
+        else -> "file"
+    }
+
+    private fun runtimeProjectDir(packageName: String): File {
+        val safeDirName = packageName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(projectsRoot, safeDirName)
+    }
+
+    private fun writeUploadedArtifactMeta(dir: File, fileName: String, sizeBytes: Long) {
+        val meta = JSONObject()
+            .put("fileName", fileName)
+            .put("sizeBytes", sizeBytes)
+            .put("updatedAtMs", System.currentTimeMillis())
+        File(dir, META_FILE_NAME).writeText(meta.toString())
+    }
+
