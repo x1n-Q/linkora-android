@@ -762,21 +762,48 @@ class PostgresqlRuntimeActivity : Activity() {
         private const val STATE_ERROR = 2
         private const val STATE_ACCENT = 3
 
-        private val COLOR_WARM_PAPER = Color.parseColor("#F7F8F6")
-        private val COLOR_PAPER_RAISED = Color.parseColor("#FFFFFF")
-        private val COLOR_CHARCOAL = Color.parseColor("#202421")
-        private val COLOR_OXBLOOD = Color.parseColor("#813C42")
-        private val COLOR_OXBLOOD_SOFT = Color.parseColor("#F5E9EA")
-        private val COLOR_OXBLOOD_LINE = Color.parseColor("#DFC0C1")
-        private val COLOR_DUSTY_OLIVE = Color.parseColor("#267553")
-        private val COLOR_GOOD_SOFT = Color.parseColor("#EDF2E9")
-        private val COLOR_GOOD_LINE = Color.parseColor("#C7D2BF")
-        private val COLOR_PALE_STONE = Color.parseColor("#D8DDD8")
-        private val COLOR_MUTED = Color.parseColor("#687169")
-        private val COLOR_ACTION_SURFACE = Color.parseColor("#F0F2EF")
-        private val COLOR_DISABLED_SURFACE = Color.parseColor("#E7EAE7")
-        private val COLOR_DISABLED_TEXT = Color.parseColor("#737B74")
-        private val COLOR_TERMINAL_BG = Color.parseColor("#20231F")
-        private val COLOR_TERMINAL_TEXT = Color.parseColor("#E9E8E1")
+        private val LIGHT_PALETTE = RuntimePalette(
+            canvas = Color.parseColor("#F7F8F6"),
+            surface = Color.parseColor("#FFFFFF"),
+            actionSurface = Color.parseColor("#F0F2EF"),
+            textPrimary = Color.parseColor("#202421"),
+            textSecondary = Color.parseColor("#5F6860"),
+            border = Color.parseColor("#D8DDD8"),
+            brand = Color.parseColor("#813C42"),
+            brandButton = Color.parseColor("#813C42"),
+            onBrandButton = Color.parseColor("#F7F8F6"),
+            brandSoft = Color.parseColor("#F5E9EA"),
+            brandBorder = Color.parseColor("#DFC0C1"),
+            success = Color.parseColor("#267553"),
+            successSoft = Color.parseColor("#EBF5F0"),
+            successBorder = Color.parseColor("#B8DFCD"),
+            danger = Color.parseColor("#A23F3B"),
+            dangerSoft = Color.parseColor("#FAECEA"),
+            dangerBorder = Color.parseColor("#DDB6B2"),
+            consoleBg = Color.parseColor("#20231F"),
+            consoleText = Color.parseColor("#E9E8E1"),
+        )
+
+        private val DARK_PALETTE = RuntimePalette(
+            canvas = Color.parseColor("#171916"),
+            surface = Color.parseColor("#1D201C"),
+            actionSurface = Color.parseColor("#292C26"),
+            textPrimary = Color.parseColor("#F0EFE9"),
+            textSecondary = Color.parseColor("#A6A99F"),
+            border = Color.parseColor("#383C34"),
+            brand = Color.parseColor("#C96F79"),
+            brandButton = Color.parseColor("#9E4751"),
+            onBrandButton = Color.parseColor("#F8F6EF"),
+            brandSoft = Color.parseColor("#362426"),
+            brandBorder = Color.parseColor("#673E43"),
+            success = Color.parseColor("#7AD1A6"),
+            successSoft = Color.parseColor("#1E3328"),
+            successBorder = Color.parseColor("#335945"),
+            danger = Color.parseColor("#E88B84"),
+            dangerSoft = Color.parseColor("#382321"),
+            dangerBorder = Color.parseColor("#69403C"),
+            consoleBg = Color.parseColor("#10120F"),
+            consoleText = Color.parseColor("#E5E5DD"),
+        )
     }
 }
