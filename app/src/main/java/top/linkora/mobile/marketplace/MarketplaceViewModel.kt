@@ -30,6 +30,7 @@ data class DiscoveredMarketplaceProvider(
     val type: MarketplaceModuleType,
     val openAction: String?,
     val summary: String,
+    val capabilities: List<String> = emptyList(),
 )
 
 sealed interface MarketplaceInstallEvent {
@@ -42,6 +43,7 @@ sealed interface MarketplaceUiState {
     data class Ready(
         val catalog: MarketplaceCatalog,
         val discoveredProviders: List<DiscoveredMarketplaceProvider>,
+        val remoteCatalogWarning: String? = null,
     ) : MarketplaceUiState
     data class Failed(val message: String) : MarketplaceUiState
 }
@@ -62,9 +64,11 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             _state.value = withContext(Dispatchers.IO) {
                 runCatching {
+                    val (catalog, warning) = loadCatalogWithWarning()
                     MarketplaceUiState.Ready(
-                        catalog = loadCatalog(),
+                        catalog = catalog,
                         discoveredProviders = discoverProviders(),
+                        remoteCatalogWarning = warning,
                     )
                 }.getOrElse { error ->
                     MarketplaceUiState.Failed(error.message ?: "Marketplace catalog is unavailable.")
@@ -125,13 +129,15 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
         installerFile(listing).delete()
     }
 
-    private fun loadCatalog(): MarketplaceCatalog {
+    private fun loadCatalogWithWarning(): Pair<MarketplaceCatalog, String?> {
         val bundled = getApplication<Application>().assets
             .open("marketplace/catalog-v1.json")
             .bufferedReader()
             .use { MarketplaceCatalogParser.parse(it.readText()) }
-        val community = runCatching { loadCommunityCatalog() }.getOrNull() ?: return bundled
-        return mergeCatalogs(bundled, community)
+        val communityResult = runCatching { loadCommunityCatalog() }
+        val community = communityResult.getOrNull()
+            ?: return bundled to "Showing offline catalog (community registry unavailable)."
+        return mergeCatalogs(bundled, community) to null
     }
 
     private fun loadCommunityCatalog(): MarketplaceCatalog {
@@ -153,7 +159,7 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
                 "Community catalog is too large"
             }
             val raw = connection.inputStream.use { input -> input.readBounded(MAX_CATALOG_BYTES) }
-            MarketplaceCatalogParser.parse(raw.toString(Charsets.UTF_8))
+            MarketplaceCatalogParser.parseLenient(raw.toString(Charsets.UTF_8))
         } finally {
             connection.disconnect()
         }
@@ -227,6 +233,11 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
                 summary = metadata.getString(LinkoraPlatformContract.META_SUMMARY)
                     ?.takeIf(String::isNotBlank)
                     .orEmpty(),
+                capabilities = metadata.getString(LinkoraPlatformContract.META_PROVIDES)
+                    .orEmpty()
+                    .split(',')
+                    .map(String::trim)
+                    .filter(String::isNotEmpty),
             )
         }
     }
