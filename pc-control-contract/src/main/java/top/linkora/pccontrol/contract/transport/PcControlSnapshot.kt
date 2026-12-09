@@ -93,6 +93,8 @@ data class PcControlRuntime(
     val uptimeSeconds: Long? = null,
     val memoryMb: Long? = null,
     val port: Int? = null,
+    val capabilities: List<String> = emptyList(),
+    val protocol: Int = 1,
 )
 
 data class PcControlProcess(
@@ -377,6 +379,10 @@ object PcControlEndpoints {
                 "uptimeSeconds" to PcControlJson.nullableNum(runtime.uptimeSeconds),
                 "memoryMb" to PcControlJson.nullableNum(runtime.memoryMb),
                 "port" to PcControlJson.nullableNum(runtime.port?.toLong()),
+                "protocol" to PcControlJson.num(runtime.protocol.toLong()),
+                "capabilities" to PcControlJson.array(
+                    runtime.capabilities.take(12).map { PcControlJson.string(PcControlRedaction.message(it, 48)) },
+                ),
             )
         }
         return PcControlJson.obj(
