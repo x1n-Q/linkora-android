@@ -938,10 +938,74 @@ def test_statuses(test_results: dict, profile: dict, installation: dict, samples
                 checks[key] = result
         elif test_name == "instrumentationInfrastructure":
             checks["instrumentation"] = result
+    real_tests = {
+        name: result for name, result in test_results.items()
+        if name != "instrumentationInfrastructure"
+    }
+    passed_tests = sorted(
+        name for name, result in real_tests.items()
+        if result.get("status") == "passed"
+    )
+    skipped_tests = [
+        {
+            "test": name,
+            "class": result.get("class"),
+            "status": "skipped",
+            "statusCode": result.get("statusCode"),
+            "skipKind": result.get("skipKind"),
+            "reason": result.get("reason") or result.get("stack") or result.get("stream") or None,
+        }
+        for name, result in sorted(real_tests.items())
+        if result.get("status") in {"skipped", "not_applicable"}
+    ]
+    failed_tests = sorted(
+        name for name, result in real_tests.items()
+        if result.get("status") == "failed"
+    )
+    per_test_results = {
+        name: {
+            "status": "skipped" if result.get("status") == "not_applicable" else result.get("status"),
+            "class": result.get("class"),
+            "statusCode": result.get("statusCode"),
+            **(
+                {"skipKind": result.get("skipKind")}
+                if result.get("skipKind") is not None else {}
+            ),
+            **(
+                {"reason": result.get("reason") or result.get("stack")}
+                if result.get("status") in {"skipped", "not_applicable"}
+                and (result.get("reason") or result.get("stack")) else {}
+            ),
+        }
+        for name, result in sorted(real_tests.items())
+    }
     if checks["instrumentation"]["status"] == "not_run":
+        total_count = len(real_tests)
+        passed_count = len(passed_tests)
+        skipped_count = len(skipped_tests)
+        failed_count = len(failed_tests)
+        executed_count = passed_count + failed_count
+        if failed_tests:
+            instrumentation_status = "failed"
+        elif total_count == 0:
+            instrumentation_status = "not_run"
+        elif passed_count == 0 and skipped_count > 0:
+            instrumentation_status = "skipped"
+        elif skipped_count > 0:
+            instrumentation_status = "partial"
+        else:
+            instrumentation_status = "passed"
         checks["instrumentation"] = {
-            "status": "passed",
-            "completedTestCount": len(test_results),
+            "status": instrumentation_status,
+            "totalTestCount": total_count,
+            "completedTestCount": executed_count,
+            "passedTestCount": passed_count,
+            "skippedTestCount": skipped_count,
+            "failedTestCount": failed_count,
+            "passedTests": passed_tests,
+            "skippedTests": skipped_tests,
+            "failedTests": failed_tests,
+            "testResults": per_test_results,
         }
     checks["resourceConsumption"] = resource_summary(samples)
     return checks
@@ -951,6 +1015,7 @@ def test_status_priority(status: str | None) -> int:
     return {
         "not_run": 0,
         "not_applicable": 1,
+        "skipped": 2,
         "untested": 2,
         "partial": 3,
         "passed": 4,
@@ -997,6 +1062,7 @@ def run_device(
                 raise DeviceTestError(f"Required APK is missing: {path}; build it or remove --no-build.")
         host_metadata = apk_metadata(aapt, host_apk)
         runtime_metadata = apk_metadata(aapt, runtime_apk)
+        validate_required_apk_entries(runtime_apk, profile.get("requiredApkEntries", []))
         test_profile = profile
         if profile.get("nativeLibrarySha256FromApk") is True:
             test_profile = {
@@ -1098,7 +1164,7 @@ def run_device(
         device["logs"]["instrumentation"] = test_output[-30000:]
         failures = [key for key, result in device["checks"].items() if result.get("status") == "failed"]
         incomplete = [key for key, result in device["checks"].items()
-                      if result.get("status") in {"not_run", "untested", "partial"}]
+                      if result.get("status") in {"not_run", "untested", "partial", "skipped"}]
         device["status"] = "failed" if failures else "partial" if incomplete else "passed"
         device["failureCount"] = len(failures)
         device["incompleteChecks"] = incomplete
@@ -1129,12 +1195,14 @@ def run_device(
     return device
 
 
-def build_artifacts(profile: dict) -> dict:
+def build_artifacts(profile: dict, host: dict | None = None) -> dict:
+    if host is None:
+        host = load_config()["host"]
     runtime_task = profile.get("buildTask")
     candidate_runtime = profile.get("candidateBuildRuntime")
     if not runtime_task or (not candidate_runtime and not re.fullmatch(r":[A-Za-z0-9:_-]+", runtime_task)):
         raise DeviceTestError("Each runtime profile must define a valid Gradle buildTask.")
-    qa_tasks = [":app:assembleQa", ":app:assembleQaAndroidTest"]
+    qa_tasks = host.get("buildTasks", [":app:assembleQa", ":app:assembleQaAndroidTest"])
     tasks = qa_tasks if candidate_runtime else [*qa_tasks, runtime_task]
     qa_result = command([str(ROOT / "gradlew"), "--no-daemon", *tasks], timeout=1800, check=False)
     qa_log = qa_result.stdout + qa_result.stderr
