@@ -1732,12 +1732,21 @@ function renderDatabaseSetup(project) {
         <label class="button secondary file-button">Import SQL<input type="file" accept=".sql,text/sql,application/sql" data-database-import></label>
         <span class="database-import-status" data-database-import-status>Ready for .sql import.</span>
       </div>
-      <div>
-        <div class="code-title"><h4>PDO connection</h4><button class="text-button copy-button" type="button" data-copy-php-database>Copy code</button></div>
-        <pre class="code-block"><code>${esc(phpMariaDbSnippet)}</code></pre>
-        <div class="env-list" aria-label="Injected database environment variables"><code>DB_HOST</code><code>DB_PORT</code><code>DB_DATABASE</code><code>DB_USERNAME</code><code>DB_PASSWORD</code></div>
+    </details>` : ""}
+    <details class="collapsible-panel">
+      <summary>Connection values &amp; PDO example (<code>${esc(host)}:${esc(port)}</code> · <code>${esc(databaseName)}</code>)</summary>
+      <div class="database-layout">
+        <div>
+          <h4>Connection values</h4>
+          <dl class="facts project-facts"><dt>Host</dt><dd><code>${esc(host)}</code></dd><dt>Port</dt><dd><code>${esc(port)}</code></dd><dt>Database</dt><dd><code>${esc(databaseName)}</code></dd><dt>Username</dt><dd><code>DB_USERNAME</code> (injected)</dd><dt>Password</dt><dd><code>DB_PASSWORD</code> (injected)</dd><dt>Access</dt><dd>Loopback only</dd></dl>
+        </div>
+        <div>
+          <div class="code-title"><h4>PDO connection</h4><button class="text-button copy-button" type="button" data-copy-php-database>Copy code</button></div>
+          <pre class="code-block"><code>${esc(phpMariaDbSnippet)}</code></pre>
+          <div class="env-list" aria-label="Injected database environment variables"><code>DB_HOST</code><code>DB_PORT</code><code>DB_DATABASE</code><code>DB_USERNAME</code><code>DB_PASSWORD</code></div>
+        </div>
       </div>
-    </div>
+    </details>
   </section>`;
 }
 
