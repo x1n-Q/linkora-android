@@ -428,13 +428,27 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
 
     def test_python_profile_uses_binder_module_adapter_and_android_scenarios(self):
         profile = load_config()["profiles"]["python"]
-        self.assertEqual(profile["model"], "code_free_runtime_pack")
-        self.assertEqual(profile["packageName"], "top.linkora.runtime.python")
-        self.assertTrue(profile["nativeLibraryHashesFromApk"])
-        self.assertTrue(profile["runtimeAssetSha256FromApk"])
+        self.assertEqual(profile["model"], "binder_module")
+        self.assertEqual(profile["runtimeId"], "top.linkora.runtime.python")
+        self.assertEqual(profile["packageName"], "top.linkora.runtime.python.runtimeqa")
+        self.assertEqual(profile["protocolVersion"], 2)
+        self.assertIn("python.script.execution", profile["requiredCapabilities"])
+        self.assertEqual(profile["runtimeTestScenario"], "python-binder")
         self.assertTrue(profile["networkScenario"])
-        self.assertEqual(profile["networkDocumentFile"], "index.html")
-        self.assertEqual(profile["runtimeTestScenario"], "python-cli")
+        self.assertTrue(profile["persistenceScenario"])
+
+    def test_python_device_qa_uses_isolated_host_and_runtime_variants(self):
+        import json
+
+        config = load_config()
+        host = config["host"]
+        profile = config["profiles"]["python"]
+        self.assertEqual(host["packageName"], "top.linkora.mobile.runtimeqa")
+        self.assertEqual(host["variant"], "runtimeQa")
+        self.assertIn(":app:assembleRuntimeQaAndroidTest", host["buildTasks"])
+        self.assertEqual(profile["packageName"], "top.linkora.runtime.python.runtimeqa")
+        runtime_build = json.loads((ROOT / "runtime-build-config.json").read_text(encoding="utf-8"))
+        self.assertEqual(runtime_build["runtimes"]["python"]["deviceQaGradleTask"], ":runtime-python:assembleRuntimeQa")
 
     def test_nginx_profile_uses_code_free_pack_with_device_server_adapter(self):
         profile = load_config()["profiles"]["nginx"]
