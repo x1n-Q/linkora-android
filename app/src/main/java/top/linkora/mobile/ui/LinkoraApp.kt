@@ -720,7 +720,65 @@ fun LinkoraApp(
                                     .filter { it.type == MarketplaceModuleType.Runtime },
                                 installedExtensions = visibleInstalledExtensions,
                                 installedExtensionCount = allInstalledExtensions.size,
-                                onOpenProject = { route = CleanRoute.Project },
+                                onOpenProject = {
+                                    projectSection = ProjectSection.Overview
+                                    route = CleanRoute.Project
+                                },
+                                onOpenProjectLogs = {
+                                    projectSection = ProjectSection.Logs
+                                    route = CleanRoute.Project
+                                },
+                                onPreviewProject = { route = CleanRoute.Preview },
+                                onStartProject = {
+                                    when (workspace?.kind) {
+                                        ProjectKind.Node -> onStartNode()
+                                        ProjectKind.Php -> onStartPhp()
+                                        ProjectKind.Static -> route = CleanRoute.Preview
+                                        null -> Unit
+                                    }
+                                },
+                                onStopProject = {
+                                    when (workspace?.kind) {
+                                        ProjectKind.Node -> onStopNode()
+                                        ProjectKind.Php -> onStopPhp()
+                                        ProjectKind.Static, null -> Unit
+                                    }
+                                },
+                                onToggleMariaDb = { enable ->
+                                    if (enable) onStartMariaDb() else onStopMariaDb()
+                                },
+                                onToggleValkey = { enable ->
+                                    if (enable) onStartValkey() else onStopValkey()
+                                },
+                                onOpenDatabases = { openDatabaseHub(CleanRoute.Main) },
+                                onOpenExternalDatabaseProvider = { provider ->
+                                    onOpenInstalledProvider(
+                                        MarketplaceInstalledItem(
+                                            id = provider.id,
+                                            name = provider.displayName,
+                                            packageName = provider.packageName,
+                                            version = provider.version,
+                                            type = MarketplaceModuleType.Runtime,
+                                            status = "Ready",
+                                            openAction = provider.openAction,
+                                            summary = provider.statusSummary,
+                                        ),
+                                    )
+                                },
+                                onOpenV2Runtime = { provider ->
+                                    onOpenInstalledProvider(
+                                        MarketplaceInstalledItem(
+                                            id = provider.id,
+                                            name = provider.name,
+                                            packageName = provider.packageName,
+                                            version = provider.version,
+                                            type = provider.type,
+                                            status = "Installed",
+                                            openAction = provider.openAction,
+                                            summary = provider.summary,
+                                        ),
+                                    )
+                                },
                                 onNewProject = { route = CleanRoute.ProjectPicker },
                                 onOpenFolder = {
                                     openFolderAfterPrepare = true
@@ -729,8 +787,15 @@ fun LinkoraApp(
                                 onRetryProject = onRetryProject,
                                 onSetPcControlEnabled = onSetPcControlEnabled,
                                 onOpenPcControl = { openPcControl(CleanRoute.Main) },
-                                onOpenExtension = onOpenInstalledProvider,
+                                onOpenExtension = { item ->
+                                    if (item.id == KnownLinkoraModules.SERVER_MANAGEMENT) {
+                                        openPcControl(CleanRoute.Main)
+                                    } else {
+                                        onOpenInstalledProvider(item)
+                                    }
+                                },
                                 onCustomizeExtensions = { customizeInstalledExtensions = true },
+                                onOpenModules = { destination = MainDestination.Marketplace },
                             )
                             MainDestination.Marketplace -> MarketplaceScreen(
                                 state = marketplaceState,
