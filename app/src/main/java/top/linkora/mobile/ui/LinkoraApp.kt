@@ -1440,56 +1440,34 @@ private fun CleanProjectsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Projects", style = MaterialTheme.typography.headlineLarge)
-                    Text(
-                        "Run and publish from this phone.",
-                        modifier = Modifier.padding(top = 5.dp),
-                        color = MutedText,
-                    )
-                }
-                if (running) CleanStatusBadge("1 running", true)
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CleanCommandButton(
-                    label = "New project",
-                    icon = Icons.Rounded.Add,
-                    onClick = onNewProject,
+                SystemTelemetryTile(
+                    label = "Server",
+                    value = portLabel,
+                    highlight = running,
                     modifier = Modifier.weight(1f),
                 )
-                CleanCommandButton(
-                    label = "Open folder",
-                    icon = Icons.Rounded.FolderOpen,
-                    onClick = onOpenFolder,
+                SystemTelemetryTile(
+                    label = "Process RAM",
+                    value = memoryMb?.let { "$it MB" } ?: "--",
                     modifier = Modifier.weight(1f),
-                    secondary = true,
                 )
-            }
-        }
-        if (serverManagementAvailable) {
-            item {
-                CleanServerManagementControl(
-                    state = pcControlState,
-                    onSetEnabled = onSetPcControlEnabled,
-                    onOpen = onOpenPcControl,
+                SystemTelemetryTile(
+                    label = "LAN IP",
+                    value = lanShort,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Active project", style = MaterialTheme.typography.headlineSmall)
-                if (workspace != null) Text("On this phone", color = MutedText, fontSize = 12.sp)
-            }
+            SystemSectionLabel(
+                label = "Active Project",
+                actionLabel = if (workspace != null) "Inspect ›" else null,
+                onAction = if (workspace != null) onOpenProject else null,
+            )
         }
         item {
             when (projectState) {
-                ProjectWorkspaceState.Preparing -> CleanMessagePanel("Preparing project...")
+                ProjectWorkspaceState.Preparing -> CleanMessagePanel("Preparing workspace...")
                 is ProjectWorkspaceState.Error -> CleanMessagePanel(
                     message = projectState.message,
                     action = "Retry",
@@ -1498,7 +1476,13 @@ private fun CleanProjectsScreen(
                 is ProjectWorkspaceState.Ready -> CleanProjectCard(
                     workspace = projectState.workspace,
                     running = running,
-                    onClick = onOpenProject,
+                    dbCapable = dbCapable && projectState.workspace.kind != ProjectKind.Static,
+                    onOpen = onOpenProject,
+                    onStart = onStartProject,
+                    onStop = onStopProject,
+                    onPreview = onPreviewProject,
+                    onLogs = onOpenProjectLogs,
+                    onDatabase = onOpenDatabases,
                 )
             }
         }
