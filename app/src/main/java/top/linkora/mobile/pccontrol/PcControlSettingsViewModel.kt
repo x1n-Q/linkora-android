@@ -238,6 +238,67 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
         refresh()
     }
 
+    fun revokePanelSession(sessionId: String) {
+        transport.revokePanelSession(sessionId)
+        refresh()
+    }
+
+    fun revokeAllPanelSessions() {
+        transport.revokeAllPanelSessions()
+        refresh()
+    }
+
+    /**
+     * Toggles whether LAN browsers must pair before accessing Server Management.
+     * Changing this setting revokes all existing panel sessions and closes open
+     * pairing codes.
+     */
+    fun setRequireBrowserPairing(requirePairing: Boolean) {
+        val saved = transport.setRequireBrowserPairing(requirePairing)
+        securityPersistenceError = if (!saved && transport.panelSecurityConfig().requirePairing != requirePairing) {
+            SECURITY_PERSISTENCE_ERROR
+        } else {
+            null
+        }
+        refresh()
+    }
+
+    /**
+     * Toggles whether Server Management uses HTTPS (TLS 1.2/1.3) or explicit
+     * unencrypted HTTP, revoking all existing panel sessions and restarting the
+     * LAN listener in the selected mode only if durable persistence succeeds.
+     */
+    fun setUseHttps(useHttps: Boolean) {
+        val changed = transport.setUseHttps(useHttps)
+        securityPersistenceError = if (!changed && transport.panelSecurityConfig().useHttps != useHttps) {
+            SECURITY_PERSISTENCE_ERROR
+        } else {
+            null
+        }
+        if (changed && isInstalled() && inspector.isTrustedExtension()) {
+            sendExtensionAction(ACTION_APPLY_TRANSPORT_MODE) {
+                putExtra(EXTRA_USE_HTTPS, useHttps)
+            }
+        }
+        refresh()
+    }
+
+    /**
+     * Revokes all existing browser panel sessions and asks the signed extension
+     * to generate a fresh ECDSA P-256 TLS certificate with a new fingerprint.
+     */
+    fun rotateTlsIdentity() {
+        if (!transport.panelSecurityConfig().useHttps) {
+            refresh()
+            return
+        }
+        transport.rotateTlsIdentity()
+        if (isInstalled() && inspector.isTrustedExtension()) {
+            sendExtensionAction(ACTION_ROTATE_TLS)
+        }
+        refresh()
+    }
+
     fun removePc(clientId: String) {
         transport.removeClient(clientId)
         // Removing the last paired PC revokes the transport: leaving the session
@@ -267,16 +328,24 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
     }
 
     private fun notifyExtension(enabled: Boolean) {
+        sendExtensionAction(if (enabled) ACTION_START_LISTENER else ACTION_STOP_LISTENER)
+    }
+
+    private fun sendExtensionAction(
+        actionName: String,
+        configure: Intent.() -> Unit = {},
+    ) {
         val intent = Intent().apply {
             setClassName(
                 BuildConfig.PC_CONTROL_EXTENSION_PACKAGE,
                 PC_CONTROL_ACTIVATION_ACTIVITY_CLASS,
             )
-            action = if (enabled) ACTION_START_LISTENER else ACTION_STOP_LISTENER
+            action = actionName
             addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            configure()
         }
         val permission = BuildConfig.PC_CONTROL_PERMISSION
         val holdsPermission = appContext.checkSelfPermission(permission) ==
@@ -286,10 +355,10 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
         }.onSuccess {
             Log.i(
                 TAG,
-                "Requested PC Control enabled=$enabled permission=$permission holds=$holdsPermission",
+                "Requested PC Control action=$actionName permission=$permission holds=$holdsPermission",
             )
         }.onFailure {
-            Log.w(TAG, "PC Control request failed enabled=$enabled: ${it.message}")
+            Log.w(TAG, "PC Control request failed action=$actionName: ${it.message}")
         }
     }
 
@@ -336,6 +405,11 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
             "top.linkora.pccontrol.extension.START_LISTENER"
         const val ACTION_STOP_LISTENER =
             "top.linkora.pccontrol.extension.STOP_LISTENER"
+        const val ACTION_ROTATE_TLS =
+            "top.linkora.pccontrol.extension.ROTATE_TLS"
+        const val ACTION_APPLY_TRANSPORT_MODE =
+            "top.linkora.pccontrol.extension.APPLY_TRANSPORT_MODE"
+        const val EXTRA_USE_HTTPS = "use_https"
         const val TRANSPORT_LISTENING = "listening"
     }
 }
