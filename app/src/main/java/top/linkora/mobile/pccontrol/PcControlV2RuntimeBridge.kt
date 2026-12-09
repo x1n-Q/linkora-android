@@ -240,3 +240,130 @@ class PcControlV2RuntimeBridge(context: Context) {
                         if (fields["status"] == "error" || fields["status"] == "failed") {
                             unpinRuntimeConnection(provider.packageName)
                         }
+                        buildActionPayload(provider, action, fields)
+                    } else if (provider.isRunnableProject) {
+                        handleRunLastOrUploaded(provider)
+                    } else {
+                        val fields = invokeRuntimeAction(provider, mapOf("action" to "start"))
+                            ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                        buildActionPayload(provider, action, fields)
+                    }
+                }
+                "restart" -> {
+                    if (provider.isPostgres) {
+                        pinRuntimeConnection(provider)
+                        ensurePostgresForegroundReady(provider)
+                        val fields = invokeRuntimeAction(provider, mapOf("action" to "restart"))
+                            ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                        buildActionPayload(provider, action, fields)
+                    } else if (provider.isRunnableProject) {
+                        stopIfRunning(provider)
+                        handleRunLastOrUploaded(provider)
+                    } else {
+                        val fields = invokeRuntimeAction(provider, mapOf("action" to "restart"))
+                            ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                        buildActionPayload(provider, action, fields)
+                    }
+                }
+                "runLast" -> {
+                    if (provider.isRunnableProject) {
+                        handleRunLastOrUploaded(provider)
+                    } else {
+                        val fields = invokeRuntimeAction(provider, mapOf("action" to "runLast"))
+                            ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                        buildActionPayload(provider, action, fields)
+                    }
+                }
+                "stop" -> {
+                    val fields = invokeRuntimeAction(provider, mapOf("action" to "stop"))
+                        ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                    unpinRuntimeConnection(provider.packageName)
+                    buildActionPayload(provider, action, fields)
+                }
+                "status" -> {
+                    val fields = withBoundRuntime(provider) { runtime ->
+                        LinkoraModuleWire.decode(runtime.status(""))
+                    } ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                    buildActionPayload(provider, action, fields)
+                }
+                else -> {
+                    val fields = invokeRuntimeAction(provider, mapOf("action" to action))
+                        ?: return errorResult(503, "v2_unreachable", unreachableMessage(provider), subject)
+                    buildActionPayload(provider, action, fields)
+                }
+            }
+            val ok = responseJson.optBoolean("ok", true)
+            ActionResult(
+                statusCode = if (ok) 200 else 409,
+                jsonBody = responseJson.toString(),
+                auditSubject = subject,
+                ok = ok,
+            )
+        } catch (error: PcControlServerBlockedException) {
+            errorResult(409, "v2_background_blocked", error.message ?: BACKGROUND_BLOCKED, subject)
+        } catch (error: IllegalArgumentException) {
+            errorResult(400, "v2_invalid_request", error.message ?: "Invalid runtime request.", subject)
+        } catch (error: SecurityException) {
+            errorResult(403, "v2_unauthorized", "The runtime module rejected authorization from Linkora.", subject)
+        } catch (error: Exception) {
+            errorResult(500, "v2_failed", error.message ?: "v2 runtime request failed.", subject)
+        }
+    }
+
+    private fun handleUploadBegin(provider: DiscoveredV2Runtime, body: JSONObject): JSONObject {
+        pruneExpiredUploads()
+        val rawName = body.optString("fileName").trim()
+        val fileName = sanitizeArtifactName(rawName, provider)
+        val expectedBytes = body.optLong("totalBytes", 0L)
+        val maxBytes = maxArtifactBytes(provider)
+        require(expectedBytes in 1L..maxBytes) {
+            "File size must be between 1 byte and ${maxBytes / (1024 * 1024)} MB."
+        }
+        val dir = runtimeProjectDir(provider.packageName)
+        check(dir.mkdirs() || dir.isDirectory) { "Could not prepare storage for ${provider.name}." }
+        val uploadId = UUID.randomUUID().toString()
+        val staging = File(dir, ".upload-$uploadId.part")
+        staging.delete()
+        activeUploads[uploadId] = UploadSession(
+            uploadId = uploadId,
+            packageName = provider.packageName,
+            fileName = fileName,
+            stagingFile = staging,
+            maxBytes = maxBytes,
+        )
+        return JSONObject()
+            .put("ok", true)
+            .put("uploadId", uploadId)
+            .put("fileName", fileName)
+            .put("maxBytes", maxBytes)
+    }
+
+    private fun handleUploadChunk(provider: DiscoveredV2Runtime, body: JSONObject): JSONObject {
+        val uploadId = body.optString("uploadId").trim()
+        val session = activeUploads[uploadId]
+            ?.takeIf { it.packageName == provider.packageName }
+            ?: throw IllegalArgumentException("Upload session expired or not found. Try uploading again.")
+        val encoded = body.optString("content")
+        require(encoded.isNotEmpty()) { "Upload chunk is empty." }
+        val chunk = runCatching { Base64.decode(encoded, Base64.DEFAULT) }
+            .getOrElse { throw IllegalArgumentException("Upload chunk encoding is invalid.") }
+        synchronized(session) {
+            val nextTotal = session.writtenBytes + chunk.size
+            if (nextTotal > session.maxBytes) {
+                activeUploads.remove(uploadId)
+                session.stagingFile.delete()
+                throw IllegalArgumentException(
+                    "Uploaded file exceeds the ${session.maxBytes / (1024 * 1024)} MB limit.",
+                )
+            }
+            FileOutputStream(session.stagingFile, true).use { out ->
+                out.write(chunk)
+            }
+            session.writtenBytes = nextTotal
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("uploadId", uploadId)
+            .put("writtenBytes", session.writtenBytes)
+    }
+
