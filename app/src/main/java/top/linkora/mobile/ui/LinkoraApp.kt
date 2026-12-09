@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.Folder
@@ -87,6 +88,7 @@ import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -115,10 +117,13 @@ import top.linkora.mobile.auth.AuthUiState
 import top.linkora.mobile.connector.TunnelConnectorState
 import top.linkora.mobile.database.DatabaseExplorerMode
 import top.linkora.mobile.database.DatabaseExplorerState
+import top.linkora.mobile.database.DatabaseHubSnapshot
+import top.linkora.mobile.database.DatabaseProviderHub
 import top.linkora.mobile.mariadb.MariaDbRuntimePhase
 import top.linkora.mobile.mariadb.MariaDbRuntimeState
 import top.linkora.mobile.marketplace.MarketplaceListing
 import top.linkora.mobile.marketplace.MarketplaceModuleType
+import top.linkora.mobile.marketplace.MarketplaceRuntimeBridge
 import top.linkora.mobile.marketplace.MarketplaceUiState
 import top.linkora.mobile.model.ProjectTemplate
 import top.linkora.mobile.model.projectTemplates
@@ -140,7 +145,6 @@ import top.linkora.mobile.project.ProjectWorkspaceState
 import top.linkora.mobile.publish.ManagedHostname
 import top.linkora.mobile.publish.PublishUiState
 import top.linkora.mobile.runtime.RuntimePackState
-import top.linkora.mobile.runtime.RuntimePackCatalog
 import top.linkora.mobile.runtime.RuntimePackUiState
 import top.linkora.mobile.runtime.RuntimePackInspection
 import top.linkora.mobile.runtime.RuntimeDownloadPhase
@@ -148,19 +152,14 @@ import top.linkora.mobile.runtime.RuntimeDownloadState
 import top.linkora.mobile.runtime.RuntimeDownloadUiState
 import top.linkora.mobile.settings.AppMode
 import top.linkora.mobile.settings.HostingAccess
-import top.linkora.mobile.ui.theme.ActionSurface
-import top.linkora.mobile.ui.theme.Charcoal
-import top.linkora.mobile.ui.theme.DisabledSurface
-import top.linkora.mobile.ui.theme.DisabledText
-import top.linkora.mobile.ui.theme.DustyOlive
-import top.linkora.mobile.ui.theme.MutedText
-import top.linkora.mobile.ui.theme.Oxblood
-import top.linkora.mobile.ui.theme.OxbloodSoft
-import top.linkora.mobile.ui.theme.PaleStone
-import top.linkora.mobile.ui.theme.PaperRaised
-import top.linkora.mobile.ui.theme.StrongBorder
-import top.linkora.mobile.ui.theme.WarmPaper
+import top.linkora.mobile.settings.ThemeMode
+import top.linkora.mobile.sqlite.SqliteBackupEntry
+import top.linkora.mobile.sqlite.SqliteExplorerState
+import top.linkora.mobile.sqlite.SqliteExplorerTab
+import top.linkora.mobile.ui.theme.LinkoraTheme
 import top.linkora.mobile.ui.database.DatabaseExplorerScreen
+import top.linkora.mobile.ui.database.DatabaseHubScreen
+import top.linkora.mobile.ui.database.SqliteExplorerScreen
 import top.linkora.mobile.ui.marketplace.MarketplaceInstalledItem
 import top.linkora.mobile.ui.marketplace.MarketplaceModuleIcon
 import top.linkora.mobile.ui.marketplace.MarketplaceScreen
@@ -186,7 +185,10 @@ private enum class CleanRoute {
     StandalonePublish,
     RuntimeManager,
     PcControl,
+    DatabaseHub,
     DatabaseExplorer,
+    SqliteExplorer,
+    ValkeyExplorer,
 }
 
 private enum class MainDestination {
@@ -212,6 +214,8 @@ private enum class ActionStyle {
 @Composable
 fun LinkoraApp(
     appMode: AppMode?,
+    themeMode: ThemeMode = ThemeMode.System,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
     hostingAccess: HostingAccess,
     localNetworkUrl: String?,
     authState: AuthUiState,
@@ -221,7 +225,10 @@ fun LinkoraApp(
     nodeRuntimeState: NodeRuntimeState,
     phpRuntimeState: PhpRuntimeState,
     mariaDbRuntimeState: MariaDbRuntimeState,
+    valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState = top.linkora.mobile.valkey.ValkeyRuntimeState(),
+    valkeyExplorerState: top.linkora.mobile.valkey.ValkeyExplorerState = top.linkora.mobile.valkey.ValkeyExplorerState(),
     databaseExplorerState: DatabaseExplorerState,
+    sqliteExplorerState: SqliteExplorerState,
     runtimePackState: RuntimePackUiState,
     runtimeDownloadState: RuntimeDownloadUiState,
     marketplaceState: MarketplaceUiState,
@@ -252,6 +259,17 @@ fun LinkoraApp(
     onStartMariaDb: () -> Unit,
     onRestartMariaDb: () -> Unit,
     onStopMariaDb: () -> Unit,
+    onStartValkey: () -> Unit = {},
+    onRestartValkey: () -> Unit = {},
+    onStopValkey: () -> Unit = {},
+    onRefreshValkeyExplorer: () -> Unit = {},
+    onSetValkeyExplorerMode: (top.linkora.mobile.valkey.ValkeyExplorerMode) -> Unit = {},
+    onInspectValkeyKey: (String) -> Unit = {},
+    onClearValkeySelection: () -> Unit = {},
+    onSetValkeyKey: (String, String, Long?) -> Unit = { _, _, _ -> },
+    onDeleteValkeyKey: (String) -> Unit = {},
+    onUpdateValkeyCommand: (String) -> Unit = {},
+    onRunValkeyCommand: (String?) -> Unit = {},
     onDownloadRuntime: (String) -> Unit,
     onCancelRuntimeDownload: (String) -> Unit,
     onInstallRuntime: (String) -> Unit,
@@ -273,18 +291,48 @@ fun LinkoraApp(
     onSetPairedPcManagement: (String, Boolean) -> Unit,
     onRemovePairedPc: (String) -> Unit,
     onRevokePcControlAccess: () -> Unit,
+    onRevokePanelSession: (String) -> Unit,
+    onRevokeAllPanelSessions: () -> Unit,
+    onRotatePcControlTls: () -> Unit,
+    onSetRequireBrowserPairing: (Boolean) -> Unit,
+    onSetUseHttps: (Boolean) -> Unit,
     onRefreshDatabaseExplorer: () -> Unit,
     onSetDatabaseExplorerMode: (DatabaseExplorerMode) -> Unit,
     onShowDatabaseTables: () -> Unit,
     onSelectDatabaseTable: (String) -> Unit,
     onUpdateDatabaseQuery: (String) -> Unit,
     onRunDatabaseQuery: () -> Unit,
+    onChooseDatabaseImport: () -> Unit,
+    onConfirmDatabaseImport: () -> Unit,
+    onDismissDatabaseImport: () -> Unit,
+    onOpenSqliteExplorer: (ProjectKind) -> Unit,
+    onRefreshSqliteExplorer: () -> Unit,
+    onSelectSqliteDatabase: (String) -> Unit,
+    onUpdateSqliteNewDatabaseName: (String) -> Unit,
+    onCreateSqliteDatabase: () -> Unit,
+    onSetSqliteTab: (SqliteExplorerTab) -> Unit,
+    onShowSqliteTables: () -> Unit,
+    onSelectSqliteTable: (String) -> Unit,
+    onUpdateSqliteQuery: (String) -> Unit,
+    onSetSqliteAllowWrites: (Boolean) -> Unit,
+    onRunSqliteQuery: () -> Unit,
+    onChooseSqliteImport: () -> Unit,
+    onUpdateSqliteImportTargetName: (String) -> Unit,
+    onSetSqliteImportReplace: (Boolean) -> Unit,
+    onConfirmSqliteImport: () -> Unit,
+    onDismissSqliteImport: () -> Unit,
+    onRequestSqliteRestoreBackup: (SqliteBackupEntry) -> Unit,
+    onConfirmSqliteRestoreBackup: () -> Unit,
+    onDismissSqliteRestoreBackup: () -> Unit,
+    onCancelSqliteOperation: () -> Unit,
 ) {
     var route by rememberSaveable { mutableStateOf(CleanRoute.Main) }
     var returnRoute by rememberSaveable { mutableStateOf(CleanRoute.Main) }
+    var explorerReturnRoute by rememberSaveable { mutableStateOf(CleanRoute.Project) }
     var destination by rememberSaveable { mutableStateOf(MainDestination.Projects) }
     var projectSection by rememberSaveable { mutableStateOf(ProjectSection.Overview) }
     var selectedProjectId by rememberSaveable { mutableStateOf<String?>("static") }
+    var databaseHubProjectKind by rememberSaveable { mutableStateOf(ProjectKind.Static) }
     var openFolderAfterPrepare by rememberSaveable { mutableStateOf(false) }
     var signInForPublishing by rememberSaveable { mutableStateOf(true) }
     val context = LocalContext.current
