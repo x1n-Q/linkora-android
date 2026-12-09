@@ -177,3 +177,101 @@ object DatabaseProviderHub {
             isServerRunning = mariaDbRunning,
         )
 
+        val valkeyCard = valkeyInspection?.let { inspection ->
+            val valkeyStatus = when (inspection.state) {
+                RuntimePackState.Ready -> when (valkeyRuntimeState.phase) {
+                    top.linkora.mobile.valkey.ValkeyRuntimePhase.Running ->
+                        "Running locally on ${valkeyRuntimeState.endpoint}"
+                    top.linkora.mobile.valkey.ValkeyRuntimePhase.Preparing -> "Preparing local Valkey server..."
+                    top.linkora.mobile.valkey.ValkeyRuntimePhase.Starting -> "Starting local Valkey server..."
+                    top.linkora.mobile.valkey.ValkeyRuntimePhase.Stopping -> "Stopping local Valkey server..."
+                    top.linkora.mobile.valkey.ValkeyRuntimePhase.Error -> valkeyRuntimeState.message
+                    top.linkora.mobile.valkey.ValkeyRuntimePhase.Idle ->
+                        "Installed & verified · Stopped (manual start required)"
+                }
+                else -> inspection.message
+            }
+            DatabaseProviderCard(
+                id = PROVIDER_VALKEY,
+                displayName = "Valkey",
+                packageName = inspection.spec.packageName,
+                version = inspection.spec.runtimeVersion,
+                model = DatabaseModelKind.KeyValueServer,
+                packState = inspection.state,
+                statusSummary = valkeyStatus,
+                capabilitiesSummary = "In-memory key-value · Redis-compatible · Keys, TTL & RESP2 console",
+                isServerRunning = valkeyRuntimeState.isRunning,
+            )
+        }
+
+        val builtInProviders = listOfNotNull(sqliteCard, mariaDbCard, valkeyCard)
+        val builtInPackages = builtInProviders.mapTo(mutableSetOf()) { it.packageName }
+        val dynamicCards = discoveredProviders
+            .filter { provider ->
+                provider.packageName !in builtInPackages &&
+                    provider.capabilities.any { cap ->
+                        cap.startsWith("database.") ||
+                            cap.startsWith("cache.") ||
+                            cap.startsWith("kv.")
+                    }
+            }
+            .map { provider ->
+                val model = when {
+                    provider.capabilities.any { it.contains("sqlite") } -> DatabaseModelKind.ProjectFile
+                    provider.capabilities.any {
+                        it.startsWith("cache.") || it.startsWith("kv.") || it.contains("valkey") || it.contains("redis")
+                    } -> DatabaseModelKind.KeyValueServer
+                    else -> DatabaseModelKind.RelationalServer
+                }
+                DatabaseProviderCard(
+                    id = provider.id,
+                    displayName = provider.name.removeSuffix(" Runtime"),
+                    packageName = provider.packageName,
+                    version = provider.version.ifBlank { "v2" },
+                    model = model,
+                    packState = RuntimePackState.Ready,
+                    statusSummary = provider.summary.ifBlank { "Installed v2 database runtime" },
+                    capabilitiesSummary = provider.capabilities.joinToString(" · "),
+                    isServerRunning = false,
+                    openAction = provider.openAction,
+                )
+            }
+
+        val allProviders = builtInProviders + dynamicCards
+        val readyPackages = buildSet {
+            addAll(installedPackageNames)
+            allProviders.filter { it.isReady }.forEach { add(it.packageName) }
+        }
+
+        val suggestions = catalog?.modules.orEmpty()
+            .filter(::isDatabaseMarketplaceListing)
+            .mapNotNull { listing ->
+                val compatibility = MarketplaceCompatibilityPolicy.evaluate(
+                    listing = listing,
+                    sdk = sdk,
+                    supportedAbis = supportedAbis,
+                )
+                if (!compatibility.compatible) return@mapNotNull null
+                val pkg = listing.packageName ?: listing.id
+                DatabaseMarketplaceSuggestion(
+                    listing = listing,
+                    model = inferModelKind(listing),
+                    compatibilitySummary = compatibility.reason,
+                    isInstalled = pkg in readyPackages || listing.id in readyPackages,
+                )
+            }
+            .filterNot { it.isInstalled }
+            .sortedBy { it.listing.name.lowercase() }
+
+        return DatabaseHubSnapshot(
+            readyProviders = allProviders.filter { it.isReady },
+            diagnosticProviders = allProviders.filter { it.isDiagnostic },
+            missingProviders = allProviders.filter {
+                it.packState == RuntimePackState.Missing || it.packState == RuntimePackState.Checking
+            },
+            marketplaceSuggestions = suggestions,
+            modelGuides = modelGuides,
+            driverSeparationNote = DRIVER_SEPARATION_NOTE,
+        )
+    }
+}
