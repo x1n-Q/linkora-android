@@ -1916,11 +1916,77 @@ private fun CleanProjectCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                color = OxbloodSoft,
-                contentColor = Oxblood,
-                shape = RoundedCornerShape(7.dp),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.size(38.dp),
+                    color = LinkoraTheme.colors.brandSoft,
+                    contentColor = LinkoraTheme.colors.brand,
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = when (workspace.kind) {
+                                ProjectKind.Static -> "HTML"
+                                ProjectKind.Node -> "NODE"
+                                ProjectKind.Php -> "PHP"
+                            },
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp),
+                ) {
+                    Text(
+                        workspace.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .clickable {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                    as? android.content.ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("Linkora URL", workspace.localUrl),
+                                )
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Copied $shortAddress",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = shortAddress,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = LinkoraTheme.colors.textSecondary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy local address",
+                            modifier = Modifier.size(13.dp),
+                            tint = LinkoraTheme.colors.textSecondary,
+                        )
+                    }
+                }
+                CleanStatusBadge(if (running) "Running" else "Stopped", running)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
