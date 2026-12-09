@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import top.linkora.mobile.MainActivity
 import top.linkora.mobile.R
 import top.linkora.mobile.connector.TunnelConnectorService
-import top.linkora.mobile.mariadb.putMariaDbEnvironment
+import top.linkora.mobile.database.putProjectDatabaseEnvironment
 import top.linkora.mobile.php.PhpRuntimeService
 import top.linkora.mobile.project.ProjectCommand
 import top.linkora.mobile.project.ProjectExecutable
@@ -406,7 +406,11 @@ class NodeRuntimeService : Service() {
                     put("PORT", ProjectWorkspaceManager.LOCAL_PORT.toString())
                     put("NODE_ENV", "production")
                     put("NODE_PATH", File(directory, "node_modules").absolutePath)
-                    putMariaDbEnvironment(applicationContext)
+                    putProjectDatabaseEnvironment(
+                        context = applicationContext,
+                        projectKind = top.linkora.mobile.project.ProjectKind.Node,
+                        projectDir = directory,
+                    )
                     prependToNativeLibraryPath(checkNotNull(executable.parentFile))
                     prependToPath(commandDirectory)
                 }
