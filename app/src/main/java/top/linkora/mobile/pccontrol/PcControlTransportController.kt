@@ -184,7 +184,103 @@ class PcControlTransportController(context: Context) {
         if (!sessionEnabled()) {
             return panelResponse(403, panelError("panel_disabled", "Server Management is disabled on the phone."))
         }
-        val now = System.currentTimeMillis()
+        val config = store.panelSecurityConfig()
+        val relayAuth = PanelAuthHeader.decodeRelayAuth(relay.envelope)
+        val activeTlsFingerprint: String
+        if (config.useHttps) {
+            val tlsFingerprint = relayAuth.tlsFingerprint
+            if (relayAuth.transportScheme != PcControlPanelSecurityConfig.SCHEME_HTTPS || tlsFingerprint == null) {
+                store.audit(
+                    event(
+                        PcControlAuditTypes.REJECTED,
+                        PcControlAuditOutcomes.DENIED,
+                        "panel_tls_required:${relay.path}",
+                    ),
+                )
+                return panelResponse(
+                    403,
+                    panelError(
+                        "panel_tls_required",
+                        "Encrypted HTTPS transport is required while Use HTTPS is enabled on the phone.",
+                    ),
+                )
+            }
+            val activeListener = store.listenerState()
+            if (activeListener.state == "listening" &&
+                activeListener.transportScheme == PcControlPanelSecurityConfig.SCHEME_HTTPS &&
+                PcControlTls.isValidFingerprint(activeListener.tlsFingerprint) &&
+                !PcControlCrypto.constantTimeEquals(activeListener.tlsFingerprint, tlsFingerprint)
+            ) {
+                store.audit(
+                    event(
+                        PcControlAuditTypes.REJECTED,
+                        PcControlAuditOutcomes.DENIED,
+                        "panel_tls_mismatch:${relay.path}",
+                    ),
+                )
+                return panelResponse(
+                    403,
+                    panelError(
+                        "panel_tls_mismatch",
+                        "This request did not match the phone's active HTTPS certificate identity.",
+                    ),
+                )
+            }
+            activeTlsFingerprint = tlsFingerprint
+        } else {
+            if (relayAuth.transportScheme != PcControlPanelSecurityConfig.SCHEME_HTTP) {
+                store.audit(
+                    event(
+                        PcControlAuditTypes.REJECTED,
+                        PcControlAuditOutcomes.DENIED,
+                        "panel_transport_mismatch:${relay.path}",
+                    ),
+                )
+                return panelResponse(
+                    403,
+                    panelError(
+                        "panel_transport_mode_mismatch",
+                        "Server Management is configured for plain HTTP on the phone. Reconnect using http://.",
+                    ),
+                )
+            }
+            activeTlsFingerprint = ""
+        }
+
+        val rawToken = relayAuth.sessionToken
+        if (relay.path == PcControlPaths.PANEL_AUTH_STATUS && relay.method == "GET") {
+            return handlePanelAuthStatus(rawToken, activeTlsFingerprint, config, nowMs)
+        }
+        if (relay.path == PcControlPaths.PANEL_AUTH_PAIR && relay.method == "POST") {
+            return handlePanelAuthPair(relay.body, activeTlsFingerprint, config, nowMs)
+        }
+        if (relay.path == PcControlPaths.PANEL_AUTH_LOGOUT && relay.method == "POST") {
+            return handlePanelAuthLogout(rawToken, activeTlsFingerprint, config, nowMs)
+        }
+        if (relay.path in setOf(
+                PcControlPaths.PANEL_AUTH_STATUS,
+                PcControlPaths.PANEL_AUTH_PAIR,
+                PcControlPaths.PANEL_AUTH_LOGOUT,
+            )
+        ) {
+            return panelResponse(405, panelError("panel_method", "This method is not allowed."))
+        }
+
+        if (config.requirePairing) {
+            val validation = authenticatePanelToken(rawToken, activeTlsFingerprint, config.transportScheme, nowMs)
+            if (validation !is PanelSessionValidation.Valid) {
+                store.audit(
+                    event(
+                        PcControlAuditTypes.REJECTED,
+                        PcControlAuditOutcomes.DENIED,
+                        "panel_auth:${validation.errorCode}:${relay.path}",
+                    ),
+                )
+                return panelResponse(401, panelError(validation.errorCode, validation.errorMessage))
+            }
+        }
+
+        val now = nowMs
         val query = buildMap {
             relay.limit?.let { put("limit", it) }
             relay.source?.let { put("source", it) }
