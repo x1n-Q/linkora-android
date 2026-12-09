@@ -359,8 +359,8 @@
       "iconUrl": "https://raw.githubusercontent.com/tailscale/tailscale/057cb155df4eb65c996debc5a1bb5ef5dbe77b1a/client/systray/tailscale.png",
       "publisher": "Hot0ri",
       "trust": "community",
-      "version": "0.2.2",
-      "versionCode": 4,
+      "version": "0.2.4",
+      "versionCode": 6,
       "contractVersion": 2,
       "minSdk": 26,
       "architectures": ["arm64-v8a"],
@@ -372,10 +372,10 @@
       "published": true,
       "distribution": {
         "format": "apk",
-        "url": "https://github.com/Hot0ri/linkora-tailscale-extension/raw/release-v0.2.2-apk/linkora-tailscale-extension-v0.2.2.apk",
-        "sha256": "189cd32456552bfc083f26248e6802ac45b00e87788335e7e1ca2e766b70a4d4",
+        "url": "https://github.com/Hot0ri/linkora-tailscale-extension/raw/release-v0.2.4-apk/linkora-tailscale-extension-v0.2.4.apk",
+        "sha256": "0f919aba97fcd56c21d1454c81f8e0d4c00eef096052cfea9c4b81ebc3f2e5c8",
         "signerSha256": "f57f52e038d694a9a3c8a72bd157d5179fd638bb23f6d67e190b552ddf9556e6",
-        "sizeBytes": 24402405
+        "sizeBytes": 24422445
       },
       "source": {
         "repository": "https://github.com/Hot0ri/linkora-tailscale-extension",
@@ -394,8 +394,47 @@
         },
         {
           "id": "x1n-Q",
-          "name": "Daniel Depoar",
+          "name": "Daniel Depaor",
           "profileUrl": "https://github.com/x1n-Q"
+        }
+      ]
+    },
+    {
+      "id": "community.nzvora.hooklab",
+      "name": "HookLab HTTP Inspector",
+      "type": "extension",
+      "packageName": "dev.nzvora.linkora.extension.hooklab",
+      "openAction": "dev.nzvora.linkora.extension.hooklab.OPEN",
+      "iconUrl": "https://raw.githubusercontent.com/NZ-vora/linkora-hooklab-extension/main/app/src/main/res/drawable-nodpi/linkora_icon.png",
+      "publisher": "NZ-vora",
+      "trust": "community",
+      "version": "0.1.1",
+      "versionCode": 2,
+      "contractVersion": 2,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"],
+      "capabilities": ["http.inspect.capture.v1", "webhook.replay.v1"],
+      "dependencies": ["runtime.http.execute.v1"],
+      "summary": "Capture localhost HTTP requests, inspect webhooks, and replay API calls",
+      "description": "Community HTTP capture proxy, standalone webhook sink (/_hook/*), JSON/headers inspector, and API replay workbench for Linkora projects.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/NZ-vora/linkora-hooklab-extension/releases/download/v0.1.1/linkora-hooklab-extension-v0.1.1.apk",
+        "sha256": "b30c9e9805513222e7ff54865482e53b1a1483c63d43d4e5bd5c69356c892e86",
+        "signerSha256": "2b1275a3bfa04ec6a8122d28de47ebfb37de47ac840412c6bd64a0d6beaecfbb",
+        "sizeBytes": 712706
+      },
+      "source": {
+        "repository": "https://github.com/NZ-vora/linkora-hooklab-extension",
+        "license": "MIT"
+      },
+      "contributors": [
+        {
+          "id": "NZ-vora",
+          "name": "NZ-vora",
+          "profileUrl": "https://github.com/NZ-vora"
         }
       ]
     }
