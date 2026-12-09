@@ -282,6 +282,400 @@ class PcControlTransportStore internal constructor(
         preferences.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
+    // --------------------------------------------------- panel security config
+
+    /**
+     * Authoritative phone-side security posture for the LAN Server Management
+     * panel. Both protections default to enabled (`true`) and are only changed
+     * by explicit user confirmation on the phone.
+     */
+    fun panelSecurityConfig(): PcControlPanelSecurityConfig = synchronized(lock) {
+        PcControlPanelSecurityConfig(
+            requirePairing = preferences.getBoolean(KEY_REQUIRE_BROWSER_PAIRING, true),
+            useHttps = preferences.getBoolean(KEY_USE_HTTPS, true),
+        )
+    }
+
+    /**
+     * Atomically updates whether LAN browsers must pair before accessing panel
+     * routes, revokes all existing panel sessions, rotates the transport
+     * generation id, and removes any open pairing window in one durable
+     * `SharedPreferences.Editor.commit()`.
+     *
+     * Returns `true` only when the setting changed and the single durable
+     * commit succeeded; returns `false` on no-op or persistence/sealing failure.
+     */
+    fun setRequireBrowserPairing(requirePairing: Boolean): Boolean = synchronized(lock) {
+        val current = preferences.getBoolean(KEY_REQUIRE_BROWSER_PAIRING, true)
+        if (current == requirePairing) return@synchronized false
+        val (_, sealedTransportId) = prepareFreshSealedTransportIdLocked()
+            ?: return@synchronized false
+        val editor = preferences.edit()
+            .putBoolean(KEY_REQUIRE_BROWSER_PAIRING, requirePairing)
+        applySecurityInvalidationLocked(editor, sealedTransportId)
+        commitSecurityTransitionLocked(editor)
+    }
+
+    /**
+     * Atomically updates whether the LAN panel uses TLS 1.2/1.3 (`https://`) or
+     * explicit unencrypted `http://`, clears stale listener TLS state when
+     * switching to HTTP, revokes all existing panel sessions, rotates the
+     * transport generation id, and removes any open pairing window in one
+     * durable `SharedPreferences.Editor.commit()`.
+     *
+     * Returns `true` only when the setting changed and the single durable
+     * commit succeeded; returns `false` on no-op or persistence/sealing failure.
+     */
+    fun setUseHttps(useHttps: Boolean): Boolean = synchronized(lock) {
+        val current = preferences.getBoolean(KEY_USE_HTTPS, true)
+        if (current == useHttps) return@synchronized false
+        val (_, sealedTransportId) = prepareFreshSealedTransportIdLocked()
+            ?: return@synchronized false
+        val editor = preferences.edit()
+            .putBoolean(KEY_USE_HTTPS, useHttps)
+        if (!useHttps) {
+            editor.putString(KEY_LISTENER_TLS_FINGERPRINT, "")
+        }
+        applySecurityInvalidationLocked(editor, sealedTransportId)
+        commitSecurityTransitionLocked(editor, clearListenerTls = !useHttps)
+    }
+
+    /**
+     * Atomically revokes all active panel sessions, rotates the transport
+     * generation id, and closes any open pairing window in one durable commit.
+     */
+    fun revokePanelSessionsAndRotateTransport(): Boolean = synchronized(lock) {
+        val sealedTransportId = prepareFreshSealedTransportIdLocked()?.second
+        val editor = preferences.edit()
+        applySecurityInvalidationLocked(editor, sealedTransportId)
+        editor.commit()
+    }
+
+    private fun prepareFreshSealedTransportIdLocked(): Pair<String, SealedSecret>? {
+        val existing = decryptText(KEY_TRANSPORT_ID)
+        var fresh = PcControlCrypto.randomToken(java.security.SecureRandom(), 16)
+        if (existing != null && fresh == existing) {
+            fresh = PcControlCrypto.randomToken(java.security.SecureRandom(), 16)
+        }
+        val sealed = encrypt(fresh.toByteArray(Charsets.UTF_8)) ?: return null
+        return fresh to sealed
+    }
+
+    private fun applySecurityInvalidationLocked(
+        editor: SharedPreferences.Editor,
+        sealedTransportId: SealedSecret?,
+    ) {
+        val existing = readPanelSessionsLocked()
+        if (existing.isNotEmpty()) {
+            val revoked = existing
+                .map { it.copy(revoked = true) }
+                .sortedByDescending { it.lastSeenAtEpochMs }
+                .take(PcControlTransport.MAX_RETAINED_REVOKED_SESSIONS)
+            editor.putString(KEY_PANEL_SESSIONS, serializePanelSessions(revoked))
+        }
+        if (sealedTransportId != null) {
+            editor
+                .putString(KEY_TRANSPORT_ID, sealedTransportId.value)
+                .putString(KEY_TRANSPORT_ID_IV, sealedTransportId.iv)
+        } else {
+            editor
+                .remove(KEY_TRANSPORT_ID)
+                .remove(KEY_TRANSPORT_ID_IV)
+        }
+        removePairingWindowKeys(editor)
+    }
+
+    private fun commitSecurityTransitionLocked(
+        editor: SharedPreferences.Editor,
+        clearListenerTls: Boolean = false,
+    ): Boolean {
+        val keys = buildSet {
+            add(KEY_REQUIRE_BROWSER_PAIRING)
+            add(KEY_USE_HTTPS)
+            add(KEY_PANEL_SESSIONS)
+            add(KEY_TRANSPORT_ID)
+            add(KEY_TRANSPORT_ID_IV)
+            add(KEY_PAIRING_CODE)
+            add(KEY_PAIRING_IV)
+            add(KEY_PAIRING_EXPIRES)
+            add(KEY_PAIRING_ATTEMPTS)
+            add(KEY_PAIRING_ALLOW_MANAGE)
+            if (clearListenerTls) add(KEY_LISTENER_TLS_FINGERPRINT)
+        }
+        val before = preferences.all
+        val snapshot = keys.associateWith { key -> before[key] }
+        if (editor.commit()) return true
+
+        // Android updates SharedPreferences' in-memory map before commit() reports
+        // a disk-write failure. Restore that map so the live listener/UI do not
+        // adopt a security mode that was not durably confirmed.
+        val restore = preferences.edit()
+        snapshot.forEach { (key, value) ->
+            when (value) {
+                null -> restore.remove(key)
+                is String -> restore.putString(key, value)
+                is Boolean -> restore.putBoolean(key, value)
+                is Int -> restore.putInt(key, value)
+                is Long -> restore.putLong(key, value)
+                is Float -> restore.putFloat(key, value)
+                is Set<*> -> restore.putStringSet(key, value.filterIsInstance<String>().toMutableSet())
+                else -> restore.remove(key)
+            }
+        }
+        restore.commit()
+        return false
+    }
+
+    private fun removePairingWindowKeys(editor: SharedPreferences.Editor) {
+        editor
+            .remove(KEY_PAIRING_CODE)
+            .remove(KEY_PAIRING_IV)
+            .remove(KEY_PAIRING_EXPIRES)
+            .remove(KEY_PAIRING_ATTEMPTS)
+            .remove(KEY_PAIRING_ALLOW_MANAGE)
+    }
+
+    // --------------------------------------------------------- panel sessions
+
+    /**
+     * Atomically validates the active pairing code, updates brute-force attempt
+     * accounting, consumes the single-use code, and persists the hashed bearer
+     * session in one synchronized store transaction so concurrent requests can
+     * never redeem the same pairing code twice.
+     */
+    fun redeemPanelPairingCode(
+        rawCode: String,
+        rawClientName: String,
+        tlsFingerprint: String,
+        nowMs: Long,
+        transportScheme: String = PcControlPanelSecurityConfig.SCHEME_HTTPS,
+    ): PanelPairOutcome = synchronized(lock) {
+        val transaction = object : PanelPairingTransaction {
+            override fun readWindow(): PanelPairingWindowState? {
+                val expiresAt = preferences.getLong(KEY_PAIRING_EXPIRES, 0L)
+                if (expiresAt <= 0L) return null
+                val code = decryptText(KEY_PAIRING_CODE) ?: return null
+                val attempts = preferences.getInt(KEY_PAIRING_ATTEMPTS, 0)
+                return PanelPairingWindowState(
+                    code = code,
+                    expiresAtEpochMs = expiresAt,
+                    attempts = attempts,
+                )
+            }
+
+            override fun writeAttempts(attempts: Int) {
+                preferences.edit().putInt(KEY_PAIRING_ATTEMPTS, attempts).commit()
+            }
+
+            override fun ensureTransportId(): String = transportId(createIfMissing = true)
+
+            override fun commitPairedSessionAndConsumeWindow(session: PcControlPanelSession): Boolean {
+                val currentTransportId = session.transportId
+                val updatedSessions = mergePanelSessionLocked(
+                    session = session,
+                    currentTransportId = currentTransportId,
+                    currentTlsFingerprint = session.tlsFingerprint.takeIf(PcControlTls::isValidFingerprint),
+                    currentTransportScheme = session.transportScheme,
+                )
+                return preferences.edit()
+                    .putString(KEY_PANEL_SESSIONS, serializePanelSessions(updatedSessions))
+                    .remove(KEY_PAIRING_CODE)
+                    .remove(KEY_PAIRING_IV)
+                    .remove(KEY_PAIRING_EXPIRES)
+                    .remove(KEY_PAIRING_ATTEMPTS)
+                    .remove(KEY_PAIRING_ALLOW_MANAGE)
+                    .commit()
+            }
+        }
+        PcControlPanelSessionAuthenticator.redeemAtomically(
+            rawCode = rawCode,
+            rawClientName = rawClientName,
+            tlsFingerprint = tlsFingerprint,
+            nowMs = nowMs,
+            transaction = transaction,
+            transportScheme = transportScheme,
+        )
+    }
+
+    fun activePanelSessions(nowMs: Long = System.currentTimeMillis()): List<PcControlPanelSession> =
+        synchronized(lock) {
+            val config = panelSecurityConfig()
+            if (!config.requirePairing) return@synchronized emptyList()
+            val currentTransportId = transportId(createIfMissing = false)
+            val currentTls = if (config.useHttps) {
+                preferences.getString(KEY_LAST_TLS_FINGERPRINT, "").orEmpty()
+                    .takeIf(PcControlTls::isValidFingerprint)
+            } else {
+                null
+            }
+            readPanelSessionsLocked()
+                .filter {
+                    it.isActive(
+                        currentTransportId = currentTransportId,
+                        nowMs = nowMs,
+                        currentTlsFingerprint = currentTls,
+                        currentTransportScheme = config.transportScheme,
+                    )
+                }
+                .sortedByDescending { it.lastSeenAtEpochMs }
+        }
+
+    fun savePanelSession(session: PcControlPanelSession): Boolean = synchronized(lock) {
+        val currentTransportId = transportId(createIfMissing = false)
+        val currentTls = session.tlsFingerprint.takeIf(PcControlTls::isValidFingerprint)
+        writePanelSessionsLocked(
+            mergePanelSessionLocked(session, currentTransportId, currentTls, session.transportScheme),
+        )
+        true
+    }
+
+    fun findPanelSessionByTokenHash(tokenHash: String): PcControlPanelSession? = synchronized(lock) {
+        var matched: PcControlPanelSession? = null
+        readPanelSessionsLocked().forEach { session ->
+            if (PcControlCrypto.constantTimeEquals(session.tokenHash, tokenHash)) {
+                matched = session
+            }
+        }
+        matched
+    }
+
+    fun touchPanelSession(sessionId: String, nowMs: Long) = synchronized(lock) {
+        val existing = readPanelSessionsLocked()
+        val updated = existing.map { session ->
+            if (session.sessionId == sessionId && nowMs - session.lastSeenAtEpochMs >= 15_000L) {
+                session.copy(lastSeenAtEpochMs = nowMs)
+            } else {
+                session
+            }
+        }
+        if (updated != existing) {
+            writePanelSessionsLocked(updated)
+        }
+    }
+
+    fun revokePanelSession(sessionId: String): Boolean = synchronized(lock) {
+        val existing = readPanelSessionsLocked()
+        var changed = false
+        val updated = existing.map { session ->
+            if (session.sessionId == sessionId && !session.revoked) {
+                changed = true
+                session.copy(revoked = true)
+            } else {
+                session
+            }
+        }
+        if (changed) {
+            writePanelSessionsLocked(updated)
+        }
+        changed
+    }
+
+    fun revokeAllPanelSessions() = synchronized(lock) {
+        revokeAllPanelSessionsLocked()
+    }
+
+    private fun revokeAllPanelSessionsLocked() {
+        val existing = readPanelSessionsLocked()
+        if (existing.isEmpty()) return
+        val revoked = existing
+            .map { it.copy(revoked = true) }
+            .sortedByDescending { it.lastSeenAtEpochMs }
+            .take(PcControlTransport.MAX_RETAINED_REVOKED_SESSIONS)
+        writePanelSessionsLocked(revoked)
+    }
+
+    private fun mergePanelSessionLocked(
+        session: PcControlPanelSession,
+        currentTransportId: String,
+        currentTlsFingerprint: String?,
+        currentTransportScheme: String,
+    ): List<PcControlPanelSession> {
+        val existing = readPanelSessionsLocked().filterNot { it.sessionId == session.sessionId }
+        val active = existing
+            .filter {
+                it.isActive(
+                    currentTransportId = currentTransportId,
+                    nowMs = session.createdAtEpochMs,
+                    currentTlsFingerprint = currentTlsFingerprint,
+                    currentTransportScheme = currentTransportScheme,
+                )
+            }
+            .sortedByDescending { it.lastSeenAtEpochMs }
+            .take((PcControlTransport.MAX_PANEL_SESSIONS - 1).coerceAtLeast(0))
+        val inactive = existing
+            .filterNot {
+                it.isActive(
+                    currentTransportId = currentTransportId,
+                    nowMs = session.createdAtEpochMs,
+                    currentTlsFingerprint = currentTlsFingerprint,
+                    currentTransportScheme = currentTransportScheme,
+                )
+            }
+            .sortedByDescending { it.lastSeenAtEpochMs }
+            .take(PcControlTransport.MAX_RETAINED_REVOKED_SESSIONS)
+        return active + session + inactive
+    }
+
+    private fun readPanelSessionsLocked(): List<PcControlPanelSession> {
+        val raw = preferences.getString(KEY_PANEL_SESSIONS, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val obj = array.optJSONObject(index) ?: continue
+                    val sessionId = obj.optString("sessionId")
+                    val tokenHash = obj.optString("tokenHash")
+                    val transportId = obj.optString("transportId")
+                    if (sessionId.isBlank() || tokenHash.isBlank() || transportId.isBlank()) continue
+                    val scheme = if (obj.optString("transportScheme") == PcControlPanelSecurityConfig.SCHEME_HTTP) {
+                        PcControlPanelSecurityConfig.SCHEME_HTTP
+                    } else {
+                        PcControlPanelSecurityConfig.SCHEME_HTTPS
+                    }
+                    add(
+                        PcControlPanelSession(
+                            sessionId = sessionId,
+                            tokenHash = tokenHash,
+                            clientName = obj.optString("clientName").ifBlank { "LAN browser" },
+                            transportId = transportId,
+                            tlsFingerprint = obj.optString("tlsFingerprint").orEmpty(),
+                            transportScheme = scheme,
+                            createdAtEpochMs = obj.optLong("createdAtEpochMs", 0L),
+                            expiresAtEpochMs = obj.optLong("expiresAtEpochMs", 0L),
+                            lastSeenAtEpochMs = obj.optLong("lastSeenAtEpochMs", 0L),
+                            revoked = obj.optBoolean("revoked", false),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializePanelSessions(sessions: List<PcControlPanelSession>): String {
+        val array = JSONArray()
+        sessions.forEach { session ->
+            array.put(
+                JSONObject()
+                    .put("sessionId", session.sessionId)
+                    .put("tokenHash", session.tokenHash)
+                    .put("clientName", session.clientName)
+                    .put("transportId", session.transportId)
+                    .put("tlsFingerprint", session.tlsFingerprint)
+                    .put("transportScheme", session.transportScheme)
+                    .put("createdAtEpochMs", session.createdAtEpochMs)
+                    .put("expiresAtEpochMs", session.expiresAtEpochMs)
+                    .put("lastSeenAtEpochMs", session.lastSeenAtEpochMs)
+                    .put("revoked", session.revoked),
+            )
+        }
+        return array.toString()
+    }
+
+    private fun writePanelSessionsLocked(sessions: List<PcControlPanelSession>) {
+        preferences.edit().putString(KEY_PANEL_SESSIONS, serializePanelSessions(sessions)).commit()
+    }
+
     // ------------------------------------------------------------------ audit
 
     fun audit(event: PcControlAuditEvent) = synchronized(lock) {
