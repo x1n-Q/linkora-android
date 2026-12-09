@@ -224,3 +224,146 @@ fun DatabaseHubScreen(
                 }
             }
 
+            if (snapshot.isEmptyState) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = LinkoraTheme.colors.surface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "No database runtime installed",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = LinkoraTheme.colors.textPrimary,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HubButton(
+                                    label = "Modules",
+                                    onClick = onOpenMarketplace,
+                                    modifier = Modifier.weight(1f),
+                                    primary = true,
+                                )
+                                HubButton(
+                                    label = "Runtimes",
+                                    onClick = onOpenRuntimeManager,
+                                    modifier = Modifier.weight(1f),
+                                    primary = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (snapshot.readyProviders.isNotEmpty()) {
+                item { HubSectionLabel("Ready") }
+                items(snapshot.readyProviders, key = { it.id }) { provider ->
+                    ReadyProviderCard(
+                        provider = provider,
+                        selectedProjectKind = selectedProjectKind,
+                        mariaDbRuntimeState = mariaDbRuntimeState,
+                        valkeyRuntimeState = valkeyRuntimeState,
+                        onOpenSqlite = { onOpenSqlite(selectedProjectKind) },
+                        onStartMariaDb = onStartMariaDb,
+                        onRestartMariaDb = onRestartMariaDb,
+                        onStopMariaDb = onStopMariaDb,
+                        onOpenMariaDbExplorer = onOpenMariaDbExplorer,
+                        onStartValkey = onStartValkey,
+                        onRestartValkey = onRestartValkey,
+                        onStopValkey = onStopValkey,
+                        onOpenValkeyExplorer = onOpenValkeyExplorer,
+                        onOpenExternalProvider = { onOpenExternalProvider(provider) },
+                    )
+                }
+            }
+
+            if (snapshot.diagnosticProviders.isNotEmpty()) {
+                item { HubSectionLabel("Attention") }
+                items(snapshot.diagnosticProviders, key = { "diag:${it.id}" }) { provider ->
+                    DiagnosticProviderCard(
+                        provider = provider,
+                        onOpenRuntimeManager = onOpenRuntimeManager,
+                    )
+                }
+            }
+
+            if (snapshot.marketplaceSuggestions.isNotEmpty()) {
+                item { HubSectionLabel("Available") }
+                items(snapshot.marketplaceSuggestions, key = { it.listing.id }) { suggestion ->
+                    MarketplaceSuggestionCard(
+                        suggestion = suggestion,
+                        installing = suggestion.listing.id in installingMarketplaceIds,
+                        onInstall = { onInstallMarketplaceListing(suggestion.listing) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubSectionLabel(label: String) {
+    Text(
+        text = label.uppercase(),
+        color = LinkoraTheme.colors.textSecondary,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(top = 2.dp, start = 2.dp),
+    )
+}
+
+@Composable
+private fun ProjectScopeSelectorCard(
+    selectedProjectKind: ProjectKind,
+    activeProjectKind: ProjectKind?,
+    onSelectProjectKind: (ProjectKind) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = LinkoraTheme.colors.actionSurface,
+        shape = RoundedCornerShape(9.dp),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ProjectKind.entries.forEach { kind ->
+                val selected = kind == selectedProjectKind
+                val label = when (kind) {
+                    ProjectKind.Static -> "Static"
+                    ProjectKind.Node -> "Node.js"
+                    ProjectKind.Php -> "PHP"
+                }
+                val suffix = if (kind == activeProjectKind) " ·" else ""
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectProjectKind(kind) },
+                    color = if (selected) LinkoraTheme.colors.surface else androidx.compose.ui.graphics.Color.Transparent,
+                    shape = RoundedCornerShape(7.dp),
+                    border = if (selected) BorderStroke(1.dp, LinkoraTheme.colors.border) else null,
+                ) {
+                    Text(
+                        text = "$label$suffix",
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        textAlign = TextAlign.Center,
+                        color = if (selected) LinkoraTheme.colors.textPrimary else LinkoraTheme.colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
