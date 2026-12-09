@@ -202,3 +202,111 @@ class SqliteExplorerViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun updateNewDatabaseName(value: String) {
+        _uiState.value = _uiState.value.copy(newDatabaseName = value, error = null)
+    }
+
+    fun createDatabase() {
+        val kind = _uiState.value.projectKind
+        val rawName = _uiState.value.newDatabaseName
+        cancelActiveJob()
+        activeJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isLoading = true,
+                error = null,
+                message = null,
+            )
+            runCatching {
+                runInterruptible(Dispatchers.IO) {
+                    val created = repository.createDatabase(kind, rawName)
+                    val listResult = repository.listDatabases(kind)
+                    val tablesResult = repository.listTables(kind, created.relativePath)
+                    Triple(created, listResult, tablesResult)
+                }
+            }.onSuccess { (created, listResult, tablesResult) ->
+                _uiState.value = _uiState.value.copy(
+                    projectName = listResult.projectName,
+                    packInspection = listResult.packInspection,
+                    databases = listResult.databases,
+                    selectedDatabase = created.relativePath,
+                    newDatabaseName = "",
+                    tables = tablesResult.tables,
+                    tablesLimited = tablesResult.limited,
+                    selectedTable = null,
+                    tablePreview = null,
+                    queryResult = null,
+                    allowWrites = false,
+                    isLoading = false,
+                    message = "Created ${created.relativePath} inside this project.",
+                )
+            }.onFailure { error ->
+                if (error is CancellationException) return@onFailure
+                handleFailure(error)
+            }
+        }
+    }
+
+    fun setTab(tab: SqliteExplorerTab) {
+        _uiState.value = _uiState.value.copy(tab = tab, error = null)
+    }
+
+    fun showAllTables() {
+        _uiState.value = _uiState.value.copy(
+            selectedTable = null,
+            tablePreview = null,
+            error = null,
+        )
+    }
+
+    fun selectTable(tableName: String) {
+        val kind = _uiState.value.projectKind
+        val dbPath = _uiState.value.selectedDatabase ?: return
+        cancelActiveJob()
+        activeJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                selectedTable = tableName,
+                tablePreview = null,
+                isLoading = true,
+                error = null,
+                message = null,
+            )
+            runCatching {
+                runInterruptible(Dispatchers.IO) {
+                    repository.readTable(kind, dbPath, tableName)
+                }
+            }.onSuccess { preview ->
+                _uiState.value = _uiState.value.copy(
+                    tablePreview = preview,
+                    isLoading = false,
+                    message = when {
+                        preview.truncated ->
+                            "Showing the first ${preview.rows.size} rows of $tableName (${preview.durationMs} ms)."
+                        preview.rows.isEmpty() ->
+                            "$tableName has no rows (${preview.durationMs} ms)."
+                        else ->
+                            "Loaded ${preview.rows.size} row${if (preview.rows.size == 1) "" else "s"} from $tableName (${preview.durationMs} ms)."
+                    },
+                )
+            }.onFailure { error ->
+                if (error is CancellationException) return@onFailure
+                handleFailure(error)
+            }
+        }
+    }
+
+    fun updateQuery(value: String) {
+        _uiState.value = _uiState.value.copy(query = value, error = null)
+    }
+
+    fun setAllowWrites(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            allowWrites = enabled,
+            error = null,
+            message = if (enabled) {
+                "Writes enabled for this database. Standard SQL statements and transactions are allowed."
+            } else {
+                "Read-only mode active."
+            },
+        )
+    }
+
