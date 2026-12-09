@@ -3445,14 +3445,21 @@ async function uploadProject(button) {
     return;
   }
   const oversized = files.find(file => file.size > 128 * 1024);
-  if (oversized) { showNotice(`${oversized.name} is larger than the 128 KB per-file limit.`, true); return; }
+  if (oversized) {
+    state.uploadActive = false;
+    output.textContent = `${oversized.name} (${bytes(oversized.size)}) exceeds the 128 KB per-file limit.`;
+    showNotice(`${oversized.name} is larger than the 128 KB per-file limit.`, true);
+    return;
+  }
   button.disabled = true;
+  button.textContent = "Uploading…";
   uploadProgress.hidden = false;
   uploadProgress.max = files.length;
   uploadProgress.value = 0;
   try {
     let completedUpload = null;
     for (let index = 0; index < files.length; index += 1) {
+      if (state.uploadCancelRequested) throw new Error("Upload cancelled.");
       const file = files[index];
       const path = projectPath(file);
       output.textContent = `Uploading ${index + 1} of ${files.length}: ${path}`;
@@ -3477,20 +3484,32 @@ async function uploadProject(button) {
     closeProjectDialog(false);
     showUploadComplete(kind, files.length, completedUpload || {});
   } catch (error) {
-    output.textContent = error.message || "Upload failed.";
-    showNotice(error.message || "The phone refused the upload.", true);
+    const cancelled = state.uploadCancelRequested || /cancel/i.test(error.message || "");
+    output.textContent = cancelled ? "Upload cancelled. You can retry or pick another folder." : (error.message || "Upload failed.");
+    showNotice(cancelled ? "Upload cancelled." : (error.message || "The phone refused the upload."), !cancelled);
+    button.textContent = "Retry upload";
   } finally {
-    button.disabled = !uploadInput.files?.length;
-    if (uploadProgress.value >= uploadProgress.max) uploadProgress.hidden = true;
+    state.uploadActive = false;
+    button.disabled = !selectedUploadFiles().length;
+    if (uploadProgress.value >= uploadProgress.max) {
+      uploadProgress.hidden = true;
+      button.textContent = "Upload project";
+    }
   }
 }
 
 function resetProjectDialog() {
+  state.uploadCancelRequested = true;
+  state.uploadActive = false;
   uploadInput.value = "";
+  if (uploadSingleInput) uploadSingleInput.value = "";
+  populateProjectKindOptions();
   uploadKind.value = "auto";
-  uploadState.textContent = "No folder selected.";
+  updateUploadPickerForKind();
+  uploadState.textContent = "No folder or file selected.";
   uploadProgress.hidden = true;
   uploadProgress.value = 0;
+  uploadProjectButton.textContent = "Upload project";
   uploadProjectButton.disabled = true;
   state.uploadDraft = false;
 }
