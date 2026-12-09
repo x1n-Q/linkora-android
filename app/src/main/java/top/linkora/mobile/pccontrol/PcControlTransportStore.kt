@@ -824,76 +824,56 @@ class PcControlTransportStore internal constructor(
             .putString(KEY_LISTENER_STATE, state.take(32))
             .putString(KEY_LISTENER_ADDRESS, address.filter { it.isLetterOrDigit() || it in ".:[]-_" }.take(64))
             .putString(KEY_LISTENER_REASON, reason.take(96))
+            .putString(KEY_LISTENER_TRANSPORT_SCHEME, scheme)
+            .putString(KEY_LISTENER_TLS_FINGERPRINT, if (state == "listening") validFp else "")
             .putLong(KEY_LISTENER_UPDATED, nowMs)
-            .apply()
+        if (validFp.isNotEmpty()) {
+            editor.putString(KEY_LAST_TLS_FINGERPRINT, validFp)
+        }
     }
 
     fun listenerState(): ListenerSnapshot = synchronized(lock) {
+        val scheme = if (preferences.getString(KEY_LISTENER_TRANSPORT_SCHEME, null) == PcControlPanelSecurityConfig.SCHEME_HTTP) {
+            PcControlPanelSecurityConfig.SCHEME_HTTP
+        } else {
+            PcControlPanelSecurityConfig.SCHEME_HTTPS
+        }
         ListenerSnapshot(
             state = preferences.getString(KEY_LISTENER_STATE, "stopped").orEmpty(),
             address = preferences.getString(KEY_LISTENER_ADDRESS, "").orEmpty(),
             reason = preferences.getString(KEY_LISTENER_REASON, "").orEmpty(),
             updatedAtEpochMs = preferences.getLong(KEY_LISTENER_UPDATED, 0L),
+            tlsFingerprint = if (scheme == PcControlPanelSecurityConfig.SCHEME_HTTPS) {
+                preferences.getString(KEY_LISTENER_TLS_FINGERPRINT, "").orEmpty()
+            } else {
+                ""
+            },
+            transportScheme = scheme,
         )
     }
 
-    // ----------------------------------------------------------------- crypto
+    fun lastTlsFingerprint(): String = synchronized(lock) {
+        preferences.getString(KEY_LAST_TLS_FINGERPRINT, "").orEmpty()
+    }
 
-    private class Sealed(val value: String, val iv: String)
+    // ----------------------------------------------------------------- crypto
 
     private fun secretKeyOf(clientId: String) = "$PREFIX_SECRET$clientId"
 
     private fun ivKeyOf(clientId: String) = "$PREFIX_IV$clientId"
 
-    private fun encrypt(plaintext: ByteArray): Sealed? = runCatching {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        Sealed(
-            value = Base64.encodeToString(cipher.doFinal(plaintext), Base64.NO_WRAP),
-            iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP),
-        )
-    }.getOrNull()
+    private fun encrypt(plaintext: ByteArray): SealedSecret? = sealer.encrypt(plaintext)
 
-    private fun decrypt(valueKey: String, ivKey: String): ByteArray? = runCatching {
+    private fun decrypt(valueKey: String, ivKey: String): ByteArray? {
         val sealedValue = preferences.getString(valueKey, null) ?: return null
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        val iv = Base64.decode(
-            preferences.getString(ivKey, null) ?: return null,
-            Base64.NO_WRAP,
-        )
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        cipher.doFinal(Base64.decode(sealedValue, Base64.NO_WRAP))
-    }.getOrNull()
+        val iv = preferences.getString(ivKey, null) ?: return null
+        return sealer.decrypt(sealedValue, iv)
+    }
 
     private fun decryptText(valueKey: String): String? {
         val encrypted = preferences.getString(valueKey, null) ?: return null
         val iv = preferences.getString("${valueKey}_iv", null) ?: return null
-        return runCatching {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                key(),
-                GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)),
-            )
-            cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)).toString(Charsets.UTF_8)
-        }.getOrNull()
-    }
-
-    private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(
-                KeyGenParameterSpec.Builder(
-                    keyAlias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .build(),
-            )
-            generateKey()
-        }
+        return sealer.decrypt(encrypted, iv)?.toString(Charsets.UTF_8)
     }
 
     private fun defaultPairingCapabilitiesLocked(): Set<String> =
@@ -931,12 +911,17 @@ class PcControlTransportStore internal constructor(
         const val KEY_PAIRING_EXPIRES = "pairing_expires"
         const val KEY_PAIRING_ATTEMPTS = "pairing_attempts"
         const val KEY_PAIRING_ALLOW_MANAGE = "pairing_allow_manage"
+        const val KEY_PANEL_SESSIONS = "panel_sessions"
+        const val KEY_REQUIRE_BROWSER_PAIRING = "panel_require_browser_pairing"
+        const val KEY_USE_HTTPS = "panel_use_https"
         const val KEY_AUDIT = "audit"
         const val KEY_LISTENER_STATE = "listener_state"
         const val KEY_LISTENER_ADDRESS = "listener_address"
         const val KEY_LISTENER_REASON = "listener_reason"
         const val KEY_LISTENER_UPDATED = "listener_updated"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val KEY_LISTENER_TRANSPORT_SCHEME = "listener_transport_scheme"
+        const val KEY_LISTENER_TLS_FINGERPRINT = "listener_tls_fingerprint"
+        const val KEY_LAST_TLS_FINGERPRINT = "last_tls_fingerprint"
         const val MAX_AUDIT_ENTRIES = 200
     }
 }
