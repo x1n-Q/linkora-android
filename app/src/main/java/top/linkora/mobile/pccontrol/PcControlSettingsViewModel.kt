@@ -411,5 +411,7 @@ class PcControlSettingsViewModel(application: Application) : AndroidViewModel(ap
             "top.linkora.pccontrol.extension.APPLY_TRANSPORT_MODE"
         const val EXTRA_USE_HTTPS = "use_https"
         const val TRANSPORT_LISTENING = "listening"
+        const val SECURITY_PERSISTENCE_ERROR =
+            "Could not confirm this security change was saved. The previous mode remains active for this session; retry before closing the app."
     }
 }
