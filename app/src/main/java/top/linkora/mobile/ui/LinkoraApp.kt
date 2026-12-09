@@ -6838,8 +6838,8 @@ private fun StandalonePublishScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, PaleStone),
-                colors = CardDefaults.cardColors(containerColor = PaperRaised),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                colors = CardDefaults.cardColors(containerColor = LinkoraTheme.colors.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -6857,7 +6857,7 @@ private fun StandalonePublishScreen(
                             "Only this phone can open the local address."
                         },
                         modifier = Modifier.padding(top = 6.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     ActionButton(
@@ -6889,8 +6889,8 @@ private fun StandalonePublishScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, PaleStone),
-                colors = CardDefaults.cardColors(containerColor = PaperRaised),
+                border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+                colors = CardDefaults.cardColors(containerColor = LinkoraTheme.colors.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -6929,14 +6929,14 @@ private fun StandalonePublishScreen(
                     Text(
                         text = "Configure the hostname for http://127.0.0.1:8787 in your Cloudflare tunnel.",
                         modifier = Modifier.padding(top = 8.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
                     validationError?.let { message ->
                         Text(
                             text = message,
                             modifier = Modifier.padding(top = 10.dp),
-                            color = Oxblood,
+                            color = LinkoraTheme.colors.brand,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -6985,9 +6985,9 @@ private fun StandalonePublishScreen(
                     shape = MaterialTheme.shapes.medium,
                     border = BorderStroke(
                         1.dp,
-                        if (connectorState is TunnelConnectorState.Error) Oxblood else DustyOlive,
+                        if (connectorState is TunnelConnectorState.Error) LinkoraTheme.colors.brand else LinkoraTheme.colors.success,
                     ),
-                    colors = CardDefaults.cardColors(containerColor = PaperRaised),
+                    colors = CardDefaults.cardColors(containerColor = LinkoraTheme.colors.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -7001,9 +7001,9 @@ private fun StandalonePublishScreen(
                             text = status,
                             modifier = Modifier.padding(top = 4.dp),
                             color = if (connectorState is TunnelConnectorState.Error) {
-                                Oxblood
+                                LinkoraTheme.colors.brand
                             } else {
-                                DustyOlive
+                                LinkoraTheme.colors.success
                             },
                             fontWeight = FontWeight.Bold,
                         )
@@ -7011,7 +7011,7 @@ private fun StandalonePublishScreen(
                             Text(
                                 text = connectorState.message,
                                 modifier = Modifier.padding(top = 8.dp),
-                                color = MutedText,
+                                color = LinkoraTheme.colors.textSecondary,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
@@ -7072,7 +7072,7 @@ private fun PublishScreen(
             Text(
                 text = "The URL routes to the real local server running on this phone.",
                 modifier = Modifier.padding(top = 12.dp),
-                color = MutedText,
+                color = LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
@@ -7139,9 +7139,9 @@ private fun ReadyPublishPanel(
             state.hostnames.forEach { hostname ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = PaperRaised,
+                    color = LinkoraTheme.colors.surface,
                     shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, PaleStone),
+                    border = BorderStroke(1.dp, LinkoraTheme.colors.border),
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -7157,7 +7157,7 @@ private fun ReadyPublishPanel(
                             Text(
                                 text = hostname.status,
                                 modifier = Modifier.padding(top = 4.dp),
-                                color = MutedText,
+                                color = LinkoraTheme.colors.textSecondary,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 9.sp,
                             )
@@ -7171,7 +7171,7 @@ private fun ReadyPublishPanel(
                     }
                 }
             }
-            HorizontalDivider(color = PaleStone)
+            HorizontalDivider(color = LinkoraTheme.colors.border)
         }
 
         SectionLabel("NEW LINKORA URL")
@@ -7182,7 +7182,7 @@ private fun ReadyPublishPanel(
 
         Text(
             text = "DOMAIN",
-            color = MutedText,
+            color = LinkoraTheme.colors.textSecondary,
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
@@ -7275,8 +7275,8 @@ private fun PublishedPanel(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, DustyOlive),
-        colors = CardDefaults.cardColors(containerColor = PaperRaised),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.success),
+        colors = CardDefaults.cardColors(containerColor = LinkoraTheme.colors.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -7290,7 +7290,7 @@ private fun PublishedPanel(
             Text(
                 text = statusMessage,
                 modifier = Modifier.padding(top = 12.dp),
-                color = if (matchingState is TunnelConnectorState.Error) Oxblood else MutedText,
+                color = if (matchingState is TunnelConnectorState.Error) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (matchingState is TunnelConnectorState.Running) {
@@ -7328,16 +7328,16 @@ private fun StatusPanel(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PaperRaised,
+        color = LinkoraTheme.colors.surface,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, if (error) Oxblood else PaleStone),
+        border = BorderStroke(1.dp, if (error) LinkoraTheme.colors.brand else LinkoraTheme.colors.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             SectionLabel(label)
             Text(
                 text = message,
                 modifier = Modifier.padding(top = 8.dp),
-                color = if (error) Oxblood else MutedText,
+                color = if (error) LinkoraTheme.colors.brand else LinkoraTheme.colors.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -7352,8 +7352,8 @@ private fun AuthenticationStatusCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, PaleStone),
-        colors = CardDefaults.cardColors(containerColor = PaperRaised),
+        border = BorderStroke(1.dp, LinkoraTheme.colors.border),
+        colors = CardDefaults.cardColors(containerColor = LinkoraTheme.colors.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -7363,7 +7363,7 @@ private fun AuthenticationStatusCard(
                     Text(
                         text = "Looking for a saved Linkora account...",
                         modifier = Modifier.padding(top = 10.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -7373,7 +7373,7 @@ private fun AuthenticationStatusCard(
                     Text(
                         text = "Sign in through linkora.top to connect this device without sharing your password with the app.",
                         modifier = Modifier.padding(top = 10.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -7383,7 +7383,7 @@ private fun AuthenticationStatusCard(
                     Text(
                         text = "Requesting a one-time device authorization code...",
                         modifier = Modifier.padding(top = 10.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -7393,7 +7393,7 @@ private fun AuthenticationStatusCard(
                     Text(
                         text = authState.userCode,
                         modifier = Modifier.padding(top = 10.dp),
-                        color = Oxblood,
+                        color = LinkoraTheme.colors.brand,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Black,
@@ -7401,7 +7401,7 @@ private fun AuthenticationStatusCard(
                     Text(
                         text = "Confirm this code in the browser, approve Linkora Android, then return here. The app will finish automatically.",
                         modifier = Modifier.padding(top = 10.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     ActionButton(
@@ -7424,7 +7424,7 @@ private fun AuthenticationStatusCard(
                     Text(
                         text = "Hostname quota: ${authState.session.hostnameQuota}",
                         modifier = Modifier.padding(top = 6.dp),
-                        color = MutedText,
+                        color = LinkoraTheme.colors.textSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -7434,7 +7434,7 @@ private fun AuthenticationStatusCard(
                     Text(
                         text = authState.message,
                         modifier = Modifier.padding(top = 10.dp),
-                        color = Oxblood,
+                        color = LinkoraTheme.colors.brand,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -7454,10 +7454,10 @@ private fun ActionButton(
 ) {
     val colors = when (style) {
         ActionStyle.Primary -> ButtonDefaults.buttonColors(
-            containerColor = Oxblood,
-            contentColor = PaperRaised,
-            disabledContainerColor = DisabledSurface,
-            disabledContentColor = DisabledText,
+            containerColor = LinkoraTheme.colors.brandButton,
+            contentColor = LinkoraTheme.colors.onBrandButton,
+            disabledContainerColor = LinkoraTheme.colors.disabledSurface,
+            disabledContentColor = LinkoraTheme.colors.disabledText,
         )
         ActionStyle.Secondary -> ButtonDefaults.buttonColors(
             containerColor = PaperRaised,
