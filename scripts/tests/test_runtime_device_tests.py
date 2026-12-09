@@ -874,6 +874,142 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         )
         self.assertEqual(checks["networking"]["status"], "not_applicable")
 
+    def test_marketplace_bridge_wires_sqlite_and_keeps_python_out_of_core_runtime_packs(self):
+        bridge_src = (
+            ROOT / "app/src/main/java/top/linkora/mobile/marketplace/MarketplaceRuntimeBridge.kt"
+        ).read_text(encoding="utf-8")
+        linkora_app_src = (
+            ROOT / "app/src/main/java/top/linkora/mobile/ui/LinkoraApp.kt"
+        ).read_text(encoding="utf-8")
+        runtime_packs_src = (
+            ROOT / "app/src/main/java/top/linkora/mobile/runtime/RuntimePacks.kt"
+        ).read_text(encoding="utf-8")
+        runtime_catalog_src = (
+            ROOT / "app/src/main/java/top/linkora/mobile/runtime/RuntimePackCatalog.kt"
+        ).read_text(encoding="utf-8")
+        runtime_vm_src = (
+            ROOT / "app/src/main/java/top/linkora/mobile/runtime/RuntimePackViewModel.kt"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("runtimePackState.sqlite", bridge_src)
+        self.assertIn("if (artifact.downloadUrl.isBlank()) return null", bridge_src)
+        self.assertIn("MarketplaceRuntimeBridge.resolveRuntimeId(", linkora_app_src)
+        self.assertIn("MarketplaceRuntimeBridge.installableIds(", linkora_app_src)
+        self.assertIn("MarketplaceRuntimeBridge.installedRuntimePackItems(", linkora_app_src)
+        self.assertNotIn("top.linkora.runtime.python", runtime_packs_src)
+        self.assertNotIn("RuntimePacks.Python", runtime_catalog_src)
+        self.assertNotIn("RuntimePacks.Python", runtime_vm_src)
+
+    def test_bundled_marketplace_catalog_lists_sqlite_and_python_candidates_with_integrity_metadata(self):
+        import json
+
+        catalog = json.loads(
+            (ROOT / "app/src/main/assets/marketplace/catalog-v1.json").read_text(encoding="utf-8")
+        )
+        ids = {module["id"] for module in catalog["modules"]}
+        sqlite = next(module for module in catalog["modules"] if module["id"] == "top.linkora.runtime.sqlite")
+        self.assertTrue(sqlite["published"])
+        self.assertEqual(sqlite["version"], "3.54.1")
+        self.assertIn("runtime-packs-v0.7.1", sqlite["distribution"]["url"])
+        python = next(module for module in catalog["modules"] if module["id"] == "top.linkora.runtime.python")
+        self.assertTrue(python["published"])
+        self.assertEqual(python["packageName"], "top.linkora.runtime.python")
+        self.assertEqual(python["contractVersion"], 2)
+        self.assertIn("not a stable release", python["description"])
+        self.assertEqual(python["distribution"]["sha256"], "7f4760945b6b90565aaaed047ab410ea0a3345c50c5534c0ca9f0b73c6d52e56")
+        for module in catalog["modules"]:
+            if module.get("published", True):
+                dist = module["distribution"]
+                self.assertTrue(dist["url"].startswith("https://"))
+                self.assertRegex(dist["sha256"], r"^[a-f0-9]{64}$")
+                self.assertRegex(dist["signerSha256"], r"^[a-f0-9]{64}$")
+
+    def test_runtime_python_implements_v2_binder_contract_and_preserves_identity(self):
+        import json
+
+        android_ns = "{http://schemas.android.com/apk/res/android}"
+        root_gradle = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
+        py_gradle = (ROOT / "runtime-python/build.gradle.kts").read_text(encoding="utf-8")
+        manifest = ET.parse(ROOT / "runtime-python/src/main/AndroidManifest.xml").getroot()
+        service_src = (
+            ROOT / "runtime-python/src/main/java/top/linkora/runtime/python/PythonRuntimeService.kt"
+        ).read_text(encoding="utf-8")
+        manager_src = (
+            ROOT / "runtime-python/src/main/java/top/linkora/runtime/python/PythonProcessManager.kt"
+        ).read_text(encoding="utf-8")
+        activity_src = (
+            ROOT / "runtime-python/src/main/java/top/linkora/runtime/python/PythonRuntimeActivity.kt"
+        ).read_text(encoding="utf-8")
+        verifier_src = (ROOT / "scripts/verify-python-runtime.sh").read_text(encoding="utf-8")
+        device_config = json.loads(
+            (ROOT / "scripts/runtime-device-test-config.json").read_text(encoding="utf-8")
+        )["profiles"]["python"]
+        build_config = json.loads((ROOT / "runtime-build-config.json").read_text(encoding="utf-8"))
+        python_config = build_config["runtimes"]["python"]
+
+        self.assertIn('"runtime-python"', root_gradle)
+        self.assertIn('applicationId = "top.linkora.runtime.python"', py_gradle)
+        self.assertIn('implementation(project(":module-contract"))', py_gradle)
+        self.assertIn('applicationIdSuffix = ".qa"', py_gradle)
+        self.assertIn('top.linkora.permission.BIND_MODULE_QA', py_gradle)
+        self.assertEqual("validated", python_config["releasePolicy"]["validationStatus"])
+        self.assertTrue(python_config["releasePolicy"]["scheduled"])
+        self.assertEqual(":runtime-python:assembleQa", python_config["qaGradleTask"])
+        self.assertEqual("binder_module", device_config["model"])
+        self.assertEqual("top.linkora.runtime.python.runtimeqa", device_config["packageName"])
+        self.assertEqual(2, device_config["protocolVersion"])
+        self.assertTrue(any(name.startswith("top.linkora.mobile.runtime.RuntimeModuleDeviceTest#")
+                            for name in device_config["instrumentationClasses"]))
+        self.assertIn("top.linkora.mobile.runtime.PythonRuntimeDeviceTest", device_config["instrumentationClasses"])
+        self.assertIn("python.script.execution", device_config["requiredCapabilities"])
+
+        app_node = manifest.find("application")
+        self.assertIsNotNone(app_node)
+        self.assertNotEqual(app_node.get(f"{android_ns}hasCode"), "false")
+        service = app_node.find("service")
+        self.assertIsNotNone(service)
+        self.assertEqual(service.get(f"{android_ns}exported"), "true")
+        self.assertEqual(service.get(f"{android_ns}permission"), "${linkoraModulePermission}")
+        actions = {
+            node.get(f"{android_ns}name")
+            for node in service.findall("intent-filter/action")
+        }
+        self.assertIn("top.linkora.runtime.v2.BIND", actions)
+        meta = {
+            node.get(f"{android_ns}name"): node.get(f"{android_ns}value")
+            for node in service.findall("meta-data")
+        }
+        self.assertEqual(meta["top.linkora.provider.ID"], "top.linkora.runtime.python")
+        self.assertEqual(meta["top.linkora.provider.PROTOCOL_MIN"], "2")
+        self.assertEqual(meta["top.linkora.provider.PROTOCOL_MAX"], "2")
+        self.assertEqual(meta["top.linkora.provider.OPEN_ACTION"], "top.linkora.runtime.python.OPEN")
+        self.assertIn("runtime.status", meta["top.linkora.provider.PROVIDES"])
+        self.assertIn("runtime.control", meta["top.linkora.provider.PROVIDES"])
+
+        self.assertIn("ILinkoraRuntime.Stub()", service_src)
+        self.assertIn("authorizeCaller()", service_src)
+        self.assertIn("LinkoraPlatformContract.RUNTIME_DISCOVERY_ACTION", service_src)
+        self.assertIn("libpython_runtime.so", manager_src)
+        self.assertIn("BuildConfig.PYTHON_LAUNCHER_SHA256", manager_src)
+        self.assertIn("BuildConfig.PYTHON_ASSET_SHA256", manager_src)
+        self.assertIn("ZipInputStream", manager_src)
+        self.assertIn("ACTION_OPEN_DOCUMENT", activity_src)
+        self.assertIn("top.linkora.runtime.v2.BIND", verifier_src)
+        self.assertIn("BIND_MODULE_QA", verifier_src)
+        self.assertIn("python-runtime.zip", verifier_src)
+        self.assertNotIn('hasCode(0x0101000c)=(type 0x12)0x0', verifier_src)
+        test_src = (
+            ROOT / "app/src/androidTest/java/top/linkora/mobile/runtime/PythonRuntimeDeviceTest.kt"
+        ).read_text(encoding="utf-8")
+        provider_src = (
+            ROOT / "app/src/runtimeQa/java/top/linkora/mobile/runtime/RuntimeTestContentProvider.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("pythonRuntimeImportsStandardLibraryAndRunsUserScript", test_src)
+        self.assertIn("pythonPrivateFilesSurviveRuntimeProcessRestart", test_src)
+        self.assertIn("pythonRuntimeServesLoopbackHttpFromItsOwnProcess", test_src)
+        self.assertIn("ACTION_RUN_SCRIPT", test_src)
+        self.assertIn("ParcelFileDescriptor.MODE_READ_ONLY", provider_src)
+
 
 if __name__ == "__main__":
     unittest.main()
