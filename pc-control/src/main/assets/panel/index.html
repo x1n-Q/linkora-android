@@ -9,8 +9,16 @@
     (() => {
       try {
         const saved = localStorage.getItem("linkora-panel-theme");
-        document.documentElement.dataset.theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        const mode = (saved === "light" || saved === "dark" || saved === "system") ? saved : "system";
+        const resolved = mode === "system"
+          ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+          : mode;
+        document.documentElement.dataset.themeMode = mode;
+        document.documentElement.dataset.theme = resolved;
+        const meta = document.querySelector("#theme-color");
+        if (meta) meta.content = resolved === "dark" ? "#171916" : "#f4f2ec";
       } catch (_) {
+        document.documentElement.dataset.themeMode = "system";
         document.documentElement.dataset.theme = "light";
       }
     })();
@@ -43,13 +51,13 @@
     <div class="sidebar-foot">
       <div class="connection-state">
         <span id="connection-dot" class="status-dot"></span>
-        <div><strong id="connection-label">Connecting</strong><small>Phone-hosted panel</small></div>
+        <div><strong id="connection-label">Connecting</strong><small id="connection-meta">Phone-hosted panel</small></div>
       </div>
-      <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme">
-        <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
-        <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"></path></svg>
-        <span id="theme-label">Dark mode</span>
-      </button>
+      <div id="theme-switcher" class="theme-segmented" role="group" aria-label="Theme">
+        <button type="button" data-theme-mode="system" aria-pressed="true">Auto</button>
+        <button type="button" data-theme-mode="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-mode="dark" aria-pressed="false">Dark</button>
+      </div>
     </div>
   </aside>
 
@@ -60,7 +68,7 @@
       </button>
       <div class="page-heading">
         <p class="eyebrow">Android server</p>
-        <h1 id="page-title">Overview</h1>
+        <h1 id="page-title">System</h1>
       </div>
       <div class="host-summary">
         <span class="host-label">Phone host</span>
@@ -75,7 +83,7 @@
 
     <main>
       <section id="notice" class="notice" hidden></section>
-      <section id="view" aria-live="polite"><div class="loading">Reading the phone...</div></section>
+      <section id="view" aria-live="polite"><div class="loading">Reading phone...</div></section>
     </main>
   </div>
 
@@ -84,34 +92,32 @@
       <p class="eyebrow">New project</p>
       <button class="modal-close" type="button" data-project-dialog-close aria-label="Close">&times;</button>
     </div>
-    <h2 id="project-dialog-title">Add a project to this phone</h2>
-    <p class="modal-summary">Choose a folder from this PC. Linkora copies it to private storage on the Android phone and detects how to run it.</p>
-    <div class="project-import-steps" aria-label="Project upload steps">
-      <span class="current">1. Choose folder</span>
-      <span>2. Upload</span>
-      <span>3. Run</span>
-    </div>
-    <label class="field modal-field">Project type
+    <h2 id="project-dialog-title">Add project</h2>
+    <label class="field modal-field">Runtime
       <select id="upload-kind">
         <option value="auto">Detect automatically</option>
         <option value="static">Static website</option>
-        <option value="node">Node.js</option>
-        <option value="php">PHP</option>
       </select>
     </label>
-    <label class="folder-picker" for="upload-files">
-      <span class="folder-picker-title">Choose project folder</span>
-      <span class="folder-picker-copy">Select the folder containing index.html, package.json, or PHP files.</span>
-      <span class="button secondary">Browse this PC</span>
+    <label id="upload-folder-picker" class="folder-picker" for="upload-files">
+      <span class="folder-picker-title">Choose folder</span>
+      <span id="upload-folder-copy" class="folder-picker-copy">HTML, Node.js, or PHP project folder</span>
+      <span class="button secondary">Browse folder</span>
       <input id="upload-files" type="file" webkitdirectory directory multiple>
     </label>
-    <p id="upload-state" class="upload-state">No folder selected.</p>
+    <label id="upload-single-picker" class="folder-picker" for="upload-single-file" style="margin-top:8px;">
+      <span id="upload-single-title" class="folder-picker-title">Choose script or JAR</span>
+      <span id="upload-single-copy" class="folder-picker-copy">Single .py or .jar file</span>
+      <span class="button secondary">Browse file</span>
+      <input id="upload-single-file" type="file" accept=".py,.jar">
+    </label>
+    <p id="upload-state" class="upload-state">No file selected.</p>
     <progress id="upload-progress" class="upload-progress" value="0" max="1" hidden></progress>
     <div class="modal-actions project-modal-actions">
-      <button id="upload-project" class="button" type="button" data-upload disabled>Upload to phone</button>
+      <button id="upload-project" class="button" type="button" data-upload disabled>Upload</button>
       <button class="button secondary" type="button" data-project-dialog-close>Cancel</button>
     </div>
-    <p class="modal-footnote">Files stay on this phone. Each file may be up to 128 KB.</p>
+    <p id="upload-footnote" class="modal-footnote">Stored on phone · 128 KB/source file (8 MB .py · 32 MB .jar)</p>
   </dialog>
 
   <dialog id="upload-dialog" class="modal" aria-labelledby="upload-dialog-title">
@@ -119,28 +125,27 @@
       <p class="eyebrow">Upload complete</p>
       <button class="modal-close" type="button" data-modal-close aria-label="Close">&times;</button>
     </div>
-    <h2 id="upload-dialog-title">Project uploaded to your phone</h2>
+    <h2 id="upload-dialog-title">Project uploaded</h2>
     <p id="upload-dialog-summary" class="modal-summary"></p>
     <div id="upload-dialog-status" class="modal-status" role="status"></div>
     <div class="modal-actions">
-      <button id="upload-dialog-start" class="button" type="button">Start project now</button>
-      <button class="button secondary" type="button" data-modal-project>Manage project</button>
+      <button id="upload-dialog-start" class="button" type="button">Start project</button>
+      <button class="button secondary" type="button" data-modal-project>Open project</button>
     </div>
   </dialog>
 
   <dialog id="rename-dialog" class="modal" aria-labelledby="rename-dialog-title">
     <div class="modal-head">
-      <p class="eyebrow">Project settings</p>
+      <p class="eyebrow">Project</p>
       <button class="modal-close" type="button" data-rename-close aria-label="Close">&times;</button>
     </div>
     <h2 id="rename-dialog-title">Rename project</h2>
-    <p class="modal-summary">This name appears in the phone app and this management panel.</p>
     <label class="field modal-field">Project name
       <input id="rename-project-name" type="text" maxlength="48" autocomplete="off">
     </label>
-    <div id="rename-status" class="modal-status" role="status">Use a clear name for this project.</div>
+    <div id="rename-status" class="modal-status" role="status"></div>
     <div class="modal-actions">
-      <button id="rename-save" class="button" type="button">Save name</button>
+      <button id="rename-save" class="button" type="button">Save</button>
       <button class="button secondary" type="button" data-rename-close>Cancel</button>
     </div>
   </dialog>
