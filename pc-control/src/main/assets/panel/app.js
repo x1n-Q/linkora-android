@@ -3236,6 +3236,75 @@ function projectPath(file) {
   return parts.length > 1 ? parts.slice(1).join("/") : parts[0];
 }
 
+function populateProjectKindOptions() {
+  if (!uploadKind) return;
+  const previous = uploadKind.value || "auto";
+  const options = [
+    { value: "auto", label: "Detect automatically" },
+    { value: "static", label: "Static website" },
+  ];
+  if (isCoreRuntimeInstalled("node")) options.push({ value: "node", label: "Node.js" });
+  if (isCoreRuntimeInstalled("php")) options.push({ value: "php", label: "PHP" });
+  installedRunnableV2Runtimes().forEach(rt => {
+    const ext = v2RuntimeExt(rt);
+    const suffix = ext === ".py" ? " (.py)" : ext === ".jar" ? " (Java .jar)" : "";
+    options.push({ value: `v2:${rt.packageName}`, label: `${rt.displayName}${suffix}` });
+  });
+  uploadKind.innerHTML = options.map(opt => `<option value="${esc(opt.value)}">${esc(opt.label)}</option>`).join("");
+  if (options.some(opt => opt.value === previous)) uploadKind.value = previous;
+  else uploadKind.value = "auto";
+  updateUploadPickerForKind();
+}
+
+function updateUploadPickerForKind() {
+  const kind = uploadKind?.value || "auto";
+  const runnableV2 = installedRunnableV2Runtimes();
+  if (kind.startsWith("v2:")) {
+    const rt = findV2Runtime(kind.slice(3));
+    const ext = v2RuntimeExt(rt);
+    const maxBytes = v2RuntimeMaxBytes(rt);
+    const maxMb = maxBytes != null ? Math.round(maxBytes / (1024 * 1024)) : null;
+    if (uploadFolderPicker) uploadFolderPicker.hidden = true;
+    if (uploadSinglePicker) uploadSinglePicker.hidden = false;
+    if (uploadSingleInput) uploadSingleInput.accept = ext || "*";
+    if (uploadSingleTitle) uploadSingleTitle.textContent = `Choose ${rt?.displayName || "runtime"} file (${ext || "*"})`;
+    if (uploadSingleCopy) uploadSingleCopy.textContent = maxMb != null ? `Max ${maxMb} MB · Runs directly on phone` : "Runs directly on phone";
+    if (uploadFootnote) uploadFootnote.textContent = maxMb != null ? `Stored on phone · Max ${maxMb} MB for ${rt?.displayName || "runtime"}` : "Stored on phone · Size verified on phone";
+  } else if (kind === "static" || kind === "node" || kind === "php") {
+    if (uploadFolderPicker) uploadFolderPicker.hidden = false;
+    if (uploadSinglePicker) uploadSinglePicker.hidden = true;
+    if (uploadFolderCopy) {
+      uploadFolderCopy.textContent = kind === "node"
+        ? "Folder with package.json or server.js"
+        : kind === "php"
+          ? "Folder with index.php or artisan"
+          : "Folder with index.html";
+    }
+    if (uploadFootnote) uploadFootnote.textContent = "Stored on phone · Max 128 KB per source file";
+  } else {
+    const exts = runnableV2.map(v2RuntimeExt).filter(Boolean);
+    if (uploadFolderPicker) uploadFolderPicker.hidden = false;
+    if (uploadSinglePicker) uploadSinglePicker.hidden = exts.length === 0;
+    if (uploadSingleInput) uploadSingleInput.accept = exts.join(",") || ".py,.jar";
+    if (uploadSingleTitle) uploadSingleTitle.textContent = "Or choose script / JAR";
+    if (uploadSingleCopy) uploadSingleCopy.textContent = exts.length
+      ? `Single ${exts.join(" or ")} file`
+      : "No script/JAR runtime installed";
+    if (uploadFolderCopy) uploadFolderCopy.textContent = "HTML, Node.js, or PHP project folder";
+    if (uploadFootnote) uploadFootnote.textContent = "Stored on phone · 128 KB/source file (8 MB .py · 32 MB .jar)";
+  }
+}
+
+function projectKindLabel(kind) {
+  if (!kind) return "project";
+  if (kind.startsWith("v2:")) {
+    const rt = findV2Runtime(kind.slice(3));
+    return rt ? rt.displayName : "v2 runtime";
+  }
+  const labels = { static: "Static website", node: "Node.js", php: "PHP" };
+  return labels[kind] || kind;
+}
+
 function detectProjectKind(files) {
   const paths = files.map(file => projectPath(file).toLowerCase());
   if (paths.some(path => path === "package.json" || path.endsWith("/package.json"))) return "node";
