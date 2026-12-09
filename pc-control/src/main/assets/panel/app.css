@@ -19,11 +19,14 @@
   --sidebar-line: rgba(255, 255, 255, .11);
   --brand: #943f49;
   --brand-strong: #783039;
+  --brand-button: #943f49;
+  --brand-button-hover: #783039;
+  --on-brand-button: #ffffff;
   --brand-soft: #f5e9e8;
   --brand-line: #dfc0c1;
-  --good: #66775c;
-  --good-soft: #edf2e9;
-  --good-line: #c7d2bf;
+  --good: #2d6a4f;
+  --good-soft: #edf4ef;
+  --good-line: #b9d7c5;
   --warning: #8a632d;
   --warning-soft: #f6efe3;
   --warning-line: #dbc8aa;
@@ -50,7 +53,7 @@
   --text: #e8e7df;
   --text-strong: #f8f6ef;
   --muted: #a6a99f;
-  --faint: #7f8379;
+  --faint: #84887e;
   --border: #383c34;
   --border-strong: #4d5248;
   --grid-line: rgba(230, 231, 223, .035);
@@ -61,17 +64,20 @@
   --sidebar-line: rgba(255, 255, 255, .1);
   --brand: #c96f79;
   --brand-strong: #dc808a;
+  --brand-button: #9e4751;
+  --brand-button-hover: #893b44;
+  --on-brand-button: #f8f6ef;
   --brand-soft: #362426;
   --brand-line: #673e43;
-  --good: #a5b79a;
-  --good-soft: #253022;
-  --good-line: #465640;
-  --warning: #d1aa70;
+  --good: #7ad1a6;
+  --good-soft: #1e3328;
+  --good-line: #335945;
+  --warning: #e0b87a;
   --warning-soft: #332b20;
   --warning-line: #5f4c32;
   --info: #80afbb;
   --info-soft: #1f3034;
-  --danger: #df827b;
+  --danger: #e88b84;
   --danger-soft: #382321;
   --danger-line: #69403c;
   --terminal: #10120f;
@@ -97,14 +103,21 @@ html {
 body {
   min-width: 320px;
   background-color: var(--canvas);
-  background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 44px 44px;
   color: var(--text);
   font-size: 14px;
   line-height: 1.45;
   transition: background-color .18s ease, color .18s ease;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 button, input, select {
@@ -644,12 +657,12 @@ main {
   justify-content: center;
   gap: 8px;
   padding: 0 14px;
-  border: 1px solid var(--brand);
+  border: 1px solid var(--brand-button);
   border-radius: 5px;
-  background: var(--brand);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 750;
+  background: var(--brand-button);
+  color: var(--on-brand-button);
+  font-size: 12.5px;
+  font-weight: 650;
   line-height: 1.2;
   text-decoration: none;
 }
@@ -660,8 +673,8 @@ main {
 }
 
 .button:hover {
-  border-color: var(--brand-strong);
-  background: var(--brand-strong);
+  border-color: var(--brand-button-hover);
+  background: var(--brand-button-hover);
 }
 
 .button.secondary {
