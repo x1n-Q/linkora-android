@@ -671,73 +671,61 @@ class PostgresqlRuntimeActivity : Activity() {
         textSize = 13.5f
         setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
         stateListAnimator = null
-        applyButtonAppearance(this, primary, destructive)
-        setOnClickListener { onClick() }
-    }
-
-    private fun applyButtonAppearance(button: Button, primary: Boolean, destructive: Boolean) {
-        if (!button.isEnabled) {
-            button.background = pillDrawable(COLOR_DISABLED_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
-            button.setTextColor(COLOR_DISABLED_TEXT)
-            return
-        }
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
         when {
             primary -> {
-                button.background = pillDrawable(COLOR_OXBLOOD, COLOR_OXBLOOD, radiusDp = 8)
-                button.setTextColor(COLOR_PAPER_RAISED)
+                setTextColor(palette.onBrandButton)
+                background = roundedDrawable(palette.brandButton, palette.brandButton, dp(10))
             }
-            destructive -> {
-                button.background = pillDrawable(COLOR_OXBLOOD_SOFT, COLOR_OXBLOOD_LINE, radiusDp = 8)
-                button.setTextColor(COLOR_OXBLOOD)
+            danger -> {
+                setTextColor(palette.danger)
+                background = roundedDrawable(palette.dangerSoft, palette.dangerBorder, dp(10))
             }
             else -> {
-                button.background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 8)
-                button.setTextColor(COLOR_CHARCOAL)
+                setTextColor(palette.textPrimary)
+                background = roundedDrawable(palette.actionSurface, palette.border, dp(10))
             }
         }
+        setOnClickListener { onClick() }
     }
 
     private fun chipButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         isAllCaps = false
-        textSize = 11.5f
+        textSize = 12f
         setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
-        minHeight = dp(34)
-        minimumHeight = dp(34)
-        setPadding(dp(8), dp(4), dp(8), dp(4))
+        setTextColor(palette.textPrimary)
+        background = roundedDrawable(palette.actionSurface, palette.border, dp(8))
         stateListAnimator = null
-        background = pillDrawable(COLOR_ACTION_SURFACE, COLOR_PALE_STONE, radiusDp = 7)
-        setTextColor(COLOR_CHARCOAL)
+        minHeight = dp(42)
+        minimumHeight = dp(42)
+        setPadding(dp(8), dp(6), dp(8), dp(6))
         setOnClickListener { onClick() }
     }
 
-    private fun pillDrawable(fillColor: Int, strokeColor: Int, radiusDp: Int = 999): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp).toFloat()
-            setColor(fillColor)
-            setStroke(dp(1), strokeColor)
-        }
-
     private fun dividerView(): View = View(this).apply {
-        setBackgroundColor(COLOR_PALE_STONE)
+        setBackgroundColor(palette.border)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
     }
 
-    private fun fullWidth(bottomMargin: Int = 0) = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { this.bottomMargin = bottomMargin }
+    private fun roundedDrawable(fill: Int, stroke: Int, radiusPx: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = radiusPx.toFloat()
+            setStroke(dp(1), stroke)
+        }
 
-    private fun wrapContent() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-    )
+    private fun fullWidth(bottomMargin: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            this.bottomMargin = bottomMargin
+        }
 
-    private fun weighted(weight: Float, rightMargin: Int = 0) = LinearLayout.LayoutParams(
-        0,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        weight,
-    ).apply { this.rightMargin = rightMargin }
+    private fun weighted(weight: Float, rightMargin: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight).apply {
+            this.rightMargin = rightMargin
+        }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
