@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="top.linkora.permission.USE_HOST_API" />
+    <queries>
+        <intent>
+            <action android:name="top.linkora.host.v2.BIND" />
+        </intent>
+    </queries>
+</manifest>
