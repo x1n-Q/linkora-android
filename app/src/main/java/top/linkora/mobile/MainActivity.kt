@@ -52,6 +52,7 @@ import top.linkora.mobile.sqlite.SqliteExplorerViewModel
 import top.linkora.mobile.ui.LinkoraApp
 import top.linkora.mobile.ui.theme.LinkoraTheme
 import top.linkora.mobile.update.AppUpdateViewModel
+import top.linkora.mobile.nginx.NginxRuntimeViewModel
 import top.linkora.mobile.valkey.ValkeyExplorerViewModel
 import top.linkora.mobile.valkey.ValkeyRuntimeViewModel
 
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private val mariaDbRuntimeViewModel: MariaDbRuntimeViewModel by viewModels()
     private val valkeyRuntimeViewModel: ValkeyRuntimeViewModel by viewModels()
     private val valkeyExplorerViewModel: ValkeyExplorerViewModel by viewModels()
+    private val nginxRuntimeViewModel: NginxRuntimeViewModel by viewModels()
     private val databaseExplorerViewModel: DatabaseExplorerViewModel by viewModels()
     private val sqliteExplorerViewModel: SqliteExplorerViewModel by viewModels()
     private val marketplaceViewModel: MarketplaceViewModel by viewModels()
@@ -185,6 +187,8 @@ class MainActivity : ComponentActivity() {
             val mariaDbRuntimeState by mariaDbRuntimeViewModel.uiState.collectAsState()
             val valkeyRuntimeState by valkeyRuntimeViewModel.state.collectAsState()
             val valkeyExplorerState by valkeyExplorerViewModel.state.collectAsState()
+            val nginxRuntimeState by nginxRuntimeViewModel.runtimeState.collectAsState()
+            val nginxControlState by nginxRuntimeViewModel.controlState.collectAsState()
             val databaseExplorerState by databaseExplorerViewModel.uiState.collectAsState()
             val sqliteExplorerState by sqliteExplorerViewModel.uiState.collectAsState()
             val marketplaceState by marketplaceViewModel.state.collectAsState()
@@ -259,6 +263,8 @@ class MainActivity : ComponentActivity() {
                     mariaDbRuntimeState = mariaDbRuntimeState,
                     valkeyRuntimeState = valkeyRuntimeState,
                     valkeyExplorerState = valkeyExplorerState,
+                    nginxRuntimeState = nginxRuntimeState,
+                    nginxControlState = nginxControlState,
                     databaseExplorerState = databaseExplorerState,
                     sqliteExplorerState = sqliteExplorerState,
                     runtimePackState = runtimePackState,
@@ -355,6 +361,19 @@ class MainActivity : ComponentActivity() {
                     onDeleteValkeyKey = valkeyExplorerViewModel::deleteKey,
                     onUpdateValkeyCommand = valkeyExplorerViewModel::updateCommand,
                     onRunValkeyCommand = valkeyExplorerViewModel::runCommand,
+                    onStartNginx = {
+                        runWithRuntimeNotification(nginxRuntimeViewModel::start)
+                    },
+                    onRestartNginx = {
+                        runWithRuntimeNotification(nginxRuntimeViewModel::restart)
+                    },
+                    onStopNginx = nginxRuntimeViewModel::stop,
+                    onRefreshNginx = nginxRuntimeViewModel::refresh,
+                    onUpdateNginxSettings = { settings -> nginxRuntimeViewModel.updateSettings(settings) },
+                    onUpdateNginxConfigDraft = nginxRuntimeViewModel::updateConfigDraft,
+                    onTestNginxConfig = nginxRuntimeViewModel::testConfig,
+                    onSaveNginxCustomConfig = { nginxRuntimeViewModel.saveCustomConfig() },
+                    onResetNginxDefaultConfig = nginxRuntimeViewModel::resetDefaultConfig,
                     onDownloadRuntime = runtimeDownloadViewModel::download,
                     onCancelRuntimeDownload = runtimeDownloadViewModel::cancel,
                     onInstallRuntime = ::requestRuntimeInstall,
