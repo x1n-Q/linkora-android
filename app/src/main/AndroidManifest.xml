@@ -19,6 +19,7 @@
         <package android:name="top.linkora.runtime.mariadb" />
         <package android:name="top.linkora.runtime.sqlite" />
         <package android:name="top.linkora.runtime.valkey" />
+        <package android:name="top.linkora.runtime.nginx" />
         <package android:name="top.linkora.runtime.connector" />
         <package android:name="top.linkora.runtime.dotnet" />
         <package android:name="${pcControlExtensionPackage}" />
@@ -129,6 +130,15 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs an optional local Valkey key-value server for active projects." />
+        </service>
+        <service
+            android:name=".nginx.NginxRuntimeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs an optional local Nginx reverse proxy and static HTTP server." />
         </service>
         <service
             android:name=".connector.TunnelConnectorService"
