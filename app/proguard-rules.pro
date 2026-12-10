@@ -15,3 +15,9 @@
 -dontwarn org.slf4j.**
 -dontwarn software.amazon.awssdk.**
 -dontwarn waffle.windows.**
+
+# Keep Linkora Modular Platform AIDL Binder interfaces, stubs, and proxies intact.
+-keep interface top.linkora.module.contract.** { *; }
+-keep class top.linkora.module.contract.**$Stub { *; }
+-keep class top.linkora.module.contract.**$Stub$Proxy { *; }
+-keep class * extends top.linkora.module.contract.**$Stub { *; }

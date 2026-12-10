@@ -32,6 +32,12 @@
         <intent>
             <action android:name="top.linkora.extension.v2.BIND" />
         </intent>
+        <intent>
+            <action android:name="top.linkora.runtime.v3.BIND" />
+        </intent>
+        <intent>
+            <action android:name="top.linkora.extension.v3.BIND" />
+        </intent>
     </queries>
 
     <!-- The app declares the signature permission and also holds it, so its
@@ -87,6 +93,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/runtime_file_paths" />
         </provider>
+        <provider
+            android:name=".platform.ProjectDocumentsProvider"
+            android:authorities="${applicationId}.projects"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <service
+            android:name=".platform.host.LinkoraHostService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="top.linkora.host.v2.BIND" />
+            </intent-filter>
+        </service>
         <service
             android:name=".project.ProjectServerService"
             android:exported="false"
