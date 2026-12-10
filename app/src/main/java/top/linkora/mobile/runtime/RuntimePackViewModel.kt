@@ -22,6 +22,11 @@ data class RuntimePackUiState(
         state = RuntimePackState.Checking,
         message = "Checking Valkey...",
     ),
+    val nginx: RuntimePackInspection = RuntimePackInspection(
+        spec = RuntimePacks.Nginx,
+        state = RuntimePackState.Checking,
+        message = "Checking Nginx...",
+    ),
     val connector: RuntimePackInspection,
     val modules: List<LinkoraModuleInspection> = emptyList(),
 )
@@ -54,6 +59,11 @@ class RuntimePackViewModel(application: Application) : AndroidViewModel(applicat
                 state = RuntimePackState.Checking,
                 message = "Checking Valkey...",
             ),
+            nginx = RuntimePackInspection(
+                spec = RuntimePacks.Nginx,
+                state = RuntimePackState.Checking,
+                message = "Checking Nginx...",
+            ),
             connector = RuntimePackInspection(
                 spec = RuntimePacks.Connector,
                 state = RuntimePackState.Checking,
@@ -81,6 +91,7 @@ class RuntimePackViewModel(application: Application) : AndroidViewModel(applicat
         mariaDb = RuntimePacks.inspectMariaDb(getApplication()),
         sqlite = RuntimePacks.inspectSqlite(getApplication()),
         valkey = RuntimePacks.inspectValkey(getApplication()),
+        nginx = RuntimePacks.inspectNginx(getApplication()),
         connector = RuntimePacks.inspectConnector(getApplication()),
         modules = LinkoraModuleRegistry(getApplication()).discover(),
     )
