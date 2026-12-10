@@ -218,7 +218,7 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
             profiles["bun"]["instrumentationClasses"],
         )
         self.assertEqual(profiles["bun"]["runtimeTestScenario"], "bun-cli")
-        self.assertEqual(profiles["bun"]["packageName"], "top.linkora.runtime.bun")
+        self.assertEqual(profiles["bun"]["packageName"], "top.linkora.runtime.bun.modular")
         self.assertEqual(profiles["bun"]["expectedVersionText"], "1.4.5")
         build_config = __import__("json").loads((ROOT / "runtime-build-config.json").read_text(encoding="utf-8"))
         self.assertEqual(profiles["bun"]["apk"], build_config["runtimes"]["bun"]["apkPath"])

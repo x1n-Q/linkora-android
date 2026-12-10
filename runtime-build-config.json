@@ -246,18 +246,40 @@
       "packageName": "top.linkora.runtime.nginx",
       "supportedSeries": "1.30",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "stable-and-security",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "releaseVerification": {
         "kind": "nginx-openpgp-signature",
         "indexUrl": "https://nginx.org/en/download.html",
         "signingKeyUrl": "https://nginx.org/keys/pluknet.key",
-        "signingFingerprint": "D6786CE303D9A9022998DC6CC8464D549AF75C0A"
+        "signingFingerprint": "D6786CE303D9A9022998DC6CC8464D549AF75C0A",
+        "trustedSigningKeys": [
+          {
+            "url": "https://nginx.org/keys/pluknet.key",
+            "fingerprint": "D6786CE303D9A9022998DC6CC8464D549AF75C0A"
+          },
+          {
+            "url": "https://nginx.org/keys/arut.key",
+            "fingerprint": "43387825DDB1BB97EC36BA5D007C8D7C15D87369"
+          },
+          {
+            "url": "https://nginx.org/keys/sb.key",
+            "fingerprint": "7338973069ED3F443F4D37DFA64FD5B17ADB39A8"
+          },
+          {
+            "url": "https://nginx.org/keys/sai.key",
+            "fingerprint": "AC50DD4E7CD5D51FD00D1F4C4DB15B66AA75322B"
+          },
+          {
+            "url": "https://nginx.org/keys/thresh.key",
+            "fingerprint": "13C82A63B603576156E30A4EA0EA981B66B0D967"
+          }
+        ]
       },
       "ciTimeoutMinutes": 60,
       "source": {
@@ -290,12 +312,12 @@
       "packageName": "top.linkora.runtime.postgresql",
       "supportedSeries": "18",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "stable-and-security",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "releaseVerification": {
         "kind": "postgresql-official-sha256-sidecar",
@@ -352,12 +374,12 @@
       "packageName": "top.linkora.runtime.valkey",
       "supportedSeries": "9.2",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "stable-and-security",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "releaseVerification": {
         "kind": "valkey-github-signed-commit",
@@ -452,12 +474,12 @@
       "packageName": "top.linkora.runtime.openjdk",
       "supportedSeries": "17.0",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "lts",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "releaseVerification": {
         "kind": "openjdk-jdk17u-github-tags",
@@ -559,17 +581,17 @@
     },
     "bun": {
       "version": "1.4.5",
-      "apkVersionCode": 1,
-      "apkVersionName": "1.4.5-1",
-      "packageName": "top.linkora.runtime.bun",
+      "apkVersionCode": 10405,
+      "apkVersionName": "1.4.5",
+      "packageName": "top.linkora.runtime.bun.modular",
       "supportedSeries": "1.4",
       "releasePolicy": {
-        "scheduled": false,
+        "scheduled": true,
         "channel": "stable-and-security",
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "unvalidated"
+        "validationStatus": "validated"
       },
       "buildMethod": "verified-upstream-binary",
       "releaseVerification": {
@@ -579,7 +601,7 @@
         "signingFingerprint": "F3DCC08A8572C0749B3E18888EAB4D40A7B22B59",
         "signingKeyPath": "scripts/keys/bun-release-key.asc",
         "signingKeySha256": "cf0ec54ad2f5b74f3b03d98b426d473bf45d6458bcacc60df6e5caaff8ffcaea",
-        "licensePath": "runtime-bun/src/main/assets/licenses/BUN-LICENSE.md",
+        "licensePath": "runtime-bun-modular/src/main/assets/licenses/BUN-LICENSE.md",
         "licenseSha256": "362fe32c954ec829240bd7429c53d705eef08c6bfa45ffc2d02005f857cba4dd",
         "assetName": "bun-linux-aarch64-android.zip"
       },
@@ -595,9 +617,8 @@
         "abi": "arm64-v8a"
       },
       "patches": [],
-      "gradleProjectDir": "runtime-bun",
-      "gradleTask": "assembleDebug",
-      "apkPath": "runtime-bun/build/outputs/apk/debug/LinkoraBunRuntime-debug.apk",
+      "gradleTask": ":runtime-bun-modular:assembleDebug",
+      "apkPath": "runtime-bun-modular/build/outputs/apk/debug/runtime-bun-modular-debug.apk",
       "verifyScript": "scripts/verify-bun-runtime.sh",
       "regressionCommands": [
         ["bash", "scripts/test-bun-runtime.sh"]

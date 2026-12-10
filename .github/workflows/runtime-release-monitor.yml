@@ -16,8 +16,11 @@ on:
           - sqlite
           - python
           - nginx
+          - postgresql
+          - valkey
           - go
           - openjdk
+          - bun
 
 permissions:
   contents: read
@@ -68,6 +71,7 @@ jobs:
       RUNTIME: ${{ matrix.runtime }}
       MODE: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
       GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       PYTHONDONTWRITEBYTECODE: "1"
     steps:

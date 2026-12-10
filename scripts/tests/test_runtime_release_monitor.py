@@ -23,6 +23,10 @@ from monitor_runtime_releases import (
     parse_python_release_index,
     parse_python_release_page,
     parse_sqlite_release,
+    parse_postgresql_index,
+    parse_postgresql_sidecar,
+    parse_valkey_releases,
+    parse_bun_releases,
     update_config,
     fetch_release,
     render_pr_body,
@@ -545,7 +549,7 @@ class RuntimeReleaseMonitorTest(unittest.TestCase):
         self.assertEqual(release["sourceSignatureUrl"], release["sourceUrl"] + ".asc")
         self.assertTrue(release["security"])
 
-    def test_nginx_update_preserves_package_and_updates_detached_signature_url(self):
+    def test_nginx_update_preserves_package_and_propagates_rotated_trusted_key(self):
         config = copy.deepcopy(load_config())
         package = config["runtimes"]["nginx"]["packageName"]
         status, updated = update_config("nginx", config, {
@@ -553,6 +557,8 @@ class RuntimeReleaseMonitorTest(unittest.TestCase):
             "sourceSha256": "e" * 64,
             "sourceUrl": "https://nginx.org/download/nginx-1.30.9.tar.gz",
             "sourceSignatureUrl": "https://nginx.org/download/nginx-1.30.9.tar.gz.asc",
+            "signingKeyUrl": "https://nginx.org/keys/arut.key",
+            "signingFingerprint": "43387825DDB1BB97EC36BA5D007C8D7C15D87369",
             "date": "unknown",
             "security": True,
             "releaseUrl": "https://nginx.org/en/CHANGES-1.30",
@@ -562,17 +568,147 @@ class RuntimeReleaseMonitorTest(unittest.TestCase):
         self.assertEqual(updated["packageName"], package)
         self.assertEqual(updated["apkVersionCode"], 1030009)
         self.assertEqual(updated["source"]["signatureUrl"], "https://nginx.org/download/nginx-1.30.9.tar.gz.asc")
+        self.assertEqual(updated["releaseVerification"]["signingKeyUrl"], "https://nginx.org/keys/arut.key")
+        self.assertEqual(
+            updated["releaseVerification"]["signingFingerprint"],
+            "43387825DDB1BB97EC36BA5D007C8D7C15D87369",
+        )
 
-    def test_nginx_is_unvalidated_and_not_scheduled(self):
-        nginx = load_config()["runtimes"]["nginx"]
-        self.assertFalse(nginx["releasePolicy"]["scheduled"])
+    def test_postgresql_index_sidecar_and_two_part_patch_policy(self):
+        html = """
+          <a href="v18.6/">v18.6/</a>
+          <a href="v18.7/">v18.7/</a>
+          <a href="v18.8beta1/">v18.8beta1/</a>
+          <a href="v19.0/">v19.0/</a>
+          <a href="https://example.org/v18.9/">wrong host</a>
+        """
+        release = parse_postgresql_index(html, "18", "https://www.postgresql.org/ftp/source/")
+        self.assertEqual(release["version"], "18.7")
+        self.assertEqual(release["sourceUrl"], "https://ftp.postgresql.org/pub/source/v18.7/postgresql-18.7.tar.bz2")
 
-    def test_valkey_is_unvalidated_and_not_scheduled(self):
-        valkey = load_config()["runtimes"]["valkey"]
-        self.assertEqual("valkey-github-signed-commit", valkey["releaseVerification"]["kind"])
-        self.assertEqual("unvalidated", valkey["releasePolicy"]["validationStatus"])
-        self.assertFalse(valkey["releasePolicy"]["scheduled"])
-        self.assertEqual(load_config()["runtimes"]["nginx"]["releasePolicy"]["validationStatus"], "unvalidated")
+        digest = parse_postgresql_sidecar(
+            f"{'a' * 64}  postgresql-18.8.tar.bz2\n",
+            "postgresql-18.8.tar.bz2",
+        )
+        self.assertEqual(digest, "a" * 64)
+        with self.assertRaisesRegex(ReleaseError, "did not contain exactly one entry"):
+            parse_postgresql_sidecar(f"{'a' * 64}  other.tar.bz2\n", "postgresql-18.8.tar.bz2")
+
+        config = copy.deepcopy(load_config())
+        status, updated = update_config("postgresql", config, {
+            "version": "18.8",
+            "sourceSha256": "a" * 64,
+            "sourceUrl": "https://ftp.postgresql.org/pub/source/v18.8/postgresql-18.8.tar.bz2",
+            "date": "2026-12-10",
+            "security": True,
+            "releaseUrl": "https://www.postgresql.org/docs/18/release-18-8.html",
+            "verificationMethod": "PostgreSQL official SHA-256 sidecar",
+        })
+        self.assertEqual(status, "update")
+        self.assertEqual(updated["version"], "18.8")
+        self.assertEqual(updated["apkVersionCode"], 1807002)
+
+        major_cfg = copy.deepcopy(load_config())
+        with self.assertRaisesRegex(ReleaseError, "major upgrade"):
+            update_config("postgresql", major_cfg, {
+                "version": "19.0",
+                "sourceSha256": "b" * 64,
+                "sourceUrl": "https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2",
+                "releaseUrl": "https://www.postgresql.org/docs/19/release-19-0.html",
+                "verificationMethod": "PostgreSQL official SHA-256 sidecar",
+            })
+
+    def test_valkey_releases_parsing_and_commit_tree_update(self):
+        releases = [
+            {"tag_name": "9.2.2", "draft": False, "prerelease": False, "published_at": "2026-12-09T10:00:00Z", "html_url": "https://github.com/valkey-io/valkey/releases/tag/9.2.2", "body": "Security fixes: CVE-2026-12345"},
+            {"tag_name": "9.2.3-rc1", "draft": False, "prerelease": True, "body": "rc"},
+            {"tag_name": "9.3.0", "draft": False, "prerelease": False, "body": "next minor"},
+        ]
+        parsed = parse_valkey_releases(releases, "9.2")
+        self.assertEqual(parsed["version"], "9.2.2")
+        self.assertTrue(parsed["security"])
+
+        config = copy.deepcopy(load_config())
+        old = copy.deepcopy(config["runtimes"]["valkey"])
+        status, updated = update_config("valkey", config, {
+            **parsed,
+            "commit": "c" * 40,
+            "tree": "d" * 40,
+            "sourceUrl": "https://github.com/valkey-io/valkey.git",
+            "sourceSha256": "e" * 64,
+            "verificationMethod": "Valkey signed commit verified",
+        })
+        self.assertEqual(status, "update")
+        self.assertEqual(updated["version"], "9.2.2")
+        self.assertEqual(updated["apkVersionCode"], 90202)
+        self.assertEqual(updated["apkVersionName"], "9.2.2-90202")
+        self.assertEqual(updated["source"]["url"], "https://github.com/valkey-io/valkey.git")
+        self.assertEqual(updated["source"]["commit"], "c" * 40)
+        self.assertEqual(updated["source"]["tree"], "d" * 40)
+        body = render_pr_body("valkey", old, updated, {
+            **parsed,
+            "commit": "c" * 40,
+            "tree": "d" * 40,
+            "sourceUrl": "https://github.com/valkey-io/valkey.git",
+            "sourceSha256": "e" * 64,
+            "verificationMethod": "Valkey signed commit verified",
+        })
+        self.assertIn("`9.2.1` -> `9.2.2`", body)
+        self.assertIn("c" * 40, body)
+
+    def test_bun_releases_parsing_and_update(self):
+        releases = [
+            {
+                "tag_name": "bun-v1.4.6",
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2026-12-10T00:00:00Z",
+                "html_url": "https://github.com/oven-sh/bun/releases/tag/bun-v1.4.6",
+                "body": "Bug fixes",
+                "assets": [
+                    {"name": "bun-linux-aarch64-android.zip"},
+                    {"name": "SHASUMS256.txt.asc"},
+                ],
+            },
+            {
+                "tag_name": "bun-v1.4.7",
+                "draft": False,
+                "prerelease": False,
+                "assets": [{"name": "SHASUMS256.txt.asc"}],
+            },
+        ]
+        parsed = parse_bun_releases(releases, "1.4", "bun-linux-aarch64-android.zip", "SHASUMS256.txt.asc")
+        self.assertEqual(parsed["version"], "1.4.6")
+        self.assertEqual(parsed["tag"], "bun-v1.4.6")
+
+        config = copy.deepcopy(load_config())
+        status, updated = update_config("bun", config, {
+            **parsed,
+            "commit": "a" * 40,
+            "tree": "b" * 40,
+            "sourceUrl": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.6/bun-linux-aarch64-android.zip",
+            "sourceSha256": "f" * 64,
+            "verificationMethod": "Bun signed SHASUMS256 verified",
+        })
+        self.assertEqual(status, "update")
+        self.assertEqual(updated["version"], "1.4.6")
+        self.assertEqual(updated["apkVersionCode"], 10406)
+        self.assertEqual(updated["apkVersionName"], "1.4.6-10406")
+        self.assertEqual(updated["source"]["commit"], "a" * 40)
+        self.assertEqual(updated["source"]["tree"], "b" * 40)
+
+    def test_all_released_runtimes_are_scheduled_and_wired_in_workflows(self):
+        config = load_config()
+        monitor_wf = (ROOT / ".github/workflows/runtime-release-monitor.yml").read_text(encoding="utf-8")
+        candidate_wf = (ROOT / ".github/workflows/runtime-candidate.yml").read_text(encoding="utf-8")
+        for runtime_id in ("bun", "nginx", "node", "openjdk", "php", "postgresql", "python", "sqlite", "valkey"):
+            policy = config["runtimes"][runtime_id]["releasePolicy"]
+            self.assertTrue(policy["scheduled"], runtime_id)
+            self.assertEqual("validated", policy["validationStatus"], runtime_id)
+            self.assertIn(f"          - {runtime_id}", monitor_wf)
+            self.assertIn(f"          - {runtime_id}", candidate_wf)
+        self.assertFalse(config["runtimes"]["go"]["releasePolicy"]["scheduled"])
+        self.assertEqual("unvalidated", config["runtimes"]["go"]["releasePolicy"]["validationStatus"])
 
 
 if __name__ == "__main__":

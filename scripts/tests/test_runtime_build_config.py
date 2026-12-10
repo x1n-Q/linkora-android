@@ -17,7 +17,15 @@ class RuntimeBuildConfigTest(unittest.TestCase):
 
     def test_existing_runtime_identity_is_preserved(self):
         for runtime_id, runtime in self.config["runtimes"].items():
-            text = (ROOT / f"runtime-{runtime_id}" / "build.gradle.kts").read_text()
+            gradle_project_dir = runtime.get("gradleProjectDir")
+            gradle_task = str(runtime.get("gradleTask", ""))
+            if gradle_project_dir:
+                module_dir = gradle_project_dir
+            elif gradle_task.startswith(":") and ":" in gradle_task[1:]:
+                module_dir = gradle_task.split(":")[1]
+            else:
+                module_dir = f"runtime-{runtime_id}"
+            text = (ROOT / module_dir / "build.gradle.kts").read_text()
             self.assertIn(f'applicationId = "{runtime["packageName"]}"', text)
 
     def test_compatibility_patch_digests_are_current(self):
@@ -72,8 +80,15 @@ class RuntimeBuildConfigTest(unittest.TestCase):
         self.assertEqual("nginx-openpgp-signature", nginx["releaseVerification"]["kind"])
         self.assertEqual("top.linkora.runtime.nginx", nginx["packageName"])
         self.assertEqual("1.30", nginx["supportedSeries"])
-        self.assertFalse(nginx["releasePolicy"]["scheduled"])
+        self.assertTrue(nginx["releasePolicy"]["scheduled"])
+        self.assertEqual("validated", nginx["releasePolicy"]["validationStatus"])
         self.assertEqual("arm64-v8a", nginx["android"]["abi"])
+        self.assertGreaterEqual(len(nginx["releaseVerification"]["trustedSigningKeys"]), 2)
+
+        bad = copy.deepcopy(self.config)
+        bad["runtimes"]["nginx"]["releaseVerification"]["trustedSigningKeys"][0]["url"] = "https://example.org/key.asc"
+        with self.assertRaisesRegex(ValueError, "https://nginx.org/keys/"):
+            validate_config(bad)
 
     def test_valkey_source_pins_and_candidate_policy_are_centralized(self):
         valkey = self.config["runtimes"]["valkey"]
@@ -82,8 +97,8 @@ class RuntimeBuildConfigTest(unittest.TestCase):
         self.assertEqual("9.2", valkey["supportedSeries"])
         self.assertEqual("d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef", valkey["source"]["commit"])
         self.assertEqual("8c2c66205ac30e6ae7beb012276d1a4c89b6a0fc", valkey["source"]["tree"])
-        self.assertFalse(valkey["releasePolicy"]["scheduled"])
-        self.assertEqual("unvalidated", valkey["releasePolicy"]["validationStatus"])
+        self.assertTrue(valkey["releasePolicy"]["scheduled"])
+        self.assertEqual("validated", valkey["releasePolicy"]["validationStatus"])
 
         config = copy.deepcopy(self.config)
         config["runtimes"]["valkey"]["source"]["commit"] = "bad"
@@ -116,8 +131,8 @@ class RuntimeBuildConfigTest(unittest.TestCase):
         self.assertEqual("openjdk-jdk17u-github-tags", runtime["releaseVerification"]["kind"])
         self.assertEqual("unsigned", runtime["source"]["tagSignature"])
         self.assertEqual("openjdk", runtime["releaseVerification"]["kind"].split("-")[0])
-        self.assertFalse(runtime["releasePolicy"]["scheduled"])
-        self.assertEqual("unvalidated", runtime["releasePolicy"]["validationStatus"])
+        self.assertTrue(runtime["releasePolicy"]["scheduled"])
+        self.assertEqual("validated", runtime["releasePolicy"]["validationStatus"])
         self.assertEqual("27.1.12297006", runtime["android"]["ndkRevision"])
         self.assertTrue(all(len(dep["sha256"]) == 64 for dep in runtime["androidSourceDependencies"]))
         self.assertEqual(
@@ -156,10 +171,12 @@ class RuntimeBuildConfigTest(unittest.TestCase):
         bun = self.config["runtimes"]["bun"]
         self.assertEqual("verified-upstream-binary", bun["buildMethod"])
         self.assertEqual("bun-openpgp-shasums", bun["releaseVerification"]["kind"])
-        self.assertEqual("top.linkora.runtime.bun", bun["packageName"])
+        self.assertEqual("top.linkora.runtime.bun.modular", bun["packageName"])
+        self.assertEqual(":runtime-bun-modular:assembleDebug", bun["gradleTask"])
         self.assertEqual(28, bun["android"]["api"])
         self.assertEqual("arm64-v8a", bun["android"]["abi"])
-        self.assertEqual("unvalidated", bun["releasePolicy"]["validationStatus"])
+        self.assertTrue(bun["releasePolicy"]["scheduled"])
+        self.assertEqual("validated", bun["releasePolicy"]["validationStatus"])
         self.assertEqual("F3DCC08A8572C0749B3E18888EAB4D40A7B22B59",
                          bun["releaseVerification"]["signingFingerprint"])
 

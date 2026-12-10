@@ -32,14 +32,13 @@ class RuntimeCiSelectTest(unittest.TestCase):
     def test_scheduled_monitor_selects_only_validated_scheduled_runtimes(self):
         config = load_config()
         selected = scheduled_monitor_runtimes(config)
-        self.assertIn("php", selected)
-        self.assertIn("sqlite", selected)
-        self.assertIn("python", selected)
+        expected_released = ["bun", "nginx", "node", "openjdk", "php", "postgresql", "python", "sqlite", "valkey"]
+        self.assertEqual(selected, expected_released)
+        self.assertNotIn("go", selected)
         for runtime_id in selected:
             policy = config["runtimes"][runtime_id]["releasePolicy"]
             self.assertTrue(policy["scheduled"])
             self.assertEqual("validated", policy["validationStatus"])
-        self.assertIn("node", selected)
 
     def test_shared_candidate_pipeline_selects_all_automated_runtimes(self):
         config = load_config()
@@ -62,6 +61,12 @@ class RuntimeCiSelectTest(unittest.TestCase):
             "runtime-python/build.gradle.kts",
         ], "origin/main", load_config())
         self.assertEqual(selected, ["python"])
+
+    def test_bun_modular_changes_select_bun(self):
+        selected = affected_runtimes([
+            "runtime-bun-modular/src/main/assets/linkora-runtime.json",
+        ], "origin/main", load_config())
+        self.assertEqual(selected, ["bun"])
 
     def test_android_device_adapter_changes_select_all_runtime_models(self):
         config = load_config()
