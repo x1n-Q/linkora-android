@@ -144,7 +144,33 @@ object RuntimePackCatalog {
         ),
     )
 
-    val releases = listOf(Node, Php, MariaDb, Sqlite, Valkey, Connector)
+    private const val NGINX_RELEASE_BASE =
+        "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.8.1"
+    private const val NGINX_RELEASE_FILE = "linkora-runtime-nginx-arm64-v8a.apk"
+    private const val NGINX_RELEASE_SIZE = 287_567L
+    private const val NGINX_RELEASE_SHA256 =
+        "07a197faa9692339c335ac2b6b86afa440cb5e19ebf66245bf0912fa69f2f7ba"
+    private val NGINX_RELEASE_DEX_HASHES = mapOf(
+        "classes.dex" to "b72f8090ad498a4b48262924332bd1b45c6e0fe4f810cbee39dfedf247a0b871",
+    )
+
+    val Nginx = RuntimePackRelease(
+        spec = RuntimePacks.Nginx,
+        artifacts = listOf(
+            RuntimePackArtifact(
+                spec = RuntimePacks.Nginx,
+                abi = "arm64-v8a",
+                fileName = NGINX_RELEASE_FILE,
+                downloadUrl = "$NGINX_RELEASE_BASE/$NGINX_RELEASE_FILE",
+                estimatedBytes = NGINX_RELEASE_SIZE,
+                archiveSha256 = NGINX_RELEASE_SHA256,
+                nativeLibraryHashes = RuntimePacks.Nginx.nativeLibraryHashes,
+                dexHashes = NGINX_RELEASE_DEX_HASHES,
+            ),
+        ),
+    )
+
+    val releases = listOf(Node, Php, MariaDb, Sqlite, Valkey, Nginx, Connector)
 
     fun release(id: String): RuntimePackRelease? = releases.firstOrNull { it.spec.id == id }
 
