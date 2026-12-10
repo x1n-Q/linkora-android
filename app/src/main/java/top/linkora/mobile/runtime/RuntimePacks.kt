@@ -166,6 +166,44 @@ object RuntimePacks {
         },
     )
 
+    private const val NGINX_REPRODUCIBLE_NATIVE_SHA256 =
+        "dbca34b73d3641b00fa534e7933a67ffcf4230f1021a4f8e1aeb09ea493796f2"
+
+    val Nginx = RuntimePackSpec(
+        id = "nginx",
+        displayName = "Nginx",
+        packageName = "top.linkora.runtime.nginx",
+        protocolVersion = 1,
+        runtimeVersion = "1.30.8",
+        executableName = "libnginx_runtime.so",
+        supportedAbis = setOf("arm64-v8a"),
+        trustedSignerSha256 = buildSet {
+            add(RELEASE_SIGNER_SHA256)
+            if (BuildConfig.DEBUG) {
+                add(VALKEY_QA_SIGNER_SHA256)
+                if (BuildConfig.SQLITE_QA_SIGNER_SHA256.isNotBlank()) {
+                    add(BuildConfig.SQLITE_QA_SIGNER_SHA256)
+                }
+            }
+        },
+        nativeLibraryHashes = mapOf(
+            "libnginx_runtime.so" to NGINX_REPRODUCIBLE_NATIVE_SHA256,
+        ),
+        dexHashes = if (BuildConfig.DEBUG) {
+            mapOf(
+                "classes.dex" to
+                    "893f7a79333faf27ddb223b70ee2c6db66d9d10c423571b10efa8c55ae892fea",
+                "classes2.dex" to
+                    "01b46268c1bd1fae918452fff54f867035d34a45636b1518499070e15e2395be",
+            )
+        } else {
+            mapOf(
+                "classes.dex" to
+                    "b72f8090ad498a4b48262924332bd1b45c6e0fe4f810cbee39dfedf247a0b871",
+            )
+        },
+    )
+
     val Connector = RuntimePackSpec(
         id = "connector",
         displayName = "Linkora Connector Pack",
@@ -199,6 +237,9 @@ object RuntimePacks {
 
     fun inspectValkey(context: Context): RuntimePackInspection =
         RuntimePackManager(context).inspect(Valkey)
+
+    fun inspectNginx(context: Context): RuntimePackInspection =
+        RuntimePackManager(context).inspect(Nginx)
 
     fun inspectConnector(context: Context): RuntimePackInspection =
         RuntimePackManager(context).inspect(Connector)
