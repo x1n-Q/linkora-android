@@ -149,6 +149,36 @@
       }
     },
     {
+      "id": "top.linkora.runtime.nginx",
+      "name": "Nginx",
+      "type": "runtime",
+      "packageName": "top.linkora.runtime.nginx",
+      "publisher": "Linkora",
+      "trust": "official",
+      "version": "1.30.8",
+      "versionCode": 100,
+      "contractVersion": 1,
+      "minSdk": 26,
+      "architectures": ["arm64-v8a"],
+      "capabilities": ["proxy.http", "web.static"],
+      "dependencies": [],
+      "summary": "Reverse proxy and static HTTP server",
+      "description": "Official Linkora Nginx 1.30.8 reverse proxy and static HTTP server with one-tap Reverse Proxy or Static Site modes, LAN toggle, nginx -t validation, custom nginx.conf editor, and Server Management controls.",
+      "featured": true,
+      "published": true,
+      "distribution": {
+        "format": "apk",
+        "url": "https://github.com/x1n-Q/linkora-runtime-packs/releases/download/runtime-packs-v0.8.1/linkora-runtime-nginx-arm64-v8a.apk",
+        "sha256": "07a197faa9692339c335ac2b6b86afa440cb5e19ebf66245bf0912fa69f2f7ba",
+        "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
+        "sizeBytes": 287567
+      },
+      "source": {
+        "repository": "https://github.com/x1n-Q/linkora-runtime-packs",
+        "license": "BSD-2-Clause"
+      }
+    },
+    {
       "id": "top.linkora.runtime.python",
       "name": "Python",
       "type": "runtime",
@@ -279,23 +309,23 @@
       "openAction": "linkora.internal.pc_control",
       "publisher": "Linkora",
       "trust": "official",
-      "version": "0.8.0",
-      "versionCode": 2,
+      "version": "0.8.1",
+      "versionCode": 3,
       "contractVersion": 1,
       "minSdk": 26,
       "architectures": ["arm64-v8a", "armeabi-v7a", "x86_64"],
       "capabilities": ["pc.control.lan.v1", "server.management"],
       "dependencies": [],
       "summary": "LAN web dashboard for managing Linkora from a PC browser",
-      "description": "Official Linkora Server Management extension. Enables the local-network browser control panel with HTTPS/pairing security for managing projects, runtimes, logs, processes, storage, network, and databases (SQLite, MariaDB, PostgreSQL, Valkey).",
+      "description": "Official Linkora Server Management extension. Enables the local-network browser control panel with HTTPS/pairing security for managing projects, runtimes (including Nginx reverse proxy), logs, processes, storage, network, and databases (SQLite, MariaDB, PostgreSQL, Valkey).",
       "featured": true,
       "published": true,
       "distribution": {
         "format": "apk",
-        "url": "https://github.com/x1n-Q/linkora-android/releases/download/v0.8.0/linkora-server-management-v0.8.0.apk",
-        "sha256": "968a20e807b4761a1c3bf3249a3f35933890eda2adbb7f2c000f9a33e617eb78",
+        "url": "https://github.com/x1n-Q/linkora-android/releases/download/v0.8.1/linkora-server-management-v0.8.1.apk",
+        "sha256": "f1d59b705893a7f390409e14f040e1497b8f7d2512104641a8133314b64f9551",
         "signerSha256": "30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d",
-        "sizeBytes": 138544
+        "sizeBytes": 141093
       },
       "source": {
         "repository": "https://github.com/x1n-Q/linkora-android",
