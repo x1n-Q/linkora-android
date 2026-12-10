@@ -404,10 +404,11 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
             "top.linkora.runtime.sqlite", "top.linkora.runtime.python", "top.linkora.runtime.nginx",
             "top.linkora.runtime.valkey", "top.linkora.runtime.go",
         }.issubset(qa_packages))
-        self.assertIn("top.linkora.runtime.sqlite", main_packages)
         self.assertTrue({
-            "top.linkora.runtime.python", "top.linkora.runtime.nginx",
-            "top.linkora.runtime.valkey", "top.linkora.runtime.go",
+            "top.linkora.runtime.sqlite", "top.linkora.runtime.valkey", "top.linkora.runtime.nginx",
+        }.issubset(main_packages))
+        self.assertTrue({
+            "top.linkora.runtime.python", "top.linkora.runtime.go",
         }.isdisjoint(main_packages))
 
         config = load_config()
@@ -915,8 +916,8 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         self.assertTrue(python["published"])
         self.assertEqual(python["packageName"], "top.linkora.runtime.python")
         self.assertEqual(python["contractVersion"], 2)
-        self.assertIn("not a stable release", python["description"])
-        self.assertEqual(python["distribution"]["sha256"], "7f4760945b6b90565aaaed047ab410ea0a3345c50c5534c0ca9f0b73c6d52e56")
+        self.assertIn("Official Linkora CPython 3.14 runtime", python["description"])
+        self.assertEqual(python["distribution"]["sha256"], "288715e135115657eeb56f8921ed13a302eb65bf012b72d9a0272c2aa8fb3f57")
         for module in catalog["modules"]:
             if module.get("published", True):
                 dist = module["distribution"]
