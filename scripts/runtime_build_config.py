@@ -112,6 +112,15 @@ def validate_config(config: dict, root: Path = ROOT) -> None:
                 raise ValueError(f"{runtime_id}: NGINX signing key must be downloaded over HTTPS from nginx.org")
             if not re.fullmatch(r"[A-F0-9]{40}", verification.get("signingFingerprint", "")):
                 raise ValueError(f"{runtime_id}: NGINX signer fingerprint is invalid")
+            trusted_keys = verification.get("trustedSigningKeys")
+            if trusted_keys is not None:
+                if not isinstance(trusted_keys, list) or not trusted_keys:
+                    raise ValueError(f"{runtime_id}: NGINX trustedSigningKeys must be a non-empty list")
+                for entry in trusted_keys:
+                    if not isinstance(entry, dict) or not entry.get("url", "").startswith("https://nginx.org/keys/"):
+                        raise ValueError(f"{runtime_id}: NGINX trusted signing key must use https://nginx.org/keys/")
+                    if not re.fullmatch(r"[A-F0-9]{40}", entry.get("fingerprint", "")):
+                        raise ValueError(f"{runtime_id}: NGINX trusted signer fingerprint is invalid")
         elif verification["kind"] == "postgresql-official-sha256-sidecar":
             if verification.get("indexUrl") != "https://www.postgresql.org/ftp/source/":
                 raise ValueError(f"{runtime_id}: PostgreSQL release metadata must use postgresql.org")
@@ -189,7 +198,15 @@ def validate_config(config: dict, root: Path = ROOT) -> None:
                 r"[0-9a-f]{40}", runtime.get("source", {}).get("tree", "")
             ):
                 raise ValueError("Bun source tag commit and tree must be pinned")
-        build_file = root / f"runtime-{runtime_id}" / "build.gradle.kts"
+        gradle_project_dir = runtime.get("gradleProjectDir")
+        gradle_task = str(runtime.get("gradleTask", ""))
+        if gradle_project_dir:
+            module_dir = gradle_project_dir
+        elif gradle_task.startswith(":") and ":" in gradle_task[1:]:
+            module_dir = gradle_task.split(":")[1]
+        else:
+            module_dir = f"runtime-{runtime_id}"
+        build_file = root / module_dir / "build.gradle.kts"
         build_text = build_file.read_text(encoding="utf-8")
         identity = IDENTITY_RE.search(build_text)
         if identity is None or identity.group(1) != runtime["packageName"]:

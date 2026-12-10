@@ -24,7 +24,7 @@ from urllib.parse import urljoin, urlparse
 from runtime_build_config import ROOT, load_config
 
 
-VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+(?:\.\d+)?)$")
+VERSION_RE = re.compile(r"^(\d+\.\d+(?:\.\d+){0,2})$")
 OPENJDK_TAG_RE = re.compile(r"^jdk-(17\.0\.\d+(?:\.\d+)?)-ga$")
 SHA_LINE_RE = re.compile(r"^([a-fA-F0-9]{64})\s+\*?(.+?)\s*$")
 MAX_METADATA_BYTES = 8 * 1024 * 1024
@@ -40,7 +40,13 @@ def read_url(url: str, limit: int = MAX_METADATA_BYTES) -> bytes:
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise ReleaseError(f"Refusing non-HTTPS upstream URL: {url}")
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    headers = {"User-Agent": USER_AGENT}
+    if parsed.hostname == "api.github.com":
+        headers["Accept"] = "application/vnd.github+json"
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=45) as response:
             if response.status != 200:
@@ -310,7 +316,7 @@ def resolve_openjdk_release(runtime: dict, release: dict, cache_root: Path) -> d
     source_url = f"{repository}/archive/{commit}.tar.gz"
     cache_dir = cache_root / f"openjdk-{release['version']}-{commit[:12]}"
     archive_path = cache_dir / "downloads" / f"jdk17u-{commit}.tar.gz"
-    source_digest = download_archive(source_url, archive_path)
+    source_digest = download_archive(source_url, archive_path, allowed_hosts=("github.com",))
     return {
         **release,
         "sourceUrl": source_url,
@@ -576,14 +582,18 @@ def parse_nginx_release(download_html: str, changes_html: str, series: str, inde
     }
 
 
-def download_archive(url: str, destination: Path) -> str:
+def download_archive(
+    url: str,
+    destination: Path,
+    allowed_hosts: tuple[str, ...] = ("nginx.org",),
+) -> str:
     """Download a bounded HTTPS archive and return its SHA-256 for signature binding."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.is_file():
         return file_sha256(destination)
     parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname != "nginx.org":
-        raise ReleaseError(f"Refusing non-official NGINX archive URL: {url}")
+    if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
+        raise ReleaseError(f"Refusing non-official archive URL: {url}")
     temporary = destination.with_name(destination.name + f".part-{os.getpid()}")
     digest = hashlib.sha256()
     total = 0
@@ -593,36 +603,47 @@ def download_archive(url: str, destination: Path) -> str:
             while chunk := response.read(1024 * 1024):
                 total += len(chunk)
                 if total > MAX_ARCHIVE_BYTES:
-                    raise ReleaseError(f"NGINX archive exceeds {MAX_ARCHIVE_BYTES} bytes: {url}")
+                    raise ReleaseError(f"Archive exceeds {MAX_ARCHIVE_BYTES} bytes: {url}")
                 digest.update(chunk)
                 output.write(chunk)
     except (urllib.error.URLError, TimeoutError, OSError, ReleaseError) as error:
         temporary.unlink(missing_ok=True)
-        raise ReleaseError(f"Could not download NGINX source archive {url}: {error}") from error
+        raise ReleaseError(f"Could not download upstream archive {url}: {error}") from error
     temporary.replace(destination)
     return digest.hexdigest()
 
 
-def verify_nginx_signature(runtime: dict, archive: Path, signature: bytes, cache_dir: Path) -> str:
+def verify_nginx_signature(runtime: dict, archive: Path, signature: bytes, cache_dir: Path) -> tuple[str, str]:
     verification = runtime["releaseVerification"]
-    key = read_url(verification["signingKeyUrl"], limit=4 * 1024 * 1024)
+    key_entries = verification.get("trustedSigningKeys") or [
+        {
+            "url": verification["signingKeyUrl"],
+            "fingerprint": verification["signingFingerprint"],
+        }
+    ]
     cache_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="nginx-release-verify-") as temporary_dir:
         temp = Path(temporary_dir)
         home = temp / "gnupg"
         home.mkdir(mode=0o700)
-        key_path = temp / "nginx-release-key.asc"
         signature_path = temp / "nginx-source.tar.gz.asc"
-        key_path.write_bytes(key)
         signature_path.write_bytes(signature)
         environment = os.environ.copy()
         environment["GNUPGHOME"] = str(home)
-        imported = subprocess.run(
-            ["gpg", "--batch", "--import", str(key_path)],
-            check=False, capture_output=True, text=True, timeout=30, env=environment,
-        )
-        if imported.returncode:
-            raise ReleaseError(f"Could not import NGINX signing key: {imported.stderr.strip()[-1000:]}")
+        trusted_by_fpr: dict[str, str] = {}
+        for index, entry in enumerate(key_entries):
+            key_url = entry["url"]
+            expected = entry["fingerprint"].upper()
+            key_bytes = read_url(key_url, limit=4 * 1024 * 1024)
+            key_path = temp / f"nginx-release-key-{index}.asc"
+            key_path.write_bytes(key_bytes)
+            imported = subprocess.run(
+                ["gpg", "--batch", "--import", str(key_path)],
+                check=False, capture_output=True, text=True, timeout=30, env=environment,
+            )
+            if imported.returncode:
+                raise ReleaseError(f"Could not import NGINX signing key {key_url}: {imported.stderr.strip()[-1000:]}")
+            trusted_by_fpr[expected] = key_url
         fingerprints = subprocess.run(
             ["gpg", "--batch", "--with-colons", "--fingerprint", "--list-keys"],
             check=True, capture_output=True, text=True, timeout=30, env=environment,
@@ -632,17 +653,351 @@ def verify_nginx_signature(runtime: dict, archive: Path, signature: bytes, cache
             for line in fingerprints.stdout.splitlines()
             if line.startswith("fpr:") and len(line.split(":")) > 9
         }
-        expected = verification["signingFingerprint"].upper()
-        if expected not in key_fingerprints:
-            raise ReleaseError("NGINX signing key fingerprint differs from the pinned trusted fingerprint.")
+        missing = [fpr for fpr in trusted_by_fpr if fpr not in key_fingerprints]
+        if missing:
+            raise ReleaseError(
+                f"NGINX signing key fingerprint(s) differ from pinned trusted fingerprints: {', '.join(missing)}"
+            )
         result = subprocess.run(
             ["gpg", "--batch", "--status-fd=1", "--verify", str(signature_path), str(archive)],
             check=False, capture_output=True, text=True, timeout=45, env=environment,
         )
         status_text = result.stdout + result.stderr
-        if result.returncode or f"[GNUPG:] VALIDSIG {expected} " not in status_text:
+        matched_fpr = None
+        for line in result.stdout.splitlines():
+            if not line.startswith("[GNUPG:] VALIDSIG "):
+                continue
+            fields = line.split()
+            signer_fpr = fields[2].upper()
+            primary_fpr = fields[11].upper() if len(fields) >= 12 else signer_fpr
+            for candidate in (primary_fpr, signer_fpr):
+                if candidate in trusted_by_fpr:
+                    matched_fpr = candidate
+                    break
+            if matched_fpr:
+                break
+        if result.returncode or not matched_fpr:
             raise ReleaseError(f"NGINX source signature verification failed: {status_text.strip()[-1200:]}")
-        return expected
+        return matched_fpr, trusted_by_fpr[matched_fpr]
+
+
+def parse_postgresql_index(index_html: str, series: str, index_url: str) -> dict:
+    parser = _PythonReleaseHtml()
+    parser.feed(index_html)
+    candidates = []
+    for link in parser.links:
+        href = link["href"]
+        url = urljoin(index_url, href)
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname not in {"www.postgresql.org", "ftp.postgresql.org"}:
+            continue
+        match = re.search(r"/v(\d+\.\d+)/?$", parsed.path)
+        if not match:
+            continue
+        version = match.group(1)
+        if in_supported_series(version, series):
+            candidates.append((version_tuple(version), version))
+    if not candidates:
+        raise ReleaseError(f"PostgreSQL source index has no stable release in supported series {series}.")
+    _, version = max(candidates)
+    source_url = f"https://ftp.postgresql.org/pub/source/v{version}/postgresql-{version}.tar.bz2"
+    release_slug = version.replace(".", "-")
+    return {
+        "version": version,
+        "date": "unknown",
+        "security": None,
+        "releaseUrl": f"https://www.postgresql.org/docs/{series}/release-{release_slug}.html",
+        "releaseNotesUrl": f"https://www.postgresql.org/docs/release/{version}/",
+        "sourceUrl": source_url,
+    }
+
+
+def parse_postgresql_sidecar(sidecar_text: str, archive_name: str) -> str:
+    matches = []
+    for line in sidecar_text.splitlines():
+        match = SHA_LINE_RE.match(line.strip())
+        if match and Path(match.group(2)).name == archive_name:
+            matches.append(match.group(1).lower())
+    if len(matches) != 1:
+        raise ReleaseError(f"PostgreSQL official SHA-256 sidecar did not contain exactly one entry for {archive_name}.")
+    return matches[0]
+
+
+def parse_valkey_releases(releases: list[dict], series: str) -> dict:
+    candidates = []
+    for item in releases:
+        if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
+            continue
+        tag = str(item.get("tag_name") or "").strip()
+        if not re.fullmatch(r"\d+\.\d+\.\d+", tag):
+            continue
+        if in_supported_series(tag, series):
+            candidates.append((version_tuple(tag), tag, item))
+    if not candidates:
+        raise ReleaseError(f"Valkey GitHub releases have no stable release in supported series {series}.")
+    _, version, item = max(candidates, key=lambda entry: entry[0])
+    body = str(item.get("body") or "").strip()
+    published = str(item.get("published_at") or "")
+    return {
+        "version": version,
+        "tag": version,
+        "date": published[:10] if published else "unknown",
+        "security": bool(re.search(r"security|CVE|vulnerab", body, re.I)),
+        "releaseUrl": str(item.get("html_url") or f"https://github.com/valkey-io/valkey/releases/tag/{version}"),
+        "releaseNotesUrl": str(item.get("html_url") or f"https://github.com/valkey-io/valkey/releases/tag/{version}"),
+        "releaseNotes": body[:2000],
+    }
+
+
+def verify_valkey_commit_signature(runtime: dict, commit_data: dict, key_bytes: bytes) -> tuple[str, str]:
+    verification_cfg = runtime["releaseVerification"]
+    commit_sha = str(commit_data.get("sha") or "")
+    tree_sha = str(commit_data.get("commit", {}).get("tree", {}).get("sha") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+        raise ReleaseError("Valkey commit API response is missing valid commit or tree pins.")
+    verification = commit_data.get("commit", {}).get("verification") or {}
+    if not verification.get("verified") or verification.get("reason") != "valid":
+        raise ReleaseError("GitHub did not validate the Valkey release commit signature.")
+    signature = str(verification.get("signature") or "")
+    payload = str(verification.get("payload") or "")
+    if "BEGIN PGP SIGNATURE" not in signature or "END PGP SIGNATURE" not in signature or not payload:
+        raise ReleaseError("Valkey commit response is missing its signed PGP payload or signature.")
+    expected_primary = verification_cfg["trustedPrimaryFingerprint"].upper()
+    expected_key_id = verification_cfg["signingKeyId"].upper()
+    with tempfile.TemporaryDirectory(prefix="valkey-release-verify-") as temporary_dir:
+        temp = Path(temporary_dir)
+        home = temp / "gnupg"
+        home.mkdir(mode=0o700)
+        key_path = temp / "github-web-flow.gpg"
+        sig_path = temp / "commit-signature.asc"
+        payload_path = temp / "commit-payload.txt"
+        key_path.write_bytes(key_bytes)
+        sig_path.write_text(signature, encoding="ascii")
+        payload_path.write_text(payload, encoding="utf-8")
+        environment = os.environ.copy()
+        environment["GNUPGHOME"] = str(home)
+        imported = subprocess.run(
+            ["gpg", "--batch", "--import", str(key_path)],
+            check=False, capture_output=True, text=True, timeout=30, env=environment,
+        )
+        if imported.returncode:
+            raise ReleaseError(f"Could not import Valkey signing key: {imported.stderr.strip()[-1000:]}")
+        result = subprocess.run(
+            ["gpg", "--batch", "--status-fd=1", "--verify", str(sig_path), str(payload_path)],
+            check=False, capture_output=True, text=True, timeout=45, env=environment,
+        )
+        status_text = result.stdout + "\n" + result.stderr
+        matched_primary = None
+        matched_signer = None
+        for line in result.stdout.splitlines():
+            if not line.startswith("[GNUPG:] VALIDSIG "):
+                continue
+            fields = line.split()
+            signer_fpr = fields[2].upper()
+            primary_fpr = fields[11].upper() if len(fields) >= 12 else signer_fpr
+            if primary_fpr == expected_primary and signer_fpr.endswith(expected_key_id):
+                matched_primary = primary_fpr
+                matched_signer = signer_fpr
+                break
+        if result.returncode or not matched_primary:
+            raise ReleaseError(
+                f"Valkey release commit signature failed local GPG verification: {status_text.strip()[-1200:]}"
+            )
+    return commit_sha, tree_sha
+
+
+def compute_valkey_git_archive_sha256(
+    repo_url: str,
+    commit: str,
+    expected_tree: str,
+    cache_root: Path,
+) -> str:
+    parsed = urlparse(repo_url)
+    if parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.path != "/valkey-io/valkey.git":
+        raise ReleaseError(f"Refusing non-official Valkey repository URL: {repo_url}")
+    repo_dir = cache_root / "valkey-git-mirror"
+    repo_dir.parent.mkdir(parents=True, exist_ok=True)
+    if not (repo_dir / ".git").is_dir():
+        repo_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "-C", str(repo_dir), "init", "--quiet"], check=True, timeout=30)
+        subprocess.run(["git", "-C", str(repo_dir), "remote", "add", "origin", repo_url], check=True, timeout=30)
+    origin = subprocess.run(
+        ["git", "-C", str(repo_dir), "remote", "get-url", "origin"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.strip()
+    if origin != repo_url:
+        raise ReleaseError("Cached Valkey source mirror has an unexpected Git origin.")
+    subprocess.run(
+        ["git", "-C", str(repo_dir), "fetch", "--quiet", "--depth=1", "origin", commit],
+        check=True, timeout=120,
+    )
+    actual_commit = subprocess.run(
+        ["git", "-C", str(repo_dir), "rev-parse", "FETCH_HEAD^{commit}"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.strip()
+    actual_tree = subprocess.run(
+        ["git", "-C", str(repo_dir), "rev-parse", "FETCH_HEAD^{tree}"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.strip()
+    if actual_commit != commit or actual_tree != expected_tree:
+        raise ReleaseError("Fetched Valkey Git object does not match the verified commit and tree.")
+    archive_proc = subprocess.Popen(
+        ["git", "-C", str(repo_dir), "archive", "--format=tar", actual_commit],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    digest = hashlib.sha256()
+    assert archive_proc.stdout is not None
+    while chunk := archive_proc.stdout.read(1024 * 1024):
+        digest.update(chunk)
+    _, stderr = archive_proc.communicate(timeout=120)
+    if archive_proc.returncode:
+        raise ReleaseError(f"Could not generate deterministic Valkey source archive: {stderr.decode(errors='replace')[-1000:]}")
+    return digest.hexdigest()
+
+
+def resolve_valkey_release(runtime: dict, release: dict, cache_root: Path) -> dict:
+    verification = runtime["releaseVerification"]
+    commit_url = verification["commitApiUrl"].replace("{commit}", release["tag"])
+    commit_data = json.loads(read_url(commit_url))
+    key_bytes = read_url(verification["signingKeyUrl"], limit=4 * 1024 * 1024)
+    commit_sha, tree_sha = verify_valkey_commit_signature(runtime, commit_data, key_bytes)
+    archive_sha256 = compute_valkey_git_archive_sha256(
+        verification["repositoryUrl"], commit_sha, tree_sha, cache_root
+    )
+    return {
+        **release,
+        "commit": commit_sha,
+        "tree": tree_sha,
+        "sourceUrl": verification["repositoryUrl"],
+        "sourceSha256": archive_sha256,
+        "verificationMethod": (
+            f"Valkey release commit {commit_sha} (tree {tree_sha}) verified locally against pinned GitHub "
+            f"web-flow key {verification['trustedPrimaryFingerprint']} (key ID {verification['signingKeyId']}); "
+            "deterministic git archive SHA-256 recorded"
+        ),
+    }
+
+
+def parse_bun_releases(
+    releases: list[dict],
+    series: str,
+    asset_name: str,
+    checksums_asset: str,
+) -> dict:
+    candidates = []
+    for item in releases:
+        if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
+            continue
+        tag = str(item.get("tag_name") or "").strip()
+        match = re.fullmatch(r"bun-v(\d+\.\d+\.\d+)", tag)
+        if not match:
+            continue
+        version = match.group(1)
+        if not in_supported_series(version, series):
+            continue
+        asset_names = {str(a.get("name") or "") for a in (item.get("assets") or []) if isinstance(a, dict)}
+        if asset_name not in asset_names or checksums_asset not in asset_names:
+            continue
+        candidates.append((version_tuple(version), version, tag, item))
+    if not candidates:
+        raise ReleaseError(
+            f"Bun GitHub releases have no stable release with {asset_name} and {checksums_asset} in series {series}."
+        )
+    _, version, tag, item = max(candidates, key=lambda entry: entry[0])
+    body = str(item.get("body") or "").strip()
+    published = str(item.get("published_at") or "")
+    return {
+        "version": version,
+        "tag": tag,
+        "date": published[:10] if published else "unknown",
+        "security": bool(re.search(r"security|CVE|vulnerab", body, re.I)),
+        "releaseUrl": str(item.get("html_url") or f"https://github.com/oven-sh/bun/releases/tag/{tag}"),
+        "releaseNotesUrl": str(item.get("html_url") or f"https://github.com/oven-sh/bun/releases/tag/{tag}"),
+        "releaseNotes": body[:2000],
+    }
+
+
+def verify_bun_signed_shasums(runtime: dict, signature_bytes: bytes, root: Path = ROOT) -> tuple[str, str]:
+    verification = runtime["releaseVerification"]
+    key_path = root / verification["signingKeyPath"]
+    if not key_path.is_file():
+        raise ReleaseError(f"Pinned Bun release signing key is missing: {key_path}")
+    actual_key_sha = file_sha256(key_path)
+    if actual_key_sha != verification["signingKeySha256"]:
+        raise ReleaseError(
+            f"Pinned Bun signing key SHA-256 mismatch: expected {verification['signingKeySha256']}, got {actual_key_sha}."
+        )
+    expected_fpr = verification["signingFingerprint"].upper()
+    asset_name = verification["assetName"]
+    with tempfile.TemporaryDirectory(prefix="bun-release-verify-") as temporary_dir:
+        temp = Path(temporary_dir)
+        home = temp / "gnupg"
+        home.mkdir(mode=0o700)
+        sig_path = temp / "SHASUMS256.txt.asc"
+        out_path = temp / "SHASUMS256.txt"
+        sig_path.write_bytes(signature_bytes)
+        environment = os.environ.copy()
+        environment["GNUPGHOME"] = str(home)
+        imported = subprocess.run(
+            ["gpg", "--batch", "--import", str(key_path)],
+            check=False, capture_output=True, text=True, timeout=30, env=environment,
+        )
+        if imported.returncode:
+            raise ReleaseError(f"Could not import Bun release key: {imported.stderr.strip()[-1000:]}")
+        fingerprints = subprocess.run(
+            ["gpg", "--batch", "--with-colons", "--fingerprint", "--list-keys"],
+            check=True, capture_output=True, text=True, timeout=30, env=environment,
+        )
+        key_fingerprints = {
+            line.split(":")[9].upper()
+            for line in fingerprints.stdout.splitlines()
+            if line.startswith("fpr:") and len(line.split(":")) > 9
+        }
+        if expected_fpr not in key_fingerprints:
+            raise ReleaseError("Bun signing key fingerprint differs from the pinned trusted fingerprint.")
+        result = subprocess.run(
+            ["gpg", "--batch", "--assert-signer", expected_fpr, "--decrypt", "--output", str(out_path), str(sig_path)],
+            check=False, capture_output=True, text=True, timeout=45, env=environment,
+        )
+        if result.returncode or not out_path.is_file():
+            diagnostic = (result.stderr or result.stdout).strip()[-1200:]
+            raise ReleaseError(f"Bun SHASUMS256.txt.asc signature verification failed: {diagnostic}")
+        matches = []
+        for line in out_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            match = SHA_LINE_RE.match(line.strip())
+            if match and Path(match.group(2)).name == asset_name:
+                matches.append(match.group(1).lower())
+        if len(matches) != 1:
+            raise ReleaseError(f"Signed Bun SHASUMS256 did not contain exactly one entry for {asset_name}.")
+        return matches[0], expected_fpr
+
+
+def resolve_bun_release(runtime: dict, release: dict) -> dict:
+    verification = runtime["releaseVerification"]
+    version = release["version"]
+    tag = release["tag"]
+    commit_data = json.loads(read_url(f"https://api.github.com/repos/oven-sh/bun/commits/{tag}"))
+    commit_sha = str(commit_data.get("sha") or "")
+    tree_sha = str(commit_data.get("commit", {}).get("tree", {}).get("sha") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+        raise ReleaseError("Bun GitHub commit metadata is missing valid commit or tree pins.")
+    base_url = verification["releaseUrl"].replace("{version}", version)
+    checksums_url = f"{base_url}/{verification['checksumsAsset']}"
+    asset_url = f"{base_url}/{verification['assetName']}"
+    signature_bytes = read_url(checksums_url)
+    archive_sha, signer_fpr = verify_bun_signed_shasums(runtime, signature_bytes)
+    return {
+        **release,
+        "commit": commit_sha,
+        "tree": tree_sha,
+        "sourceUrl": asset_url,
+        "sourceSha256": archive_sha,
+        "verificationMethod": (
+            f"Bun signed {verification['checksumsAsset']} verified locally against pinned key "
+            f"{signer_fpr}; Android ARM64 archive SHA-256 matched (tag {tag}, commit {commit_sha})"
+        ),
+    }
 
 
 def stream_verified_archive(url: str, expected_digest: str, destination: Path, algorithm: str = "sha256") -> None:
@@ -840,6 +1195,32 @@ def fetch_release(runtime_id: str, runtime: dict, cache_root: Path) -> dict:
         changes_url = release["releaseUrl"]
         changes_html = read_url(changes_url).decode("utf-8", errors="strict")
         release = parse_nginx_release(index_html, changes_html, series, verification["indexUrl"])
+    elif verification["kind"] == "postgresql-official-sha256-sidecar":
+        index_html = read_url(verification["indexUrl"]).decode("utf-8", errors="strict")
+        release = parse_postgresql_index(index_html, series, verification["indexUrl"])
+        sidecar_url = verification["archiveSha256Url"].replace("{version}", release["version"])
+        sidecar_text = read_url(sidecar_url).decode("utf-8", errors="strict")
+        archive_name = Path(urlparse(release["sourceUrl"]).path).name
+        release["sourceSha256"] = parse_postgresql_sidecar(sidecar_text, archive_name)
+        release["verificationMethod"] = (
+            f"PostgreSQL official SHA-256 sidecar ({sidecar_url}) matched downloaded archive {archive_name}"
+        )
+    elif verification["kind"] == "valkey-github-signed-commit":
+        releases_data = json.loads(read_url("https://api.github.com/repos/valkey-io/valkey/releases?per_page=100"))
+        if not isinstance(releases_data, list):
+            raise ReleaseError("Valkey GitHub releases API did not return a release list.")
+        release = resolve_valkey_release(runtime, parse_valkey_releases(releases_data, series), cache_root)
+    elif verification["kind"] == "bun-openpgp-shasums":
+        releases_data = json.loads(read_url("https://api.github.com/repos/oven-sh/bun/releases?per_page=100"))
+        if not isinstance(releases_data, list):
+            raise ReleaseError("Bun GitHub releases API did not return a release list.")
+        parsed_release = parse_bun_releases(
+            releases_data,
+            series,
+            verification["assetName"],
+            verification["checksumsAsset"],
+        )
+        release = resolve_bun_release(runtime, parsed_release)
     else:
         raise ReleaseError(f"Unsupported source verification method for {runtime_id}.")
 
@@ -854,14 +1235,19 @@ def fetch_release(runtime_id: str, runtime: dict, cache_root: Path) -> dict:
     if verification["kind"] == "nginx-openpgp-signature":
         archive_digest = download_archive(release_url, archive_path)
         signature = read_url(release["sourceSignatureUrl"], limit=MAX_METADATA_BYTES)
-        signer = verify_nginx_signature(runtime, archive_path, signature, build_cache / "gnupg")
+        signer, signer_key_url = verify_nginx_signature(runtime, archive_path, signature, build_cache / "gnupg")
         release["sourceSha256"] = archive_digest
+        release["signingFingerprint"] = signer
+        release["signingKeyUrl"] = signer_key_url
         release["verificationMethod"] = (
             "NGINX source archive detached OpenPGP signature verified against nginx.org key "
-            f"{signer}; SHA-256 recorded from the verified archive"
+            f"{signer} ({signer_key_url}); SHA-256 recorded from the verified archive"
         )
     elif verification["kind"] not in (
-        "go-official-downloads-json", "nginx-openpgp-signature", "openjdk-jdk17u-github-tags"
+        "go-official-downloads-json",
+        "nginx-openpgp-signature",
+        "openjdk-jdk17u-github-tags",
+        "valkey-github-signed-commit",
     ):
         stream_verified_archive(release_url, source_digest, archive_path, algorithm)
     if verification["kind"] == "python-sigstore":
@@ -894,6 +1280,8 @@ def update_config(runtime_id: str, config: dict, release: dict) -> tuple[str, di
     verification_kind = runtime.get("releaseVerification", {}).get("kind")
     is_go = verification_kind == "go-official-downloads-json"
     is_openjdk = verification_kind == "openjdk-jdk17u-github-tags"
+    is_valkey = verification_kind == "valkey-github-signed-commit"
+    is_bun = verification_kind == "bun-openpgp-shasums"
     if is_go:
         toolchain_digest = release.get("buildToolchainSha256", "")
         current_toolchain_digest = runtime.get("buildToolchain", {}).get("sha256", "")
@@ -909,6 +1297,13 @@ def update_config(runtime_id: str, config: dict, release: dict) -> tuple[str, di
                 raise ReleaseError(f"OpenJDK release is missing a valid resolved {field} pin.")
         if release.get("tagSignature") != "unsigned":
             raise ReleaseError("OpenJDK upstream tag signature status must be explicit.")
+    if is_valkey or is_bun:
+        label = "Valkey" if is_valkey else "Bun"
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", release_digest):
+            raise ReleaseError(f"{label} release is missing a valid verified archive SHA-256.")
+        for field in ("commit", "tree"):
+            if not re.fullmatch(r"[0-9a-f]{40}", release.get(field, "")):
+                raise ReleaseError(f"{label} release is missing a valid resolved {field} pin.")
     if proposed_tuple < current_tuple:
         raise ReleaseError(
             f"Refusing downgrade for {runtime_id}: pinned {current_version}, upstream reports {release['version']}."
@@ -929,12 +1324,28 @@ def update_config(runtime_id: str, config: dict, release: dict) -> tuple[str, di
             raise ReleaseError(
                 f"OpenJDK commit or tag metadata for already-pinned {current_version} changed; refusing to rewrite a release in place."
             )
+        if (is_valkey or is_bun) and any(
+            release.get(field) != runtime["source"].get(field)
+            for field in ("commit", "tree")
+        ):
+            label = "Valkey" if is_valkey else "Bun"
+            raise ReleaseError(
+                f"{label} commit or tree metadata for already-pinned {current_version} changed; refusing to rewrite a release in place."
+            )
         return "current", runtime
 
     policy = runtime["releasePolicy"]
     if not policy.get("allowPatchUpgrade"):
         raise ReleaseError(f"Patch upgrades are disabled for {runtime_id}.")
-    if proposed_tuple[:2] != current_tuple[:2]:
+    two_part_series = (
+        len(runtime["supportedSeries"].split(".")) == 1
+        and len(current_version.split(".")) == 2
+        and len(release["version"].split(".")) == 2
+    )
+    if two_part_series:
+        if proposed_tuple[0] != current_tuple[0] and not policy.get("allowMajorUpgrade"):
+            raise ReleaseError(f"Refusing unsupported major upgrade {current_version} -> {release['version']}.")
+    elif proposed_tuple[:2] != current_tuple[:2]:
         if proposed_tuple[0] != current_tuple[0] and not policy.get("allowMajorUpgrade"):
             raise ReleaseError(f"Refusing unsupported major upgrade {current_version} -> {release['version']}.")
         if proposed_tuple[0] == current_tuple[0] and not policy.get("allowMinorUpgrade"):
@@ -952,12 +1363,20 @@ def update_config(runtime_id: str, config: dict, release: dict) -> tuple[str, di
     if is_openjdk:
         runtime["source"].update({key: release[key] for key in ("commit", "tree", "tag", "tagSignature")})
         runtime["apkVersionName"] = f"{release['version']}-{runtime['apkVersionCode']}"
-    if release.get("sourceUrl") and not is_go:
+    if is_valkey or is_bun:
+        runtime["source"].update({key: release[key] for key in ("commit", "tree")})
+        runtime["apkVersionName"] = f"{release['version']}-{runtime['apkVersionCode']}"
+    if release.get("sourceUrl") and not is_go and not is_valkey:
         runtime["source"]["url"] = release["sourceUrl"]
     if release.get("sourceSigstoreUrl"):
         runtime["source"]["sigstoreUrl"] = release["sourceSigstoreUrl"]
     if release.get("sourceSignatureUrl"):
         runtime["source"]["signatureUrl"] = release["sourceSignatureUrl"]
+    if verification_kind == "nginx-openpgp-signature":
+        if release.get("signingKeyUrl"):
+            runtime["releaseVerification"]["signingKeyUrl"] = release["signingKeyUrl"]
+        if release.get("signingFingerprint"):
+            runtime["releaseVerification"]["signingFingerprint"] = release["signingFingerprint"]
     if release.get("sourceSigstoreSha256"):
         runtime["source"]["sigstoreSha256"] = release["sourceSigstoreSha256"]
     if release.get("archiveVersion"):
@@ -992,14 +1411,20 @@ def render_pr_body(runtime_id: str, old_runtime: dict, runtime: dict, release: d
         if verification_kind == "openjdk-jdk17u-github-tags"
         else f"Current source {digest_label}"
     )
-    openjdk_details = ""
+    commit_details = ""
     if verification_kind == "openjdk-jdk17u-github-tags":
-        openjdk_details = (
+        commit_details = (
             f"- Upstream tag: `{release.get('tag', '')}` (unsigned)\n"
             f"- Resolved commit: `{release.get('commit', '')}`\n"
             f"- Resolved source tree: `{release.get('tree', '')}`\n"
             "- Integrity note: the archive digest is computed from the commit-pinned GitHub archive; "
             "it is not an upstream-published checksum or signature.\n"
+        )
+    elif verification_kind in ("valkey-github-signed-commit", "bun-openpgp-shasums"):
+        commit_details = (
+            f"- Upstream tag: `{release.get('tag', '')}`\n"
+            f"- Resolved commit: `{release.get('commit', '')}`\n"
+            f"- Resolved source tree: `{release.get('tree', '')}`\n"
         )
     toolchain_details = ""
     if "buildToolchainSha256" in release:
@@ -1023,7 +1448,7 @@ def render_pr_body(runtime_id: str, old_runtime: dict, runtime: dict, release: d
 - Source archive: `{release['sourceUrl']}`
 - {current_digest_claim}: `{old_runtime['source'][digest_key]}`
 - {digest_claim}: `{proposed_digest}`
-{openjdk_details.rstrip()}
+{commit_details.rstrip()}
 {toolchain_details.rstrip()}
 - Sigstore bundle SHA-256: `{release.get('sourceSigstoreSha256', 'not applicable')}`
 - Verification: {release['verificationMethod']}
@@ -1033,7 +1458,7 @@ def render_pr_body(runtime_id: str, old_runtime: dict, runtime: dict, release: d
 - Runtime validation status before this candidate: **{validation}**
 {notes_details}
 
-The candidate workflow is dispatched for this isolated branch. It separately reports native compilation, APK packaging, APK verification, and configured regression results. A successful CI build is not physical-device validation. Node.js remains unvalidated until its complete candidate build succeeds and is reviewed.
+The candidate workflow is dispatched for this isolated branch. It separately reports native compilation, APK packaging, APK verification, and configured regression results. A successful CI build is not physical-device validation.
 
 Human review is required. This pull request will not be merged automatically and no production artifact will be published by this workflow.
 """
@@ -1041,7 +1466,11 @@ Human review is required. This pull request will not be merged automatically and
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runtime", required=True, choices=("php", "node", "sqlite", "python", "nginx", "go", "openjdk"))
+    parser.add_argument(
+        "--runtime",
+        required=True,
+        choices=("php", "node", "sqlite", "python", "nginx", "postgresql", "valkey", "go", "openjdk", "bun"),
+    )
     parser.add_argument("--mode", required=True, choices=("scheduled", "manual"))
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--dry-run", action="store_true", help="verify and report without changing the manifest")
