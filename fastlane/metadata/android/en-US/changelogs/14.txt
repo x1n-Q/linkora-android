@@ -1,0 +1,6 @@
+Linkora Mobile 0.8.1
+- Added Nginx 1.30.8 reverse proxy and static HTTP server Runtime Pack (281 KB, ARM64)
+- New Nginx Control screen with one-tap Reverse Proxy or Static Site modes, port & LAN settings, nginx -t validation, custom nginx.conf editor, and live logs
+- Added Nginx controls, nginx -t validation, config editor, and port/process telemetry to Linkora Server Management (0.8.1)
+- Added safe Nginx orphan process recovery after app updates
+- Updated GitHub Actions runtime build workflow to support all 10 runtime packs
