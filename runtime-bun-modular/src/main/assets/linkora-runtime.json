@@ -1,0 +1,61 @@
+{
+  "schema": "linkora-runtime/1",
+  "id": "official.bun",
+  "name": "Bun",
+  "version": "1.4.5",
+  "kind": "app-server",
+  "abis": ["arm64-v8a"],
+  "summary": "Fast JavaScript & TypeScript runtime and HTTP server powered by Bun 1.4.5.",
+  "detect": {
+    "anyFile": ["bun.lockb", "bun.lock", "bunfig.toml"],
+    "extensions": [".ts", ".tsx"],
+    "priority": 75
+  },
+  "defaultEntry": "server.ts",
+  "needsPort": true,
+  "defaultPort": 18080,
+  "healthCheck": {
+    "type": "http",
+    "path": "/",
+    "timeoutMs": 15000
+  },
+  "settings": [
+    {
+      "key": "entry",
+      "type": "string",
+      "label": "Entry file",
+      "default": "server.ts"
+    },
+    {
+      "key": "mode",
+      "type": "choice",
+      "label": "Mode",
+      "options": ["development", "production"],
+      "default": "production"
+    },
+    {
+      "key": "hotReload",
+      "type": "bool",
+      "label": "Hot reload (--hot)",
+      "default": false
+    },
+    {
+      "key": "extraEnv",
+      "type": "env",
+      "label": "Environment variables"
+    }
+  ],
+  "actions": [
+    {
+      "id": "bunVersion",
+      "label": "Check Bun version",
+      "longRunning": false
+    },
+    {
+      "id": "bunInstall",
+      "label": "Install packages (bun install)",
+      "longRunning": true
+    }
+  ],
+  "provides": ["runtime.bun", "http.server", "typescript"]
+}

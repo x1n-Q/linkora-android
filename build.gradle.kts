@@ -14,7 +14,7 @@ val releaseSigningEnvironment = mapOf(
 val hasReleaseSigning = releaseSigningEnvironment.values.all { !it.isNullOrBlank() }
 
 subprojects {
-    if (name.startsWith("runtime-") && name !in setOf("runtime-postgresql", "runtime-openjdk", "runtime-python")) {
+    if (name.startsWith("runtime-") && name !in setOf("runtime-postgresql", "runtime-openjdk", "runtime-python", "runtime-sdk", "runtime-bun-modular")) {
         configurations.matching { it.name.endsWith("RuntimeClasspath") }.configureEach {
             exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
         }
