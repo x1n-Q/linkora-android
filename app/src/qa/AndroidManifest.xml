@@ -8,5 +8,6 @@
         <package android:name="top.linkora.runtime.valkey" />
         <package android:name="top.linkora.runtime.go" />
         <package android:name="top.linkora.runtime.bun" />
+        <package android:name="top.linkora.runtime.bun.modular" />
     </queries>
 </manifest>

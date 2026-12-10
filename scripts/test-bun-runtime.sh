@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 "$repo_root/scripts/runtime_build_config.py" validate
 apk="$repo_root/$(python3 "$repo_root/scripts/runtime_build_config.py" get bun apkPath)"
-payload_root="${LINKORA_RUNTIME_PAYLOAD_ROOT:-$repo_root/runtime-bun/build/bun-payload}"
+payload_root="${LINKORA_RUNTIME_PAYLOAD_ROOT:-$repo_root/runtime-bun-modular/build/bun-payload}"
 payload="$payload_root/bun/jniLibs/arm64-v8a/libbun_runtime.so"
 [[ -f "$apk" && -f "$payload" ]] || {
   echo "Build the Bun candidate before running its artifact regression." >&2

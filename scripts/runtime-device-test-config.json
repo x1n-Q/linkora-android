@@ -209,12 +209,12 @@
     "bun": {
       "model": "code_free_runtime_pack",
       "runtimeId": "bun",
-      "packageName": "top.linkora.runtime.bun",
-      "apk": "runtime-bun/build/outputs/apk/debug/LinkoraBunRuntime-debug.apk",
-      "buildTask": "assembleDebug",
+      "packageName": "top.linkora.runtime.bun.modular",
+      "apk": "runtime-bun-modular/build/outputs/apk/debug/runtime-bun-modular-debug.apk",
+      "buildTask": ":runtime-bun-modular:assembleDebug",
       "candidateBuildRuntime": "bun",
       "runtimeVersion": "1.4.5",
-      "protocolVersion": 1,
+      "protocolVersion": 3,
       "instrumentationClasses": [
         "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#codeFreeRuntimePackIsDiscoveredAndIntegrityVerified",
         "top.linkora.mobile.runtime.CodeFreeRuntimePackDeviceTest#nativeRuntimeExecutesConfiguredVersionProbe",

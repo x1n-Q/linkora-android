@@ -77,6 +77,8 @@ def affected_runtimes(files: list[str], base_ref: str, config: dict) -> list[str
             selected.update(ids)
         elif path.startswith("scripts/tests/"):
             selected.update(ids)
+        elif path.startswith("runtime-bun-modular/") and "bun" in ids:
+            selected.add("bun")
         elif path.startswith("runtime-"):
             for runtime_id in ids:
                 if path.startswith(f"runtime-{runtime_id}/"):

@@ -14,8 +14,8 @@ android {
         applicationId = "top.linkora.runtime.bun.modular"
         minSdk = 28
         targetSdk = 36
-        versionCode = 10405
-        versionName = "1.4.5"
+        versionCode = providers.gradleProperty("linkoraRuntimeVersionCode").map(String::toInt).orElse(10405).get()
+        versionName = providers.gradleProperty("linkoraRuntimeVersionName").orElse("1.4.5").get()
 
         ndk {
             abiFilters += "arm64-v8a"
