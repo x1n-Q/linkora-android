@@ -46,6 +46,7 @@ on:
           - python
           - nginx
           - postgresql
+          - valkey
           - go
           - openjdk
           - bun
