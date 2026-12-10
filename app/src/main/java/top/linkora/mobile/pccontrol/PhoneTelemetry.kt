@@ -116,6 +116,7 @@ object PhoneProcParser {
         return when {
             "mariadbd" in lowerCmd || "mysqld" in lowerCmd || lowerName.startsWith("mariadb") -> "mariadb"
             "valkey" in lowerCmd || lowerName.startsWith("valkey") -> "valkey"
+            "nginx" in lowerCmd || lowerName.startsWith("nginx") -> "nginx"
             "cloudflared" in lowerCmd || lowerName.startsWith("cloudflare") -> "tunnel-connector"
             lowerName == "node" || Regex("(^|/|\\s)node(\\s|$)").containsMatchIn(lowerCmd) -> "node-runtime"
             lowerName.startsWith("php") || Regex("(^|/|\\s)php(\\s|$)").containsMatchIn(lowerCmd) -> "php-runtime"
@@ -261,6 +262,7 @@ class PhoneTelemetryCollector(private val context: Context) {
         listOf(
             File(appContext.filesDir, "valkey/valkey.pid"),
             File(appContext.filesDir, "mariadb/mariadb.pid"),
+            File(appContext.filesDir, "nginx/logs/nginx.pid"),
         ).forEach { pidFile ->
             if (discovered.size < PcControlTransport.MAX_PROCESSES && pidFile.isFile) {
                 val pid = runCatching { pidFile.readText().trim().toIntOrNull() }.getOrNull()
@@ -302,6 +304,11 @@ class PhoneTelemetryCollector(private val context: Context) {
         tunnelState: TunnelConnectorState,
         valkeyInstalled: Boolean = false,
         valkeyRunning: Boolean = false,
+        nginxInstalled: Boolean = false,
+        nginxRunning: Boolean = false,
+        nginxPort: Int = 8080,
+        nginxBindHost: String = "127.0.0.1",
+        nginxLan: Boolean = false,
     ): PcControlNetwork {
         val interfaces = runCatching {
             NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
@@ -373,6 +380,18 @@ class PhoneTelemetryCollector(private val context: Context) {
                         bindHost = top.linkora.mobile.valkey.ValkeyCredentialStore.HOST,
                         listening = valkeyRunning,
                         scope = "loopback",
+                    ),
+                )
+            }
+            if (nginxInstalled || nginxRunning) {
+                add(
+                    PcControlPortBinding(
+                        port = nginxPort,
+                        protocol = "TCP/HTTP",
+                        service = "nginx",
+                        bindHost = nginxBindHost,
+                        listening = nginxRunning,
+                        scope = if (nginxLan) "lan" else "loopback",
                     ),
                 )
             }
