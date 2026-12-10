@@ -91,6 +91,23 @@ const state = {
     error: null,
     message: null,
   },
+  nginx: {
+    synced: false,
+    mode: "proxy",
+    listenPort: "8080",
+    lanAccess: false,
+    upstreamHost: "127.0.0.1",
+    upstreamPort: "8787",
+    useCustomConfig: false,
+    config: null,
+    showConfig: false,
+    testOutput: null,
+    testOk: null,
+    logs: null,
+    loading: false,
+    error: null,
+    message: null,
+  },
 };
 const view = document.querySelector("#view");
 const notice = document.querySelector("#notice");
@@ -436,7 +453,7 @@ async function refresh(showLoading = false) {
       }
       // File inputs and live search/SQL fields cannot be restored mid-typing.
       const editingField = document.activeElement?.matches?.(
-        "[data-sqlite-sql], [data-sqlite-new-name], [data-sqlite-search], [data-pg-sql], [data-valkey-search], [data-valkey-key], [data-valkey-value], [data-valkey-ttl], [data-valkey-cmd], [data-database-search], [data-projects-search], [data-runtimes-search], [data-logs-search], [data-v2-args-pkg]",
+        "[data-sqlite-sql], [data-sqlite-new-name], [data-sqlite-search], [data-pg-sql], [data-valkey-search], [data-valkey-key], [data-valkey-value], [data-valkey-ttl], [data-valkey-cmd], [data-nginx-listen-port], [data-nginx-upstream-port], [data-nginx-config], [data-database-search], [data-projects-search], [data-runtimes-search], [data-logs-search], [data-v2-args-pkg]",
       );
       if (!stale && !state.databaseImporting && !state.sqlite.importing && !editingField && (state.view !== "projects" || !state.uploadDraft)) render();
     } else {
@@ -1902,15 +1919,68 @@ function renderRuntimes() {
     const st = normalizeRuntimeState(r, r.installState === "installed" ? "Ready" : "Stopped");
     const meta = [r.version ? `v${r.version.replace(/^v/, "")}` : null, r.port ? `:${r.port}` : null, r.memoryMb != null ? `${r.memoryMb} MB` : null].filter(Boolean).join(" · ");
     const isValkey = r.id === "valkey";
+    const isNginx = r.id === "nginx";
     const valkeyBusy = !!state.valkey.loading;
+    const nginxBusy = !!state.nginx.loading;
     const primaryAction = isValkey
       ? (r.running
           ? `<button class="button danger" type="button" data-valkey-action="stop" ${valkeyBusy ? "disabled" : ""}>Stop</button>`
           : `<button class="button" type="button" data-valkey-action="start" ${valkeyBusy ? "disabled" : ""}>Start</button>`)
-      : "";
-    const detailActions = isValkey
-      ? `<div class="action-row"><button class="button secondary" type="button" data-valkey-action="restart" ${valkeyBusy || !r.running ? "disabled" : ""}>Restart</button><button class="button secondary" type="button" data-open-valkey-db>Open in Database</button></div>`
-      : "";
+      : isNginx
+        ? (r.running
+            ? `<button class="button danger" type="button" data-nginx-action="stop" ${nginxBusy ? "disabled" : ""}>Stop</button>`
+            : `<button class="button" type="button" data-nginx-action="start" ${nginxBusy ? "disabled" : ""}>Start</button>`)
+        : "";
+    let detailBodyExtra = "";
+    if (isValkey) {
+      detailBodyExtra = `<div class="action-row"><button class="button secondary" type="button" data-valkey-action="restart" ${valkeyBusy || !r.running ? "disabled" : ""}>Restart</button><button class="button secondary" type="button" data-open-valkey-db>Open in Database</button></div>`;
+    } else if (isNginx) {
+      const ng = state.nginx;
+      const modeVal = ng.mode === "static" ? "static" : "proxy";
+      const listenPortVal = ng.listenPort || String(r.port || 8080);
+      const upstreamPortVal = ng.upstreamPort || "8787";
+      const ngBanner = ng.error
+        ? `<div class="notice error sqlite-inline-notice">${esc(ng.error)}</div>`
+        : ng.message ? `<div class="notice sqlite-inline-notice">${esc(ng.message)}</div>` : "";
+      const ngTestBanner = ng.testOutput != null
+        ? `<div class="notice ${ng.testOk ? "" : "error"} sqlite-inline-notice"><div><strong>nginx -t:</strong> <code>${esc(ng.testOutput)}</code></div></div>`
+        : "";
+      const ngConfigEditor = ng.showConfig
+        ? `<div style="margin-top:10px;">
+            <label class="field">nginx.conf${ng.useCustomConfig ? " (custom)" : " (managed)"}<textarea class="sqlite-sql-input" rows="10" data-nginx-config ${nginxBusy ? "disabled" : ""}>${esc(ng.config ?? "")}</textarea></label>
+            <div class="action-row" style="margin-top:8px;">
+              <button class="button" type="button" data-nginx-save-config ${nginxBusy ? "disabled" : ""}>Validate &amp; Save</button>
+              <button class="button secondary" type="button" data-nginx-reset-config ${nginxBusy ? "disabled" : ""}>Reset default</button>
+            </div>
+          </div>`
+        : "";
+      const ngLogs = ng.logs != null
+        ? `<pre class="log project-log" style="margin-top:10px;">${esc(ng.logs || "No Nginx logs yet.")}</pre>`
+        : "";
+      detailBodyExtra = `
+        <div class="sqlite-toolbar" style="margin-top:10px;">
+          <label class="field">Mode<select data-nginx-mode ${nginxBusy ? "disabled" : ""}>
+            <option value="proxy" ${modeVal === "proxy" ? "selected" : ""}>Reverse proxy</option>
+            <option value="static" ${modeVal === "static" ? "selected" : ""}>Static site</option>
+          </select></label>
+          <label class="field">Listen port<input type="number" min="1024" max="65535" value="${esc(listenPortVal)}" data-nginx-listen-port ${nginxBusy ? "disabled" : ""}></label>
+          ${modeVal === "proxy" ? `<label class="field">Upstream port<input type="number" min="1" max="65535" value="${esc(upstreamPortVal)}" data-nginx-upstream-port ${nginxBusy ? "disabled" : ""}></label>` : ""}
+        </div>
+        <div style="margin-top:8px;">
+          <label class="console-follow" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" data-nginx-lan ${ng.lanAccess ? "checked" : ""} ${nginxBusy ? "disabled" : ""} style="width:16px;height:16px;margin:0;">
+            <span>Allow LAN access (bind 0.0.0.0)</span>
+          </label>
+        </div>
+        <div class="action-row" style="margin-top:10px;">
+          <button class="button secondary" type="button" data-nginx-action="restart" ${nginxBusy || !r.running ? "disabled" : ""}>Restart</button>
+          <button class="button secondary" type="button" data-nginx-save-settings ${nginxBusy ? "disabled" : ""}>Apply settings</button>
+          <button class="button secondary" type="button" data-nginx-test ${nginxBusy ? "disabled" : ""}>Test (nginx -t)</button>
+          <button class="button secondary" type="button" data-nginx-toggle-config ${nginxBusy ? "disabled" : ""}>${ng.showConfig ? "Hide nginx.conf" : "Edit nginx.conf"}</button>
+          <button class="button secondary" type="button" data-nginx-logs ${nginxBusy ? "disabled" : ""}>Logs</button>
+        </div>
+        ${ngBanner}${ngTestBanner}${ngConfigEditor}${ngLogs}`;
+    }
     return `<details class="runtime-row" data-runtime-key="${esc(key)}" ${isOpen ? "open" : ""}>
       <summary>
         <div class="runtime-row-main">
@@ -1920,7 +1990,7 @@ function renderRuntimes() {
       </summary>
       <div class="runtime-row-body">
         <dl class="facts"><dt>Status</dt><dd>${esc(r.message || st.label)}</dd><dt>Install</dt><dd>${esc(r.installState)}</dd><dt>Port</dt><dd>${esc(r.port || "--")}</dd><dt>Process RAM</dt><dd>${r.memoryMb == null ? "--" : `${esc(r.memoryMb)} MB`}</dd></dl>
-        ${detailActions}
+        ${detailBodyExtra}
       </div>
     </details>`;
   });
@@ -2629,6 +2699,13 @@ function render() {
       "[data-valkey-delete]",
       "[data-valkey-run-cmd]",
       "[data-valkey-preset]",
+      "[data-nginx-action]",
+      "[data-nginx-save-settings]",
+      "[data-nginx-save-config]",
+      "[data-nginx-reset-config]",
+      "[data-nginx-test]",
+      "[data-nginx-toggle-config]",
+      "[data-nginx-logs]",
       "[data-sqlite-run]",
       "[data-sqlite-create]",
       "[data-database-import]",
@@ -2639,7 +2716,7 @@ function render() {
         el.disabled = true;
         el.setAttribute("aria-disabled", "true");
         el.title = "Reconnect to the phone to run actions";
-      } else if (state.pendingAction && el.matches("[data-action], [data-run-project], [data-activate-project], [data-valkey-action]")) {
+      } else if (state.pendingAction && el.matches("[data-action], [data-run-project], [data-activate-project], [data-valkey-action], [data-nginx-action], [data-nginx-save-settings], [data-nginx-save-config], [data-nginx-reset-config]")) {
         el.disabled = true;
         el.setAttribute("aria-disabled", "true");
       }
@@ -2838,6 +2915,247 @@ async function loadValkeyLogs() {
     state.valkey.error = err.message || "Could not load Valkey logs.";
   } finally {
     state.valkey.loading = false;
+    render();
+  }
+}
+
+async function nginxPost(payload) {
+  if (!state.online) throw new Error("Phone is disconnected. Click Reconnect first.");
+  return request("/api/nginx/action", {
+    method: "POST",
+    headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    timeoutMs: 12000,
+  });
+}
+
+function applyNginxStatus(res) {
+  if (!res || typeof res !== "object") return;
+  if (res.mode === "proxy" || res.mode === "static") state.nginx.mode = res.mode;
+  if (res.listenPort != null) state.nginx.listenPort = String(res.listenPort);
+  if (typeof res.lanAccess === "boolean") state.nginx.lanAccess = res.lanAccess;
+  if (res.upstreamHost) state.nginx.upstreamHost = String(res.upstreamHost);
+  if (res.upstreamPort != null) state.nginx.upstreamPort = String(res.upstreamPort);
+  if (typeof res.useCustomConfig === "boolean") state.nginx.useCustomConfig = res.useCustomConfig;
+  if (typeof res.config === "string") state.nginx.config = res.config;
+  state.nginx.synced = true;
+}
+
+async function loadNginxStatus(silent = true) {
+  if (state.nginx.loading || !state.online) return;
+  try {
+    const res = await nginxPost({ action: "status" });
+    applyNginxStatus(res);
+    if (!silent) render();
+    else if (state.view === "runtimes") render();
+  } catch (err) {
+    if (!silent) {
+      state.nginx.error = err.message || "Could not read Nginx status.";
+      render();
+    }
+  }
+}
+
+async function waitForNginxState(expectedRunning, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 400));
+    try {
+      const res = await nginxPost({ action: "status" });
+      applyNginxStatus(res);
+      if (!!res.running === expectedRunning) return res;
+    } catch (_) {
+      // retry until deadline
+    }
+  }
+  return null;
+}
+
+async function runNginxAction(action) {
+  if (state.nginx.loading || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = `nginx:${action}`;
+  state.nginx.loading = true;
+  state.nginx.error = null;
+  state.nginx.message = null;
+  render();
+  try {
+    await nginxPost({ action });
+    const expectedRunning = action === "stop" ? false : true;
+    const settled = await waitForNginxState(expectedRunning);
+    await refresh(true);
+    if (expectedRunning && settled?.running) {
+      state.nginx.message = `Nginx is running on ${settled.endpoint || `127.0.0.1:${state.nginx.listenPort}`}.`;
+    } else if (!expectedRunning) {
+      state.nginx.message = "Nginx stopped.";
+    } else {
+      state.nginx.error = "Nginx did not reach running state yet. Check logs or run nginx -t.";
+    }
+  } catch (err) {
+    state.nginx.error = err.message || `Nginx ${action} failed.`;
+  } finally {
+    state.pendingAction = null;
+    state.nginx.loading = false;
+    render();
+  }
+}
+
+async function toggleNginxConfig() {
+  if (state.nginx.loading) return;
+  if (state.nginx.showConfig) {
+    state.nginx.showConfig = false;
+    render();
+    return;
+  }
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.nginx.loading = true;
+  state.nginx.error = null;
+  render();
+  try {
+    const res = await nginxPost({ action: "config" });
+    applyNginxStatus(res);
+    state.nginx.showConfig = true;
+  } catch (err) {
+    state.nginx.error = err.message || "Could not load nginx.conf.";
+  } finally {
+    state.nginx.loading = false;
+    render();
+  }
+}
+
+async function testNginxConfig() {
+  if (state.nginx.loading) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.nginx.loading = true;
+  state.nginx.error = null;
+  state.nginx.message = null;
+  render();
+  try {
+    const payload = { action: "test" };
+    if (state.nginx.showConfig && state.nginx.config != null && state.nginx.config.trim()) {
+      payload.config = state.nginx.config;
+    }
+    const res = await nginxPost(payload);
+    state.nginx.testOk = !!(res.valid ?? res.ok);
+    state.nginx.testOutput = res.output || (state.nginx.testOk ? "syntax is ok" : "Configuration test failed.");
+  } catch (err) {
+    state.nginx.testOk = false;
+    state.nginx.testOutput = err.message || "nginx -t failed.";
+  } finally {
+    state.nginx.loading = false;
+    render();
+  }
+}
+
+async function saveNginxSettings() {
+  if (state.nginx.loading || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  const listenPort = parseInt(String(state.nginx.listenPort || "").trim(), 10);
+  const upstreamPort = parseInt(String(state.nginx.upstreamPort || "").trim(), 10);
+  if (!Number.isFinite(listenPort) || listenPort < 1024 || listenPort > 65535) {
+    state.nginx.error = "Listen port must be between 1024 and 65535.";
+    render();
+    return;
+  }
+  if (state.nginx.mode === "proxy" && (!Number.isFinite(upstreamPort) || upstreamPort < 1 || upstreamPort > 65535)) {
+    state.nginx.error = "Upstream port must be between 1 and 65535.";
+    render();
+    return;
+  }
+  state.pendingAction = "nginx:savesettings";
+  state.nginx.loading = true;
+  state.nginx.error = null;
+  state.nginx.message = null;
+  render();
+  try {
+    const res = await nginxPost({
+      action: "savesettings",
+      mode: state.nginx.mode,
+      listenPort,
+      lanAccess: !!state.nginx.lanAccess,
+      upstreamHost: state.nginx.upstreamHost || "127.0.0.1",
+      upstreamPort: Number.isFinite(upstreamPort) ? upstreamPort : 8787,
+    });
+    applyNginxStatus(res);
+    state.nginx.testOk = true;
+    state.nginx.testOutput = res.testOutput || null;
+    state.nginx.message = res.message || "Saved Nginx settings.";
+    await refresh(true);
+  } catch (err) {
+    state.nginx.error = err.message || "Could not save Nginx settings.";
+  } finally {
+    state.pendingAction = null;
+    state.nginx.loading = false;
+    render();
+  }
+}
+
+async function saveNginxConfig() {
+  if (state.nginx.loading || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  const draft = state.nginx.config || "";
+  if (!draft.trim()) {
+    state.nginx.error = "nginx.conf cannot be empty.";
+    render();
+    return;
+  }
+  state.pendingAction = "nginx:saveconfig";
+  state.nginx.loading = true;
+  state.nginx.error = null;
+  state.nginx.message = null;
+  render();
+  try {
+    const res = await nginxPost({ action: "saveconfig", config: draft });
+    applyNginxStatus(res);
+    state.nginx.testOk = true;
+    state.nginx.testOutput = res.testOutput || null;
+    state.nginx.message = res.message || "Validated and saved custom nginx.conf.";
+    await refresh(true);
+  } catch (err) {
+    state.nginx.testOk = false;
+    state.nginx.error = err.message || "Custom nginx.conf validation failed.";
+  } finally {
+    state.pendingAction = null;
+    state.nginx.loading = false;
+    render();
+  }
+}
+
+async function resetNginxConfig() {
+  if (state.nginx.loading || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = "nginx:resetconfig";
+  state.nginx.loading = true;
+  state.nginx.error = null;
+  state.nginx.message = null;
+  render();
+  try {
+    const res = await nginxPost({ action: "resetconfig" });
+    applyNginxStatus(res);
+    state.nginx.message = res.message || "Reset nginx.conf to Linkora default.";
+    await refresh(true);
+  } catch (err) {
+    state.nginx.error = err.message || "Could not reset nginx.conf.";
+  } finally {
+    state.pendingAction = null;
+    state.nginx.loading = false;
+    render();
+  }
+}
+
+async function loadNginxLogs() {
+  if (state.nginx.loading) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.nginx.loading = true;
+  state.nginx.error = null;
+  render();
+  try {
+    const res = await nginxPost({ action: "logs" });
+    state.nginx.logs = Array.isArray(res.lines) ? res.lines.join("\n") : "";
+  } catch (err) {
+    state.nginx.error = err.message || "Could not load Nginx logs.";
+  } finally {
+    state.nginx.loading = false;
     render();
   }
 }
@@ -3608,6 +3926,20 @@ view.addEventListener("click", event => {
   if (valkeyRunCmd) { runValkeyCommand(); return; }
   const valkeyLogs = event.target.closest("[data-valkey-logs]");
   if (valkeyLogs) { loadValkeyLogs(); return; }
+  const nginxAction = event.target.closest("[data-nginx-action]");
+  if (nginxAction) { runNginxAction(nginxAction.dataset.nginxAction); return; }
+  const nginxSaveSettings = event.target.closest("[data-nginx-save-settings]");
+  if (nginxSaveSettings) { saveNginxSettings(); return; }
+  const nginxTest = event.target.closest("[data-nginx-test]");
+  if (nginxTest) { testNginxConfig(); return; }
+  const nginxToggleConfig = event.target.closest("[data-nginx-toggle-config]");
+  if (nginxToggleConfig) { toggleNginxConfig(); return; }
+  const nginxSaveConfig = event.target.closest("[data-nginx-save-config]");
+  if (nginxSaveConfig) { saveNginxConfig(); return; }
+  const nginxResetConfig = event.target.closest("[data-nginx-reset-config]");
+  if (nginxResetConfig) { resetNginxConfig(); return; }
+  const nginxLogs = event.target.closest("[data-nginx-logs]");
+  if (nginxLogs) { loadNginxLogs(); return; }
   const v2RunArtifact = event.target.closest("[data-v2-run-artifact]");
   if (v2RunArtifact) {
     runV2StoredArtifact(v2RunArtifact.dataset.v2Pkg, v2RunArtifact.dataset.v2RunArtifact);
@@ -3794,6 +4126,18 @@ view.addEventListener("input", event => {
     state.valkey.cmd = event.target.value;
     return;
   }
+  if (event.target.matches("[data-nginx-listen-port]")) {
+    state.nginx.listenPort = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-nginx-upstream-port]")) {
+    state.nginx.upstreamPort = event.target.value;
+    return;
+  }
+  if (event.target.matches("[data-nginx-config]")) {
+    state.nginx.config = event.target.value;
+    return;
+  }
   if (event.target.matches("[data-v2-args-pkg]")) {
     state.v2.argsByPkg[event.target.dataset.v2ArgsPkg] = event.target.value;
     return;
@@ -3818,6 +4162,15 @@ view.addEventListener("change", event => {
     render();
     return;
   }
+  if (event.target.matches("[data-nginx-mode]")) {
+    state.nginx.mode = event.target.value === "static" ? "static" : "proxy";
+    render();
+    return;
+  }
+  if (event.target.matches("[data-nginx-lan]")) {
+    state.nginx.lanAccess = !!event.target.checked;
+    return;
+  }
   if (event.target.matches("[data-logs-source]")) {
     state.logsUi.source = event.target.value || "all";
     render();
@@ -3826,6 +4179,10 @@ view.addEventListener("change", event => {
 document.querySelector("#refresh").addEventListener("click", async () => {
   await refresh(false);
   if (!state.panelAuth.authenticated) return;
+  if (state.view === "runtimes") {
+    const ng = (state.data.runtimes?.runtimes || []).find(r => r.id === "nginx" && r.installState === "installed");
+    if (ng) await loadNginxStatus(true);
+  }
   if (state.view === "project") {
     if (state.projectKind && state.projectKind.startsWith("v2:")) {
       await loadV2ProjectDetails(state.projectKind.slice(3), true);
@@ -3978,6 +4335,10 @@ function applyRoute() {
     } else {
       loadPublishing();
     }
+  }
+  if (state.view === "runtimes" && !state.nginx.synced) {
+    const ng = (state.data.runtimes?.runtimes || []).find(r => r.id === "nginx" && r.installState === "installed");
+    if (ng) loadNginxStatus(true);
   }
   if (state.view === "database") {
     if (state.databaseEngine === "sqlite") loadSqliteDatabases(true);
