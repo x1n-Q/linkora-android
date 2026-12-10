@@ -189,6 +189,7 @@ private enum class CleanRoute {
     DatabaseExplorer,
     SqliteExplorer,
     ValkeyExplorer,
+    NginxControl,
 }
 
 private enum class MainDestination {
@@ -227,6 +228,8 @@ fun LinkoraApp(
     mariaDbRuntimeState: MariaDbRuntimeState,
     valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState = top.linkora.mobile.valkey.ValkeyRuntimeState(),
     valkeyExplorerState: top.linkora.mobile.valkey.ValkeyExplorerState = top.linkora.mobile.valkey.ValkeyExplorerState(),
+    nginxRuntimeState: top.linkora.mobile.nginx.NginxRuntimeState = top.linkora.mobile.nginx.NginxRuntimeState(),
+    nginxControlState: top.linkora.mobile.nginx.NginxControlUiState = top.linkora.mobile.nginx.NginxControlUiState(),
     databaseExplorerState: DatabaseExplorerState,
     sqliteExplorerState: SqliteExplorerState,
     runtimePackState: RuntimePackUiState,
@@ -270,6 +273,15 @@ fun LinkoraApp(
     onDeleteValkeyKey: (String) -> Unit = {},
     onUpdateValkeyCommand: (String) -> Unit = {},
     onRunValkeyCommand: (String?) -> Unit = {},
+    onStartNginx: () -> Unit = {},
+    onRestartNginx: () -> Unit = {},
+    onStopNginx: () -> Unit = {},
+    onRefreshNginx: () -> Unit = {},
+    onUpdateNginxSettings: (top.linkora.mobile.nginx.NginxSettings) -> Unit = {},
+    onUpdateNginxConfigDraft: (String) -> Unit = {},
+    onTestNginxConfig: () -> Unit = {},
+    onSaveNginxCustomConfig: () -> Unit = {},
+    onResetNginxDefaultConfig: () -> Unit = {},
     onDownloadRuntime: (String) -> Unit,
     onCancelRuntimeDownload: (String) -> Unit,
     onInstallRuntime: (String) -> Unit,
@@ -439,6 +451,7 @@ fun LinkoraApp(
             CleanRoute.DatabaseExplorer -> route = explorerReturnRoute
             CleanRoute.SqliteExplorer -> route = explorerReturnRoute
             CleanRoute.ValkeyExplorer -> route = explorerReturnRoute
+            CleanRoute.NginxControl -> route = returnRoute
         }
     }
 
@@ -464,6 +477,7 @@ fun LinkoraApp(
                         if (phpRuntimeState.isRunning) add("php")
                         if (mariaDbRuntimeState.isRunning) add("mariadb")
                         if (valkeyRuntimeState.isRunning) add("valkey")
+                        if (nginxRuntimeState.isRunning) add("nginx")
                         if (connectorState is TunnelConnectorState.Running) add("connector")
                     },
                     discoveredProviders = (marketplaceState as? MarketplaceUiState.Ready)
@@ -599,6 +613,23 @@ fun LinkoraApp(
                 )
             }
 
+            CleanRoute.NginxControl -> {
+                top.linkora.mobile.ui.nginx.NginxControlScreen(
+                    runtimeState = nginxRuntimeState,
+                    controlState = nginxControlState,
+                    onBack = { route = returnRoute },
+                    onRefresh = onRefreshNginx,
+                    onStart = onStartNginx,
+                    onRestart = onRestartNginx,
+                    onStop = onStopNginx,
+                    onUpdateSettings = onUpdateNginxSettings,
+                    onUpdateConfigDraft = onUpdateNginxConfigDraft,
+                    onTestConfig = onTestNginxConfig,
+                    onSaveCustomConfig = onSaveNginxCustomConfig,
+                    onResetDefaultConfig = onResetNginxDefaultConfig,
+                )
+            }
+
             CleanRoute.SqliteExplorer -> {
                 SqliteExplorerScreen(
                     state = sqliteExplorerState,
@@ -709,6 +740,7 @@ fun LinkoraApp(
                                 phpRuntimeState = phpRuntimeState,
                                 mariaDbRuntimeState = mariaDbRuntimeState,
                                 valkeyRuntimeState = valkeyRuntimeState,
+                                nginxRuntimeState = nginxRuntimeState,
                                 runtimePackState = runtimePackState,
                                 localNetworkUrl = localNetworkUrl,
                                 serverManagementAvailable = serverManagementAvailable,
@@ -749,6 +781,14 @@ fun LinkoraApp(
                                 },
                                 onToggleValkey = { enable ->
                                     if (enable) onStartValkey() else onStopValkey()
+                                },
+                                onToggleNginx = { enable ->
+                                    if (enable) onStartNginx() else onStopNginx()
+                                },
+                                onOpenNginx = {
+                                    returnRoute = CleanRoute.Main
+                                    onRefreshNginx()
+                                    route = CleanRoute.NginxControl
                                 },
                                 onOpenDatabases = { openDatabaseHub(CleanRoute.Main) },
                                 onOpenExternalDatabaseProvider = { provider ->
@@ -839,6 +879,7 @@ fun LinkoraApp(
                                 phpRuntimeState = phpRuntimeState,
                                 mariaDbRuntimeState = mariaDbRuntimeState,
                                 valkeyRuntimeState = valkeyRuntimeState,
+                                nginxRuntimeState = nginxRuntimeState,
                                 connectorState = connectorState,
                                 runtimePackState = runtimePackState,
                                 pcControlState = pcControlState,
@@ -1359,6 +1400,7 @@ private fun CleanProjectsScreen(
     phpRuntimeState: PhpRuntimeState,
     mariaDbRuntimeState: MariaDbRuntimeState,
     valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState = top.linkora.mobile.valkey.ValkeyRuntimeState(),
+    nginxRuntimeState: top.linkora.mobile.nginx.NginxRuntimeState = top.linkora.mobile.nginx.NginxRuntimeState(),
     runtimePackState: RuntimePackUiState,
     localNetworkUrl: String?,
     serverManagementAvailable: Boolean,
@@ -1374,6 +1416,8 @@ private fun CleanProjectsScreen(
     onStopProject: () -> Unit,
     onToggleMariaDb: (Boolean) -> Unit,
     onToggleValkey: (Boolean) -> Unit = {},
+    onToggleNginx: (Boolean) -> Unit = {},
+    onOpenNginx: () -> Unit = {},
     onOpenDatabases: () -> Unit,
     onOpenExternalDatabaseProvider: (top.linkora.mobile.database.DatabaseProviderCard) -> Unit,
     onOpenV2Runtime: (top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider) -> Unit,
@@ -1420,6 +1464,7 @@ private fun CleanProjectsScreen(
     val mariaDbHost = mariaDbRuntimeState.credentials?.host ?: "127.0.0.1"
     val mariaDbPort = mariaDbRuntimeState.credentials?.port ?: 3307
     val valkeyReady = runtimePackState.valkey.state == RuntimePackState.Ready
+    val nginxReady = runtimePackState.nginx.state == RuntimePackState.Ready
     val dynamicDbProviders = databaseHubSnapshot.readyProviders.filter { provider ->
         provider.id != DatabaseProviderHub.PROVIDER_SQLITE &&
             provider.id != DatabaseProviderHub.PROVIDER_MARIADB &&
@@ -1428,7 +1473,7 @@ private fun CleanProjectsScreen(
     val dynamicDbPackages = dynamicDbProviders.map { it.packageName }.toSet()
     val standaloneV2Runtimes = discoveredV2Runtimes.filter { it.packageName !in dynamicDbPackages }
     val dbCapable = databaseHubSnapshot.readyProviders.isNotEmpty()
-    val hasServices = serverManagementAvailable || mariaDbReady || valkeyReady || dynamicDbProviders.isNotEmpty()
+    val hasServices = serverManagementAvailable || mariaDbReady || valkeyReady || nginxReady || dynamicDbProviders.isNotEmpty()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1542,7 +1587,7 @@ private fun CleanProjectsScreen(
                             checked = pcControlState.enabled,
                             onCheckedChange = onSetPcControlEnabled,
                             onClick = onOpenPcControl,
-                            last = !mariaDbReady && !valkeyReady && dynamicDbProviders.isEmpty(),
+                            last = !mariaDbReady && !valkeyReady && !nginxReady && dynamicDbProviders.isEmpty(),
                         )
                     }
                     if (mariaDbReady) {
@@ -1553,7 +1598,7 @@ private fun CleanProjectsScreen(
                             checked = mariaDbRuntimeState.isRunning,
                             onCheckedChange = onToggleMariaDb,
                             onClick = onOpenDatabases,
-                            last = !valkeyReady && dynamicDbProviders.isEmpty(),
+                            last = !valkeyReady && !nginxReady && dynamicDbProviders.isEmpty(),
                         )
                     }
                     if (valkeyReady) {
@@ -1564,6 +1609,17 @@ private fun CleanProjectsScreen(
                             checked = valkeyRuntimeState.isRunning,
                             onCheckedChange = onToggleValkey,
                             onClick = onOpenDatabases,
+                            last = !nginxReady && dynamicDbProviders.isEmpty(),
+                        )
+                    }
+                    if (nginxReady) {
+                        CleanServiceToggleRow(
+                            icon = Icons.Rounded.Public,
+                            title = "Nginx 1.30",
+                            subtitle = if (nginxRuntimeState.isRunning) "${nginxRuntimeState.endpoint} · Running" else "Stopped",
+                            checked = nginxRuntimeState.isRunning,
+                            onCheckedChange = onToggleNginx,
+                            onClick = onOpenNginx,
                             last = dynamicDbProviders.isEmpty(),
                         )
                     }
@@ -2159,6 +2215,7 @@ private fun CleanProjectListScreen(
     phpRuntimeState: PhpRuntimeState,
     mariaDbRuntimeState: MariaDbRuntimeState,
     valkeyRuntimeState: top.linkora.mobile.valkey.ValkeyRuntimeState = top.linkora.mobile.valkey.ValkeyRuntimeState(),
+    nginxRuntimeState: top.linkora.mobile.nginx.NginxRuntimeState = top.linkora.mobile.nginx.NginxRuntimeState(),
     connectorState: TunnelConnectorState,
     runtimePackState: RuntimePackUiState,
     pcControlState: PcControlUiState,
@@ -2192,10 +2249,11 @@ private fun CleanProjectListScreen(
     }
     val showMariaDb = runtimePackState.mariaDb.state == RuntimePackState.Ready || mariaDbRuntimeState.isRunning
     val showValkey = runtimePackState.valkey.state == RuntimePackState.Ready || valkeyRuntimeState.isRunning
+    val showNginx = runtimePackState.nginx.state == RuntimePackState.Ready || nginxRuntimeState.isRunning
     val showConnector = runtimePackState.connector.state == RuntimePackState.Ready || connectorState !is TunnelConnectorState.Stopped
     val showPanel = runtimePackState.modules.hasReadyModule(KnownLinkoraModules.SERVER_MANAGEMENT) &&
         (pcControlState.enabled || pcControlState.transportState == "listening")
-    val hasDaemons = showMariaDb || showValkey || showConnector || showPanel
+    val hasDaemons = showMariaDb || showValkey || showNginx || showConnector || showPanel
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2447,6 +2505,16 @@ private fun CleanProjectListScreen(
                             message = if (valkeyRuntimeState.isRunning) valkeyRuntimeState.endpoint else "Stopped",
                             status = if (valkeyRuntimeState.isRunning) "Running" else "Stopped",
                             active = valkeyRuntimeState.isRunning,
+                            last = !showNginx && !showConnector && !showPanel,
+                        )
+                    }
+                    if (showNginx) {
+                        CleanActivityRow(
+                            icon = Icons.Rounded.Public,
+                            title = "Nginx",
+                            message = if (nginxRuntimeState.isRunning) nginxRuntimeState.endpoint else "Stopped",
+                            status = if (nginxRuntimeState.isRunning) "Running" else "Stopped",
+                            active = nginxRuntimeState.isRunning,
                             last = !showConnector && !showPanel,
                         )
                     }
@@ -4149,6 +4217,7 @@ private fun RuntimeManagerScreen(
         packState.mariaDb to downloadState["mariadb"],
         packState.sqlite to downloadState["sqlite"],
         packState.valkey to downloadState["valkey"],
+        packState.nginx to downloadState["nginx"],
         packState.connector to downloadState["connector"],
     )
     val installedCount = runtimes.count { it.first.state == RuntimePackState.Ready }
@@ -5123,6 +5192,7 @@ private fun runtimeTitle(runtimeId: String): String = when (runtimeId) {
     "mariadb" -> "MariaDB"
     "sqlite" -> "SQLite"
     "valkey" -> "Valkey"
+    "nginx" -> "Nginx"
     "connector" -> "Public connector"
     else -> "Runtime"
 }
@@ -5133,6 +5203,7 @@ private fun runtimeIcon(runtimeId: String): ImageVector = when (runtimeId) {
     "mariadb" -> Icons.Rounded.Storage
     "sqlite" -> Icons.Rounded.Storage
     "valkey" -> Icons.Rounded.Storage
+    "nginx" -> Icons.Rounded.Public
     "connector" -> Icons.Rounded.Cloud
     else -> Icons.Rounded.Code
 }
@@ -5143,6 +5214,7 @@ private fun runtimePurpose(runtimeId: String): String = when (runtimeId) {
     "mariadb" -> "MySQL-compatible database"
     "sqlite" -> "Project-local SQLite databases"
     "valkey" -> "Redis-compatible in-memory cache"
+    "nginx" -> "Reverse proxy and static HTTP server"
     "connector" -> "Public domain connection"
     else -> "Optional project runtime"
 }
