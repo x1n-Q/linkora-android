@@ -261,6 +261,7 @@ class PcControlLanListener(
             "/api/database/stop" to PcControlPaths.DATABASE_STOP,
             "/api/v2/runtime/action" to PcControlPaths.PANEL_V2_RUNTIME_ACTION,
             "/api/valkey/action" to PcControlPaths.PANEL_VALKEY_ACTION,
+            "/api/nginx/action" to PcControlPaths.PANEL_NGINX_ACTION,
         )
 
         internal fun panelRoute(path: String): String? = PANEL_ROUTES[path]
