@@ -11,8 +11,8 @@ android {
         applicationId = "top.linkora.extension.pccontrol"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.8.1"
+        versionCode = 4
+        versionName = "0.9.0"
 
         testInstrumentationRunner = "top.linkora.extension.pccontrol.probe.PcControlHandshakeInstrumentation"
         buildConfigField("String", "PC_CONTROL_BROKER_ACTION", "\"top.linkora.pccontrol.BROKER\"")
