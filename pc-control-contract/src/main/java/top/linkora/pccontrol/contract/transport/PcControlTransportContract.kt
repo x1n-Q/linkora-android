@@ -113,6 +113,7 @@ object PcControlPaths {
     const val PANEL_V2_RUNTIME_ACTION = "/v1/panel/v2/runtime/action"
     const val PANEL_VALKEY_ACTION = "/v1/panel/valkey/action"
     const val PANEL_NGINX_ACTION = "/v1/panel/nginx/action"
+    const val PANEL_MODULAR_ACTION = "/v1/panel/modular/action"
 
     val PANEL_POST = setOf(
         PANEL_AUTH_PAIR,
@@ -138,6 +139,7 @@ object PcControlPaths {
         PANEL_V2_RUNTIME_ACTION,
         PANEL_VALKEY_ACTION,
         PANEL_NGINX_ACTION,
+        PANEL_MODULAR_ACTION,
     )
 
     val PANEL_ALL = PANEL_POST + setOf(

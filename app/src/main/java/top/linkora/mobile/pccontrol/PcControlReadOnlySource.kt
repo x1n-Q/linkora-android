@@ -33,6 +33,7 @@ import top.linkora.pccontrol.contract.transport.PcControlLogTail
 import top.linkora.pccontrol.contract.transport.PcControlOverview
 import top.linkora.pccontrol.contract.transport.PcControlPairedClientInfo
 import top.linkora.pccontrol.contract.transport.PcControlPhoneSettings
+import top.linkora.pccontrol.contract.transport.PcControlPortBinding
 import top.linkora.pccontrol.contract.transport.PcControlProject
 import top.linkora.pccontrol.contract.transport.PcControlProjects
 import top.linkora.pccontrol.contract.transport.PcControlRuntime
@@ -297,6 +298,34 @@ class PcControlReadOnlySource(
             ),
         ) + runCatching { v2RuntimeBridge.discoverRuntimeStatuses() }.getOrDefault(emptyList())
 
+        val modularManager = top.linkora.mobile.platform.GenericRuntimeHolder.get(appContext).apply {
+            refreshDiscovery()
+        }
+        val modularInstances = modularManager.runtimes.value.values.toList()
+        val modularRuntimes = modularInstances.map { inst ->
+            val desc = inst.runtime.descriptor
+            val st = inst.status
+            val isRunning = st.state == top.linkora.module.contract.GenericRuntimeState.Running ||
+                st.state == top.linkora.module.contract.GenericRuntimeState.Starting
+            PcControlRuntime(
+                id = desc.id,
+                displayName = desc.name,
+                installState = "installed",
+                version = desc.version,
+                packageName = inst.runtime.packageName,
+                phase = st.state.wireValue.replaceFirstChar { it.uppercase() },
+                message = st.message.ifBlank { desc.summary ?: "${desc.name} ${desc.version} (Modular v3)" },
+                running = isRunning,
+                uptimeSeconds = st.uptimeMs?.let { it / 1_000L },
+                memoryMb = st.memoryMb?.toLong(),
+                port = st.port,
+                protocol = 3,
+                capabilities = desc.provides,
+            )
+        }
+
+        val runtimesWithModular = runtimes + modularRuntimes
+
         val logs = buildList {
             ProjectServerService.logs.value.forEach { add(PcControlLogLine("static", it)) }
             node.logs.forEach { add(PcControlLogLine("node", it)) }
@@ -305,8 +334,28 @@ class PcControlReadOnlySource(
             valkey.logs.forEach { add(PcControlLogLine("valkey", it)) }
             nginx.logs.forEach { add(PcControlLogLine("nginx", it)) }
             TunnelConnectorStatus.logs.value.forEach { add(PcControlLogLine("connector", it)) }
+            modularInstances.forEach { inst ->
+                val src = inst.runtime.descriptor.id
+                inst.logs.takeLast(80).forEach { line -> add(PcControlLogLine(src, line)) }
+            }
         }
         val boundedLogs = logs.takeLast(PcControlTransport.MAX_LOG_LINES * 2)
+
+        val extraModularPorts = modularInstances.mapNotNull { inst ->
+            val port = inst.status.port ?: return@mapNotNull null
+            val isRunning = inst.status.state == top.linkora.module.contract.GenericRuntimeState.Running
+            if (!isRunning) return@mapNotNull null
+            val bindHost = inst.status.bindHost ?: "127.0.0.1"
+            PcControlPortBinding(
+                port = port,
+                protocol = "TCP/HTTP",
+                service = inst.runtime.descriptor.id,
+                bindHost = bindHost,
+                listening = true,
+                scope = if (bindHost == "0.0.0.0") "lan" else "loopback",
+            )
+        }
+        val networkWithModular = network.copy(ports = network.ports + extraModularPorts)
 
         val dbInitialized = File(
             appContext.filesDir,
@@ -376,14 +425,14 @@ class PcControlReadOnlySource(
         return PcControlSnapshot(
             generatedAtEpochMs = nowMs,
             projects = projects,
-            runtimes = runtimes,
+            runtimes = runtimesWithModular,
             logs = PcControlLogTail(boundedLogs, boundedLogs.size, boundedLogs.size < logs.size),
             database = databaseInfo,
             overview = overview,
             processes = processes,
             processesScopeNote = PcControlSnapshot.DEFAULT_PROCESS_SCOPE_NOTE,
             storage = storage,
-            network = network,
+            network = networkWithModular,
             events = store.recentAudit(PcControlTransport.MAX_EVENTS),
             devices = devices,
             settings = settings,

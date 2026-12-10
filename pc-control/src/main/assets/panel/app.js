@@ -108,6 +108,15 @@ const state = {
     error: null,
     message: null,
   },
+  modular: {
+    synced: false,
+    listById: {},
+    draftsById: {},
+    logsById: {},
+    busyId: null,
+    errorById: {},
+    messageById: {},
+  },
 };
 const view = document.querySelector("#view");
 const notice = document.querySelector("#notice");
@@ -453,7 +462,7 @@ async function refresh(showLoading = false) {
       }
       // File inputs and live search/SQL fields cannot be restored mid-typing.
       const editingField = document.activeElement?.matches?.(
-        "[data-sqlite-sql], [data-sqlite-new-name], [data-sqlite-search], [data-pg-sql], [data-valkey-search], [data-valkey-key], [data-valkey-value], [data-valkey-ttl], [data-valkey-cmd], [data-nginx-listen-port], [data-nginx-upstream-port], [data-nginx-config], [data-database-search], [data-projects-search], [data-runtimes-search], [data-logs-search], [data-v2-args-pkg]",
+        "[data-sqlite-sql], [data-sqlite-new-name], [data-sqlite-search], [data-pg-sql], [data-valkey-search], [data-valkey-key], [data-valkey-value], [data-valkey-ttl], [data-valkey-cmd], [data-nginx-listen-port], [data-nginx-upstream-port], [data-nginx-config], [data-v3-setting-key], [data-database-search], [data-projects-search], [data-runtimes-search], [data-logs-search], [data-v2-args-pkg]",
       );
       if (!stale && !state.databaseImporting && !state.sqlite.importing && !editingField && (state.view !== "projects" || !state.uploadDraft)) render();
     } else {
@@ -468,6 +477,10 @@ async function refresh(showLoading = false) {
     }
   } finally {
     state.loading = false;
+    if (state.panelAuth.authenticated && state.view === "runtimes" && !state.modular.synced) {
+      const hasV3 = (state.data.runtimes?.runtimes || []).some(r => r.protocol === 3 && r.installState !== "not_installed");
+      if (hasV3) queueMicrotask(() => loadModularCatalog(true));
+    }
     if (state.panelAuth.authenticated && state.view === "database") {
       if (state.databaseEngine === "mariadb" && state.data.database?.running && !state.databaseTables && !state.databaseLoading) {
         queueMicrotask(() => loadDatabaseTables());
@@ -1907,10 +1920,12 @@ function renderProject() {
 }
 function renderRuntimes() {
   const allRuntimes = state.data.runtimes?.runtimes || [];
-  const coreRuntimes = allRuntimes.filter(r => r.protocol !== 2 && r.installState !== "not_installed");
+  const coreRuntimes = allRuntimes.filter(r => r.protocol !== 2 && r.protocol !== 3 && r.installState !== "not_installed");
+  const v3List = allRuntimes.filter(r => r.protocol === 3 && r.installState !== "not_installed");
   const v2List = installedV2Runtimes();
   const q = (state.runtimesUi.search || "").trim().toLowerCase();
   const filteredCore = coreRuntimes.filter(r => !q || `${r.displayName} ${r.id} ${r.version || ""}`.toLowerCase().includes(q));
+  const filteredV3 = v3List.filter(r => !q || `${r.displayName} ${r.id} ${r.packageName || ""} ${r.version || ""} modular`.toLowerCase().includes(q));
   const filteredV2 = v2List.filter(r => !q || `${r.displayName} ${r.packageName || ""} ${r.version || ""}`.toLowerCase().includes(q));
 
   const coreRows = filteredCore.map(r => {
@@ -1994,6 +2009,100 @@ function renderRuntimes() {
       </div>
     </details>`;
   });
+  const v3Rows = filteredV3.map(r => {
+    const id = r.id;
+    const key = `v3:${id}`;
+    const detail = state.modular.listById[id] || null;
+    const busy = state.modular.busyId === id || !!detail?.busy;
+    const err = state.modular.errorById[id] || detail?.lastError || null;
+    const msg = state.modular.messageById[id] || detail?.lastActionMessage || null;
+    const logs = state.modular.logsById[id];
+    const running = detail ? !!detail.running : !!r.running;
+    const port = detail?.port ?? r.port;
+    const memMb = detail?.memoryMb ?? r.memoryMb;
+    const trustLabel = detail?.trustLabel || "Modular v3";
+    const statusMessage = detail?.message || r.message || (running ? "Running" : "Stopped");
+    const st = normalizeRuntimeState({ ...r, running, phase: detail?.state || r.phase }, "Ready");
+    const isOpen = state.runtimesUi.expanded[key] != null ? !!state.runtimesUi.expanded[key] : (logs != null || !!err);
+    const meta = [
+      r.version ? `v${String(r.version).replace(/^v/, "")}` : null,
+      "Modular v3",
+      detail?.trustLabel || null,
+      port ? `:${port}` : null,
+      memMb != null ? `${memMb} MB` : null,
+    ].filter(Boolean).join(" · ");
+    const primaryAction = running
+      ? `<button class="button danger" type="button" data-v3-action="stop" data-v3-id="${esc(id)}" ${busy ? "disabled" : ""}>Stop</button>`
+      : `<button class="button" type="button" data-v3-action="start" data-v3-id="${esc(id)}" ${busy ? "disabled" : ""}>Start</button>`;
+
+    const spec = Array.isArray(detail?.settingsSpec) ? detail.settingsSpec : [];
+    const savedVals = detail?.settingsValues || {};
+    const draftVals = state.modular.draftsById[id] || {};
+    let settingsHtml = "";
+    if (spec.length) {
+      const fields = spec.map(s => {
+        const val = draftVals[s.key] != null ? String(draftVals[s.key]) : (savedVals[s.key] != null ? String(savedVals[s.key]) : (s.default != null ? String(s.default) : ""));
+        if (s.type === "choice" && Array.isArray(s.options) && s.options.length) {
+          const opts = s.options.map(opt => `<option value="${esc(opt)}" ${val === opt ? "selected" : ""}>${esc(opt)}</option>`).join("");
+          return `<label class="field">${esc(s.label)}<select data-v3-setting-id="${esc(id)}" data-v3-setting-key="${esc(s.key)}" ${busy ? "disabled" : ""}>${opts}</select></label>`;
+        }
+        if (s.type === "bool") {
+          const checked = val === "true" || val === "1";
+          return `<label class="console-follow" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px;">
+            <input type="checkbox" data-v3-setting-id="${esc(id)}" data-v3-setting-key="${esc(s.key)}" data-v3-setting-type="bool" ${checked ? "checked" : ""} ${busy ? "disabled" : ""} style="width:16px;height:16px;margin:0;">
+            <span>${esc(s.label)}</span>
+          </label>`;
+        }
+        if (s.type === "env") {
+          return `<label class="field">${esc(s.label)}<textarea class="sqlite-sql-input" rows="3" data-v3-setting-id="${esc(id)}" data-v3-setting-key="${esc(s.key)}" ${busy ? "disabled" : ""}>${esc(val)}</textarea></label>`;
+        }
+        const inputType = s.type === "int" ? "number" : (s.type === "secret" ? "password" : "text");
+        const bounds = `${s.min != null ? ` min="${esc(s.min)}"` : ""}${s.max != null ? ` max="${esc(s.max)}"` : ""}`;
+        return `<label class="field">${esc(s.label)}<input type="${inputType}"${bounds} value="${esc(val)}" data-v3-setting-id="${esc(id)}" data-v3-setting-key="${esc(s.key)}" ${busy ? "disabled" : ""}></label>`;
+      }).join("");
+      settingsHtml = `<div class="sqlite-toolbar" style="margin-top:10px;">${fields}</div>`;
+    }
+
+    const customActions = Array.isArray(detail?.actions) ? detail.actions : [];
+    const customActionButtons = customActions.map(a =>
+      `<button class="button secondary" type="button" data-v3-invoke-id="${esc(id)}" data-v3-invoke-action="${esc(a.id)}" ${busy ? "disabled" : ""}>${esc(a.label)}</button>`
+    ).join("");
+    const saveButton = spec.length
+      ? `<button class="button secondary" type="button" data-v3-save-settings="${esc(id)}" ${busy ? "disabled" : ""}>Save settings</button>`
+      : "";
+    const banner = err
+      ? `<div class="notice error sqlite-inline-notice">${esc(err)}</div>`
+      : msg ? `<div class="notice sqlite-inline-notice">${esc(msg)}</div>` : "";
+    const logBlock = logs != null
+      ? `<pre class="log project-log" style="margin-top:10px;">${esc(logs || "No logs yet.")}</pre>`
+      : "";
+
+    return `<details class="runtime-row" data-runtime-key="${esc(key)}" ${isOpen ? "open" : ""}>
+      <summary>
+        <div class="runtime-row-main">
+          <div class="runtime-row-title"><strong>${esc(r.displayName)}</strong><small>${esc(meta)}</small></div>
+        </div>
+        <div class="runtime-row-controls">${badge(st.label, st.online)}${primaryAction}</div>
+      </summary>
+      <div class="runtime-row-body">
+        <dl class="facts">
+          <dt>Package</dt><dd><code>${esc(r.packageName || id)}</code></dd>
+          <dt>Trust</dt><dd>${esc(trustLabel)}</dd>
+          <dt>Status</dt><dd>${esc(statusMessage)}</dd>
+          <dt>Port</dt><dd>${esc(port || "--")}</dd>
+          <dt>Process RAM</dt><dd>${memMb == null ? "--" : `${esc(memMb)} MB`}</dd>
+        </dl>
+        ${settingsHtml}
+        <div class="action-row" style="margin-top:10px;">
+          <button class="button secondary" type="button" data-v3-action="restart" data-v3-id="${esc(id)}" ${busy || !running ? "disabled" : ""}>Restart</button>
+          ${saveButton}
+          ${customActionButtons}
+          <button class="button secondary" type="button" data-v3-logs="${esc(id)}" ${busy ? "disabled" : ""}>Logs</button>
+        </div>
+        ${banner}${logBlock}
+      </div>
+    </details>`;
+  });
   const v2Rows = filteredV2.map(r => {
     const pkg = r.packageName || "";
     const key = `v2:${pkg}`;
@@ -2042,8 +2151,8 @@ function renderRuntimes() {
       </div>
     </details>`;
   });
-  const totalInstalled = coreRuntimes.length + v2List.length;
-  const allRows = [...coreRows, ...v2Rows].join("");
+  const totalInstalled = coreRuntimes.length + v3List.length + v2List.length;
+  const allRows = [...coreRows, ...v3Rows, ...v2Rows].join("");
   const searchBar = totalInstalled
     ? `<div class="filter-bar"><input class="filter-search" type="search" placeholder="Search runtimes…" value="${esc(state.runtimesUi.search)}" data-runtimes-search></div>`
     : "";
@@ -2706,6 +2815,10 @@ function render() {
       "[data-nginx-test]",
       "[data-nginx-toggle-config]",
       "[data-nginx-logs]",
+      "[data-v3-action]",
+      "[data-v3-save-settings]",
+      "[data-v3-invoke-action]",
+      "[data-v3-logs]",
       "[data-sqlite-run]",
       "[data-sqlite-create]",
       "[data-database-import]",
@@ -2716,7 +2829,7 @@ function render() {
         el.disabled = true;
         el.setAttribute("aria-disabled", "true");
         el.title = "Reconnect to the phone to run actions";
-      } else if (state.pendingAction && el.matches("[data-action], [data-run-project], [data-activate-project], [data-valkey-action], [data-nginx-action], [data-nginx-save-settings], [data-nginx-save-config], [data-nginx-reset-config]")) {
+      } else if (state.pendingAction && el.matches("[data-action], [data-run-project], [data-activate-project], [data-valkey-action], [data-nginx-action], [data-nginx-save-settings], [data-nginx-save-config], [data-nginx-reset-config], [data-v3-action], [data-v3-save-settings], [data-v3-invoke-action]")) {
         el.disabled = true;
         el.setAttribute("aria-disabled", "true");
       }
@@ -3156,6 +3269,172 @@ async function loadNginxLogs() {
     state.nginx.error = err.message || "Could not load Nginx logs.";
   } finally {
     state.nginx.loading = false;
+    render();
+  }
+}
+
+async function modularPost(payload, timeoutMs = 15000) {
+  if (!state.online) throw new Error("Phone is disconnected. Click Reconnect first.");
+  return request("/api/modular/action", {
+    method: "POST",
+    headers: { "X-Linkora-Panel": "1", "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    timeoutMs,
+  });
+}
+
+function applyModularInstance(inst) {
+  if (!inst || !inst.id) return;
+  state.modular.listById[inst.id] = inst;
+  if (!state.modular.draftsById[inst.id]) {
+    state.modular.draftsById[inst.id] = { ...(inst.settingsValues || {}) };
+  }
+}
+
+async function loadModularCatalog(silent = true) {
+  if (!state.online) return;
+  try {
+    const res = await modularPost({ action: "list" }, 12000);
+    if (Array.isArray(res.runtimes)) {
+      res.runtimes.forEach(applyModularInstance);
+    }
+    state.modular.synced = true;
+    if (!silent || state.view === "runtimes") render();
+  } catch (err) {
+    if (!silent) {
+      showNotice(err.message || "Could not load modular runtimes.", true);
+    }
+  }
+}
+
+async function waitForModularState(runtimeId, expectedRunning, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await sleep(450);
+    try {
+      const res = await modularPost({ action: "status", runtimeId }, 8000);
+      applyModularInstance(res);
+      if (!!res.running === expectedRunning && res.state !== "starting" && res.state !== "stopping") {
+        return res;
+      }
+    } catch (_) {
+      // retry until deadline
+    }
+  }
+  return state.modular.listById[runtimeId] || null;
+}
+
+async function runModularAction(runtimeId, action) {
+  if (!runtimeId || state.modular.busyId || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = `v3:${action}:${runtimeId}`;
+  state.modular.busyId = runtimeId;
+  state.modular.errorById[runtimeId] = null;
+  state.modular.messageById[runtimeId] = null;
+  render();
+  try {
+    await modularPost({ action, runtimeId }, 15000);
+    const expectedRunning = action !== "stop";
+    const settled = await waitForModularState(runtimeId, expectedRunning);
+    await refresh(true);
+    await loadModularCatalog(true);
+    if (expectedRunning && settled?.running) {
+      const host = settled.bindHost || "127.0.0.1";
+      const suffix = settled.port ? ` on ${host}:${settled.port}` : "";
+      state.modular.messageById[runtimeId] = `${settled.name || runtimeId} is running${suffix}.`;
+    } else if (!expectedRunning) {
+      state.modular.messageById[runtimeId] = `${settled?.name || runtimeId} stopped.`;
+    } else if (settled?.lastError) {
+      state.modular.errorById[runtimeId] = settled.lastError;
+    } else {
+      state.modular.messageById[runtimeId] = settled?.message || `Completed ${action}.`;
+    }
+  } catch (err) {
+    state.modular.errorById[runtimeId] = err.message || `Modular action ${action} failed.`;
+  } finally {
+    state.pendingAction = null;
+    state.modular.busyId = null;
+    render();
+  }
+}
+
+async function saveModularSettings(runtimeId) {
+  if (!runtimeId || state.modular.busyId || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  const detail = state.modular.listById[runtimeId];
+  const spec = Array.isArray(detail?.settingsSpec) ? detail.settingsSpec : [];
+  const draft = state.modular.draftsById[runtimeId] || {};
+  const saved = detail?.settingsValues || {};
+  const settings = {};
+  spec.forEach(s => {
+    const val = draft[s.key] != null ? String(draft[s.key]) : (saved[s.key] != null ? String(saved[s.key]) : (s.default != null ? String(s.default) : ""));
+    settings[s.key] = val;
+  });
+  state.pendingAction = `v3:savesettings:${runtimeId}`;
+  state.modular.busyId = runtimeId;
+  state.modular.errorById[runtimeId] = null;
+  state.modular.messageById[runtimeId] = null;
+  render();
+  try {
+    const res = await modularPost({ action: "savesettings", runtimeId, settings }, 12000);
+    applyModularInstance(res);
+    state.modular.draftsById[runtimeId] = { ...(res.settingsValues || settings) };
+    state.modular.messageById[runtimeId] = res.message || "Settings saved.";
+    await refresh(true);
+  } catch (err) {
+    state.modular.errorById[runtimeId] = err.message || "Could not save settings.";
+  } finally {
+    state.pendingAction = null;
+    state.modular.busyId = null;
+    render();
+  }
+}
+
+async function invokeModularAction(runtimeId, invokeAction) {
+  if (!runtimeId || !invokeAction || state.modular.busyId || state.pendingAction) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.pendingAction = `v3:invoke:${runtimeId}:${invokeAction}`;
+  state.modular.busyId = runtimeId;
+  state.modular.errorById[runtimeId] = null;
+  state.modular.messageById[runtimeId] = null;
+  render();
+  try {
+    await modularPost({ action: "invoke", runtimeId, invokeAction }, 15000);
+    await sleep(600);
+    const updated = await modularPost({ action: "status", runtimeId }, 8000);
+    applyModularInstance(updated);
+    if (updated.lastError) {
+      state.modular.errorById[runtimeId] = updated.lastError;
+    } else {
+      state.modular.messageById[runtimeId] = updated.lastActionMessage || `Ran ${invokeAction}.`;
+    }
+    const logsRes = await modularPost({ action: "logs", runtimeId }, 8000).catch(() => null);
+    if (logsRes && Array.isArray(logsRes.lines)) {
+      state.modular.logsById[runtimeId] = logsRes.lines.join("\n");
+    }
+    await refresh(true);
+  } catch (err) {
+    state.modular.errorById[runtimeId] = err.message || `Action ${invokeAction} failed.`;
+  } finally {
+    state.pendingAction = null;
+    state.modular.busyId = null;
+    render();
+  }
+}
+
+async function loadModularLogs(runtimeId) {
+  if (!runtimeId || state.modular.busyId) return;
+  if (!state.online) { showNotice("Phone is disconnected. Click Reconnect first.", true); return; }
+  state.modular.busyId = runtimeId;
+  state.modular.errorById[runtimeId] = null;
+  render();
+  try {
+    const res = await modularPost({ action: "logs", runtimeId }, 10000);
+    state.modular.logsById[runtimeId] = Array.isArray(res.lines) ? res.lines.join("\n") : "";
+  } catch (err) {
+    state.modular.errorById[runtimeId] = err.message || "Could not load logs.";
+  } finally {
+    state.modular.busyId = null;
     render();
   }
 }
@@ -3940,6 +4219,14 @@ view.addEventListener("click", event => {
   if (nginxResetConfig) { resetNginxConfig(); return; }
   const nginxLogs = event.target.closest("[data-nginx-logs]");
   if (nginxLogs) { loadNginxLogs(); return; }
+  const v3Action = event.target.closest("[data-v3-action]");
+  if (v3Action) { runModularAction(v3Action.dataset.v3Id, v3Action.dataset.v3Action); return; }
+  const v3SaveSettings = event.target.closest("[data-v3-save-settings]");
+  if (v3SaveSettings) { saveModularSettings(v3SaveSettings.dataset.v3SaveSettings); return; }
+  const v3Invoke = event.target.closest("[data-v3-invoke-action]");
+  if (v3Invoke) { invokeModularAction(v3Invoke.dataset.v3InvokeId, v3Invoke.dataset.v3InvokeAction); return; }
+  const v3Logs = event.target.closest("[data-v3-logs]");
+  if (v3Logs) { loadModularLogs(v3Logs.dataset.v3Logs); return; }
   const v2RunArtifact = event.target.closest("[data-v2-run-artifact]");
   if (v2RunArtifact) {
     runV2StoredArtifact(v2RunArtifact.dataset.v2Pkg, v2RunArtifact.dataset.v2RunArtifact);
@@ -4138,6 +4425,15 @@ view.addEventListener("input", event => {
     state.nginx.config = event.target.value;
     return;
   }
+  if (event.target.matches("[data-v3-setting-key]") && event.target.dataset.v3SettingType !== "bool") {
+    const id = event.target.dataset.v3SettingId;
+    const key = event.target.dataset.v3SettingKey;
+    if (id && key) {
+      if (!state.modular.draftsById[id]) state.modular.draftsById[id] = {};
+      state.modular.draftsById[id][key] = event.target.value;
+    }
+    return;
+  }
   if (event.target.matches("[data-v2-args-pkg]")) {
     state.v2.argsByPkg[event.target.dataset.v2ArgsPkg] = event.target.value;
     return;
@@ -4171,6 +4467,17 @@ view.addEventListener("change", event => {
     state.nginx.lanAccess = !!event.target.checked;
     return;
   }
+  if (event.target.matches("[data-v3-setting-key]")) {
+    const id = event.target.dataset.v3SettingId;
+    const key = event.target.dataset.v3SettingKey;
+    if (id && key) {
+      if (!state.modular.draftsById[id]) state.modular.draftsById[id] = {};
+      state.modular.draftsById[id][key] = event.target.dataset.v3SettingType === "bool"
+        ? (event.target.checked ? "true" : "false")
+        : event.target.value;
+    }
+    return;
+  }
   if (event.target.matches("[data-logs-source]")) {
     state.logsUi.source = event.target.value || "all";
     render();
@@ -4182,6 +4489,8 @@ document.querySelector("#refresh").addEventListener("click", async () => {
   if (state.view === "runtimes") {
     const ng = (state.data.runtimes?.runtimes || []).find(r => r.id === "nginx" && r.installState === "installed");
     if (ng) await loadNginxStatus(true);
+    const hasV3 = (state.data.runtimes?.runtimes || []).some(r => r.protocol === 3 && r.installState !== "not_installed");
+    if (hasV3) await loadModularCatalog(true);
   }
   if (state.view === "project") {
     if (state.projectKind && state.projectKind.startsWith("v2:")) {
@@ -4336,9 +4645,15 @@ function applyRoute() {
       loadPublishing();
     }
   }
-  if (state.view === "runtimes" && !state.nginx.synced) {
-    const ng = (state.data.runtimes?.runtimes || []).find(r => r.id === "nginx" && r.installState === "installed");
-    if (ng) loadNginxStatus(true);
+  if (state.view === "runtimes") {
+    if (!state.nginx.synced) {
+      const ng = (state.data.runtimes?.runtimes || []).find(r => r.id === "nginx" && r.installState === "installed");
+      if (ng) loadNginxStatus(true);
+    }
+    if (!state.modular.synced) {
+      const hasV3 = (state.data.runtimes?.runtimes || []).some(r => r.protocol === 3 && r.installState !== "not_installed");
+      if (hasV3) loadModularCatalog(true);
+    }
   }
   if (state.view === "database") {
     if (state.databaseEngine === "sqlite") loadSqliteDatabases(true);

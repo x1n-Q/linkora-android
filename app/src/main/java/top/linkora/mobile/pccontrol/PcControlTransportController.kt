@@ -335,6 +335,17 @@ class PcControlTransportController(context: Context) {
                 )
                 panelResponse(result.statusCode, result.jsonBody)
             }
+            relay.path == PcControlPaths.PANEL_MODULAR_ACTION && relay.method == "POST" -> {
+                val result = PcControlModularHandler(appContext).handleAction(relay.body)
+                store.audit(
+                    event(
+                        PcControlAuditTypes.COMMAND,
+                        if (result.ok) PcControlAuditOutcomes.OK else PcControlAuditOutcomes.ERROR,
+                        result.auditSubject,
+                    ),
+                )
+                panelResponse(result.statusCode, result.jsonBody)
+            }
             relay.path == PcControlPaths.PANEL_SNAPSHOT && relay.method == "GET" -> {
                 val body = runCatching {
                     PcControlEndpoints.renderPanelSnapshot(source.snapshot(now))
