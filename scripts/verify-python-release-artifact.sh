@@ -3,8 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 apk="${1:-$repo_root/runtime-python/build/outputs/apk/release/runtime-python-release.apk}"
-expected_sha256="7f4760945b6b90565aaaed047ab410ea0a3345c50c5534c0ca9f0b73c6d52e56"
-expected_size=12995079
+expected_sha256="288715e135115657eeb56f8921ed13a302eb65bf012b72d9a0272c2aa8fb3f57"
+expected_size=12908193
 expected_signer="30938a07ba42ca042033a78ac75f1730a5463d780e3d9a9119a762fa540c222d"
 
 for tool in sha256sum stat unzip; do
