@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:label="Linkora Runtime Monitor">
+
+        <service
+            android:name=".SampleExtensionService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="top.linkora.extension.v3.BIND" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name=".SampleExtensionActivity"
+            android:exported="true"
+            android:label="Runtime Monitor">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="top.linkora.extension.sample.monitor.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

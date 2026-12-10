@@ -1,0 +1,30 @@
+{
+  "schema": "linkora-extension/1",
+  "id": "community.runtime-monitor",
+  "name": "Runtime Monitor",
+  "version": "1.0.0",
+  "summary": "Community sample extension reading live runtime telemetry via ILinkoraHost.",
+  "requires": [
+    "runtime.status"
+  ],
+  "optional": [
+    "runtime.control"
+  ],
+  "contributes": {
+    "shelfTile": {
+      "label": "Monitor",
+      "action": "openMain"
+    },
+    "statusCard": {
+      "title": "Runtime Monitor",
+      "refreshOn": [
+        "runtime.started",
+        "runtime.stopped"
+      ]
+    }
+  },
+  "events": [
+    "runtime.started",
+    "runtime.stopped"
+  ]
+}
