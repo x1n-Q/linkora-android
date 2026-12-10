@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private val valkeyRuntimeViewModel: ValkeyRuntimeViewModel by viewModels()
     private val valkeyExplorerViewModel: ValkeyExplorerViewModel by viewModels()
     private val nginxRuntimeViewModel: NginxRuntimeViewModel by viewModels()
+    private val genericRuntimeViewModel: top.linkora.mobile.platform.GenericRuntimeViewModel by viewModels()
     private val databaseExplorerViewModel: DatabaseExplorerViewModel by viewModels()
     private val sqliteExplorerViewModel: SqliteExplorerViewModel by viewModels()
     private val marketplaceViewModel: MarketplaceViewModel by viewModels()
@@ -189,6 +190,8 @@ class MainActivity : ComponentActivity() {
             val valkeyExplorerState by valkeyExplorerViewModel.state.collectAsState()
             val nginxRuntimeState by nginxRuntimeViewModel.runtimeState.collectAsState()
             val nginxControlState by nginxRuntimeViewModel.controlState.collectAsState()
+            val genericRuntimes by genericRuntimeViewModel.runtimes.collectAsState()
+            val genericExtensions by genericRuntimeViewModel.extensions.collectAsState()
             val databaseExplorerState by databaseExplorerViewModel.uiState.collectAsState()
             val sqliteExplorerState by sqliteExplorerViewModel.uiState.collectAsState()
             val marketplaceState by marketplaceViewModel.state.collectAsState()
@@ -374,6 +377,19 @@ class MainActivity : ComponentActivity() {
                     onTestNginxConfig = nginxRuntimeViewModel::testConfig,
                     onSaveNginxCustomConfig = { nginxRuntimeViewModel.saveCustomConfig() },
                     onResetNginxDefaultConfig = nginxRuntimeViewModel::resetDefaultConfig,
+                    genericRuntimes = genericRuntimes,
+                    onRefreshGenericRuntime = genericRuntimeViewModel::refreshStatusAndLogs,
+                    onStartGenericRuntime = { id ->
+                        runWithRuntimeNotification { genericRuntimeViewModel.start(id) }
+                    },
+                    onStopGenericRuntime = genericRuntimeViewModel::stop,
+                    onSaveGenericRuntimeSettings = genericRuntimeViewModel::saveSettings,
+                    onInvokeGenericRuntimeAction = { id, action ->
+                        genericRuntimeViewModel.invokeAction(id, action)
+                    },
+                    genericExtensions = genericExtensions,
+                    onApproveExtensionCapabilities = genericRuntimeViewModel::approveExtensionCapabilities,
+                    onRevokeExtensionAccess = genericRuntimeViewModel::revokeExtensionAccess,
                     onDownloadRuntime = runtimeDownloadViewModel::download,
                     onCancelRuntimeDownload = runtimeDownloadViewModel::cancel,
                     onInstallRuntime = ::requestRuntimeInstall,
@@ -446,6 +462,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         runtimePackViewModel.refresh()
+        genericRuntimeViewModel.refreshDiscovery()
         runtimeDownloadViewModel.refresh()
         marketplaceViewModel.refresh()
         appUpdateViewModel.refresh()

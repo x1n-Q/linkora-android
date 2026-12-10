@@ -190,6 +190,7 @@ private enum class CleanRoute {
     SqliteExplorer,
     ValkeyExplorer,
     NginxControl,
+    GenericRuntimeControl,
 }
 
 private enum class MainDestination {
@@ -282,6 +283,15 @@ fun LinkoraApp(
     onTestNginxConfig: () -> Unit = {},
     onSaveNginxCustomConfig: () -> Unit = {},
     onResetNginxDefaultConfig: () -> Unit = {},
+    genericRuntimes: Map<String, top.linkora.mobile.platform.GenericRuntimeInstanceState> = emptyMap(),
+    onRefreshGenericRuntime: (String) -> Unit = {},
+    onStartGenericRuntime: (String) -> Unit = {},
+    onStopGenericRuntime: (String) -> Unit = {},
+    onSaveGenericRuntimeSettings: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onInvokeGenericRuntimeAction: (String, String) -> Unit = { _, _ -> },
+    genericExtensions: List<top.linkora.mobile.platform.DiscoveredExtensionWithGrant> = emptyList(),
+    onApproveExtensionCapabilities: (top.linkora.mobile.platform.DiscoveredGenericExtension, Set<String>) -> Unit = { _, _ -> },
+    onRevokeExtensionAccess: (String) -> Unit = {},
     onDownloadRuntime: (String) -> Unit,
     onCancelRuntimeDownload: (String) -> Unit,
     onInstallRuntime: (String) -> Unit,
@@ -341,6 +351,7 @@ fun LinkoraApp(
     var route by rememberSaveable { mutableStateOf(CleanRoute.Main) }
     var returnRoute by rememberSaveable { mutableStateOf(CleanRoute.Main) }
     var explorerReturnRoute by rememberSaveable { mutableStateOf(CleanRoute.Project) }
+    var selectedGenericRuntimeId by rememberSaveable { mutableStateOf<String?>(null) }
     var destination by rememberSaveable { mutableStateOf(MainDestination.Projects) }
     var projectSection by rememberSaveable { mutableStateOf(ProjectSection.Overview) }
     var selectedProjectId by rememberSaveable { mutableStateOf<String?>("static") }
@@ -452,6 +463,7 @@ fun LinkoraApp(
             CleanRoute.SqliteExplorer -> route = explorerReturnRoute
             CleanRoute.ValkeyExplorer -> route = explorerReturnRoute
             CleanRoute.NginxControl -> route = returnRoute
+            CleanRoute.GenericRuntimeControl -> route = returnRoute
         }
     }
 
@@ -483,6 +495,16 @@ fun LinkoraApp(
                     discoveredProviders = (marketplaceState as? MarketplaceUiState.Ready)
                         ?.discoveredProviders
                         .orEmpty(),
+                    genericRuntimes = genericRuntimes.values.toList(),
+                    onOpenGenericRuntime = { runtimeId ->
+                        selectedGenericRuntimeId = runtimeId
+                        returnRoute = CleanRoute.RuntimeManager
+                        onRefreshGenericRuntime(runtimeId)
+                        route = CleanRoute.GenericRuntimeControl
+                    },
+                    genericExtensions = genericExtensions,
+                    onApproveExtensionCapabilities = onApproveExtensionCapabilities,
+                    onRevokeExtensionAccess = onRevokeExtensionAccess,
                     onBack = { route = returnRoute },
                     onDownload = onDownloadRuntime,
                     onCancel = onCancelRuntimeDownload,
@@ -628,6 +650,24 @@ fun LinkoraApp(
                     onSaveCustomConfig = onSaveNginxCustomConfig,
                     onResetDefaultConfig = onResetNginxDefaultConfig,
                 )
+            }
+
+            CleanRoute.GenericRuntimeControl -> {
+                val activeInstance = selectedGenericRuntimeId?.let { genericRuntimes[it] }
+                if (activeInstance != null) {
+                    val runtimeId = activeInstance.runtime.descriptor.id
+                    top.linkora.mobile.ui.platform.GenericRuntimeControlScreen(
+                        instance = activeInstance,
+                        onBack = { route = returnRoute },
+                        onRefresh = { onRefreshGenericRuntime(runtimeId) },
+                        onStart = { onStartGenericRuntime(runtimeId) },
+                        onStop = { onStopGenericRuntime(runtimeId) },
+                        onSaveSettings = { settings -> onSaveGenericRuntimeSettings(runtimeId, settings) },
+                        onInvokeAction = { actionId -> onInvokeGenericRuntimeAction(runtimeId, actionId) },
+                    )
+                } else {
+                    route = returnRoute
+                }
             }
 
             CleanRoute.SqliteExplorer -> {
@@ -4200,6 +4240,11 @@ private fun RuntimeManagerScreen(
     downloadState: RuntimeDownloadUiState,
     runningPackIds: Set<String> = emptySet(),
     discoveredProviders: List<top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider>,
+    genericRuntimes: List<top.linkora.mobile.platform.GenericRuntimeInstanceState> = emptyList(),
+    onOpenGenericRuntime: (String) -> Unit = {},
+    genericExtensions: List<top.linkora.mobile.platform.DiscoveredExtensionWithGrant> = emptyList(),
+    onApproveExtensionCapabilities: (top.linkora.mobile.platform.DiscoveredGenericExtension, Set<String>) -> Unit = { _, _ -> },
+    onRevokeExtensionAccess: (String) -> Unit = {},
     pcControlState: PcControlUiState,
     onBack: () -> Unit,
     onDownload: (String) -> Unit,
@@ -4210,6 +4255,9 @@ private fun RuntimeManagerScreen(
     onOpenProvider: (top.linkora.mobile.marketplace.DiscoveredMarketplaceProvider) -> Unit,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeExtensionForDialog by remember {
+        mutableStateOf<top.linkora.mobile.platform.DiscoveredExtensionWithGrant?>(null)
+    }
     val q = searchQuery.trim()
     val runtimes = listOf(
         packState.node to downloadState["node"],
@@ -4228,6 +4276,14 @@ private fun RuntimeManagerScreen(
     val addonRuntimes = runtimes.drop(2).filter { (insp, _) ->
         q.isEmpty() || runtimeTitle(insp.spec.id).contains(q, ignoreCase = true) || insp.spec.id.contains(q, ignoreCase = true)
     }
+    val filteredGenericRuntimes = genericRuntimes.filter { inst ->
+        val desc = inst.runtime.descriptor
+        q.isEmpty() || desc.name.contains(q, ignoreCase = true) || desc.id.contains(q, ignoreCase = true) || inst.runtime.packageName.contains(q, ignoreCase = true)
+    }
+    val filteredGenericExtensions = genericExtensions.filter { item ->
+        val desc = item.extension.descriptor
+        q.isEmpty() || desc.name.contains(q, ignoreCase = true) || desc.id.contains(q, ignoreCase = true) || item.extension.packageName.contains(q, ignoreCase = true)
+    }
     val v2Runtimes = discoveredProviders.filter {
         it.type == MarketplaceModuleType.Runtime && (
             q.isEmpty() || it.name.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
@@ -4242,6 +4298,28 @@ private fun RuntimeManagerScreen(
         q.isEmpty() ||
             (mod.descriptor?.name?.contains(q, ignoreCase = true) == true) ||
             mod.packageName.contains(q, ignoreCase = true)
+    }
+
+    activeExtensionForDialog?.let { selected ->
+        val latest = genericExtensions.firstOrNull {
+            it.extension.packageName == selected.extension.packageName
+        } ?: selected
+        val requested = latest.extension.descriptor.requires.toSet()
+            .ifEmpty { latest.extension.descriptor.optional.toSet() }
+        top.linkora.mobile.ui.platform.CapabilityApprovalDialog(
+            extension = latest.extension,
+            requestedCapabilities = requested,
+            alreadyGranted = latest.activeCapabilities,
+            onApprove = { caps ->
+                onApproveExtensionCapabilities(latest.extension, caps)
+                activeExtensionForDialog = null
+            },
+            onRevoke = {
+                onRevokeExtensionAccess(latest.extension.packageName)
+                activeExtensionForDialog = null
+            },
+            onDismiss = { activeExtensionForDialog = null },
+        )
     }
 
     Scaffold(
@@ -4306,13 +4384,13 @@ private fun RuntimeManagerScreen(
                         modifier = Modifier.weight(1f),
                     )
                     SystemTelemetryTile(
-                        label = "V2 RUNTIMES",
-                        value = "${discoveredProviders.count { it.type == MarketplaceModuleType.Runtime }}",
+                        label = "MODULAR",
+                        value = "${genericRuntimes.size + discoveredProviders.count { it.type == MarketplaceModuleType.Runtime }}",
                         modifier = Modifier.weight(1f),
                     )
                     SystemTelemetryTile(
                         label = "EXTENSIONS",
-                        value = "${packState.modules.size + discoveredProviders.count { it.type == MarketplaceModuleType.Extension }}",
+                        value = "${genericExtensions.size + packState.modules.size + discoveredProviders.count { it.type == MarketplaceModuleType.Extension }}",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -4354,6 +4432,55 @@ private fun RuntimeManagerScreen(
                         onInstall = onInstall,
                         onRemoveInstaller = onRemoveInstaller,
                     )
+                }
+            }
+
+            if (filteredGenericRuntimes.isNotEmpty()) {
+                item { SystemSectionLabel("Modular Runtimes (v3)") }
+                item {
+                    CleanListGroup {
+                        filteredGenericRuntimes.forEachIndexed { index, inst ->
+                            val desc = inst.runtime.descriptor
+                            val statusText = when (inst.status.state) {
+                                top.linkora.module.contract.GenericRuntimeState.Running -> "Running"
+                                top.linkora.module.contract.GenericRuntimeState.Starting -> "Starting"
+                                top.linkora.module.contract.GenericRuntimeState.Preparing -> "Preparing"
+                                top.linkora.module.contract.GenericRuntimeState.Failed -> "Failed"
+                                else -> "Open"
+                            }
+                            CleanSettingsRow(
+                                icon = Icons.Rounded.Code,
+                                title = desc.name,
+                                subtitle = "v${desc.version} · ${inst.runtime.trustTier.label} · ${inst.runtime.packageName}",
+                                value = statusText,
+                                onClick = { onOpenGenericRuntime(desc.id) },
+                                last = index == filteredGenericRuntimes.lastIndex,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (filteredGenericExtensions.isNotEmpty()) {
+                item { SystemSectionLabel("Modular Extensions (v3)") }
+                item {
+                    CleanListGroup {
+                        filteredGenericExtensions.forEachIndexed { index, item ->
+                            val ext = item.extension
+                            val desc = ext.descriptor
+                            val grantedCount = item.activeCapabilities.size
+                            val declaredCount = (desc.requires + desc.optional).distinct().size
+                            val statusText = if (grantedCount > 0) "Approved ($grantedCount)" else "Approve"
+                            CleanSettingsRow(
+                                icon = Icons.Rounded.Extension,
+                                title = desc.name,
+                                subtitle = "v${desc.version} · ${ext.trustTier.label} · $grantedCount/$declaredCount caps · ${ext.packageName}",
+                                value = statusText,
+                                onClick = { activeExtensionForDialog = item },
+                                last = index == filteredGenericExtensions.lastIndex,
+                            )
+                        }
+                    }
                 }
             }
 
