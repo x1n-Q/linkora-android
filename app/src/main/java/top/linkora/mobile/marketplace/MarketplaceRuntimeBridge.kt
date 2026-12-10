@@ -21,6 +21,7 @@ object MarketplaceRuntimeBridge {
         runtimePackState.mariaDb,
         runtimePackState.sqlite,
         runtimePackState.valkey,
+        runtimePackState.nginx,
         runtimePackState.connector,
     )
 
