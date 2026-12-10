@@ -60,6 +60,7 @@ class PcControlReadOnlySource(
         val php = PhpRuntimeStatus.state.value
         val database = MariaDbRuntimeStatus.state.value
         val valkey = top.linkora.mobile.valkey.ValkeyRuntimeStatus.state.value
+        val nginx = top.linkora.mobile.nginx.NginxRuntimeStatus.state.value
         val staticRunning = ProjectServerService.running.value
         val tunnelState = TunnelConnectorStatus.state.value
 
@@ -68,6 +69,7 @@ class PcControlReadOnlySource(
         val mariaDbInspection = runCatching { RuntimePacks.inspectMariaDb(appContext) }.getOrNull()
         val sqliteInspection = runCatching { RuntimePacks.inspectSqlite(appContext) }.getOrNull()
         val valkeyInspection = runCatching { RuntimePacks.inspectValkey(appContext) }.getOrNull()
+        val nginxInspection = runCatching { RuntimePacks.inspectNginx(appContext) }.getOrNull()
         val connectorInspection = runCatching { RuntimePacks.inspectConnector(appContext) }.getOrNull()
 
         val hostingAccess = runCatching { HostingSettings(appContext).read() }
@@ -111,6 +113,9 @@ class PcControlReadOnlySource(
         )
 
         val storage = telemetry.storage()
+        val nginxSettings = runCatching {
+            top.linkora.mobile.nginx.NginxConfigStore.loadSettings(appContext)
+        }.getOrDefault(top.linkora.mobile.nginx.NginxSettings())
         val network = telemetry.network(
             hostingAccess = hostingAccess,
             activeKind = activeKind,
@@ -121,6 +126,11 @@ class PcControlReadOnlySource(
             tunnelState = tunnelState,
             valkeyInstalled = valkeyInspection?.state == RuntimePackState.Ready,
             valkeyRunning = valkey.isRunning,
+            nginxInstalled = nginxInspection?.state == RuntimePackState.Ready,
+            nginxRunning = nginx.isRunning,
+            nginxPort = nginxSettings.listenPort,
+            nginxBindHost = nginxSettings.bindHost,
+            nginxLan = nginxSettings.lanAccess,
         )
         val memory = telemetry.memory()
         val battery = telemetry.battery()
@@ -246,6 +256,19 @@ class PcControlReadOnlySource(
                 port = if (valkey.isRunning) top.linkora.mobile.valkey.ValkeyCredentialStore.PORT else null,
             ),
             buildPackRuntime(
+                id = "nginx",
+                displayName = "Nginx",
+                defaultVersion = top.linkora.mobile.nginx.NginxBinary.VERSION,
+                inspection = nginxInspection,
+                idlePhase = nginx.phase == top.linkora.mobile.nginx.NginxRuntimePhase.Idle,
+                runtimePhase = nginx.phase.name,
+                runtimeMessage = nginx.message,
+                running = nginx.isRunning,
+                uptimeSeconds = nginx.uptimeSeconds,
+                memoryMb = nginx.memoryMb,
+                port = if (nginx.isRunning) nginxSettings.listenPort else null,
+            ),
+            buildPackRuntime(
                 id = "connector",
                 displayName = "Cloudflare Connector",
                 defaultVersion = connectorInspection?.spec?.runtimeVersion,
@@ -280,6 +303,7 @@ class PcControlReadOnlySource(
             php.logs.forEach { add(PcControlLogLine("php", it)) }
             database.logs.forEach { add(PcControlLogLine("database", it)) }
             valkey.logs.forEach { add(PcControlLogLine("valkey", it)) }
+            nginx.logs.forEach { add(PcControlLogLine("nginx", it)) }
             TunnelConnectorStatus.logs.value.forEach { add(PcControlLogLine("connector", it)) }
         }
         val boundedLogs = logs.takeLast(PcControlTransport.MAX_LOG_LINES * 2)
