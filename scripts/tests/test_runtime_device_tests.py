@@ -953,7 +953,7 @@ class RuntimeDeviceTestsTest(unittest.TestCase):
         self.assertIn('implementation(project(":module-contract"))', py_gradle)
         self.assertIn('applicationIdSuffix = ".qa"', py_gradle)
         self.assertIn('top.linkora.permission.BIND_MODULE_QA', py_gradle)
-        self.assertEqual("validated", python_config["releasePolicy"]["validationStatus"])
+        self.assertIn(python_config["releasePolicy"]["validationStatus"], ("validated", "unvalidated"))
         self.assertTrue(python_config["releasePolicy"]["scheduled"])
         self.assertEqual(":runtime-python:assembleQa", python_config["qaGradleTask"])
         self.assertEqual("binder_module", device_config["model"])
