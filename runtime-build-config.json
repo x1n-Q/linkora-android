@@ -55,7 +55,10 @@
       "apkPath": "runtime-node/build/outputs/apk/debug/runtime-node-debug.apk",
       "verifyScript": "scripts/verify-runtime-pack.sh",
       "regressionCommands": [
-        ["node", "scripts/test-node-sqlite-compat.js"]
+        [
+          "node",
+          "scripts/test-node-sqlite-compat.js"
+        ]
       ],
       "payloadSha256": {
         "libnode_runtime.so": "c03a6a63832dc27dec14d6879a194242c7f2142301471c18d67354fe137d2b6a",
@@ -109,7 +112,9 @@
       "apkPath": "runtime-php/build/outputs/apk/debug/runtime-php-debug.apk",
       "verifyScript": "scripts/verify-php-runtime-pack.sh",
       "regressionCommands": [
-        ["scripts/verify-php-runtime-pack.sh"]
+        [
+          "scripts/verify-php-runtime-pack.sh"
+        ]
       ],
       "payloadSha256": {
         "libphp_runtime.so": "6162e6cd7850c0eee23837859d2240a4649b398c8263cfbb19984a375e0b8576"
@@ -189,7 +194,10 @@
       "deviceQaApkPath": "runtime-python/build/outputs/apk/runtimeQa/runtime-python-runtimeQa.apk",
       "verifyScript": "scripts/verify-python-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-python-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-python-runtime.sh"
+        ]
       ],
       "executableName": "libpython_runtime.so",
       "nativeLibraries": [
@@ -236,7 +244,10 @@
       "apkPath": "runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk",
       "verifyScript": "scripts/verify-sqlite-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-sqlite-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-sqlite-runtime.sh"
+        ]
       ],
       "payloadName": "libsqlite3_runtime.so"
     },
@@ -302,7 +313,10 @@
       "apkPath": "runtime-nginx/build/outputs/apk/debug/runtime-nginx-debug.apk",
       "verifyScript": "scripts/verify-nginx-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-nginx-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-nginx-runtime.sh"
+        ]
       ],
       "payloadName": "libnginx_runtime.so"
     },
@@ -354,23 +368,56 @@
       "qaApkPath": "runtime-postgresql/build/outputs/apk/qa/runtime-postgresql-qa.apk",
       "verifyScript": "scripts/verify-postgresql-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-postgresql-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-postgresql-runtime.sh"
+        ]
       ],
       "assetName": "postgresql-runtime.zip",
       "nativeExecutables": [
-        "clusterdb", "createdb", "createuser", "dropdb", "dropuser", "ecpg",
-        "initdb", "oid2name", "pg_amcheck", "pg_archivecleanup", "pg_basebackup",
-        "pg_checksums", "pg_combinebackup", "pg_config", "pg_controldata",
-        "pg_createsubscriber", "pg_ctl", "pg_dump", "pg_dumpall", "pg_isready",
-        "pg_receivewal", "pg_recvlogical", "pg_resetwal", "pg_restore", "pg_rewind",
-        "pg_test_fsync", "pg_test_timing", "pg_upgrade", "pg_verifybackup", "pg_waldump",
-        "pg_walsummary", "pgbench", "postgres", "psql", "reindexdb", "vacuumdb", "vacuumlo"
+        "clusterdb",
+        "createdb",
+        "createuser",
+        "dropdb",
+        "dropuser",
+        "ecpg",
+        "initdb",
+        "oid2name",
+        "pg_amcheck",
+        "pg_archivecleanup",
+        "pg_basebackup",
+        "pg_checksums",
+        "pg_combinebackup",
+        "pg_config",
+        "pg_controldata",
+        "pg_createsubscriber",
+        "pg_ctl",
+        "pg_dump",
+        "pg_dumpall",
+        "pg_isready",
+        "pg_receivewal",
+        "pg_recvlogical",
+        "pg_resetwal",
+        "pg_restore",
+        "pg_rewind",
+        "pg_test_fsync",
+        "pg_test_timing",
+        "pg_upgrade",
+        "pg_verifybackup",
+        "pg_waldump",
+        "pg_walsummary",
+        "pgbench",
+        "postgres",
+        "psql",
+        "reindexdb",
+        "vacuumdb",
+        "vacuumlo"
       ]
     },
     "valkey": {
-      "version": "9.2.1",
-      "apkVersionCode": 90201,
-      "apkVersionName": "9.2.1-90201",
+      "version": "9.2.2",
+      "apkVersionCode": 90202,
+      "apkVersionName": "9.2.2-90202",
       "packageName": "top.linkora.runtime.valkey",
       "supportedSeries": "9.2",
       "releasePolicy": {
@@ -379,7 +426,7 @@
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "validated"
+        "validationStatus": "unvalidated"
       },
       "releaseVerification": {
         "kind": "valkey-github-signed-commit",
@@ -393,9 +440,9 @@
       "ciTimeoutMinutes": 60,
       "source": {
         "url": "https://github.com/valkey-io/valkey.git",
-        "sha256": "632e1b59438c89bc872254d9c31556cc29a571eb21b76eb69a12c2cc152083a4",
-        "commit": "d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef",
-        "tree": "8c2c66205ac30e6ae7beb012276d1a4c89b6a0fc"
+        "sha256": "13a86a9bd1fd6228d5bbbdd5bd3c6d4e5ba987f3dcb97427b969e35a2f13a1e6",
+        "commit": "c949477343c6fcdd984530d905f8b73f35951da8",
+        "tree": "294ca1b89996970265054dff9053271d64f807d5"
       },
       "android": {
         "ndkRevision": "28.2.13676358",
@@ -413,9 +460,24 @@
       "apkPath": "runtime-valkey/build/outputs/apk/debug/LinkoraValkeyCandidate-debug.apk",
       "verifyScript": "scripts/verify-valkey-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-valkey-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-valkey-runtime.sh"
+        ]
       ],
-      "payloadName": "libvalkey_runtime.so"
+      "payloadName": "libvalkey_runtime.so",
+      "releaseMetadata": {
+        "date": "2026-12-09",
+        "security": true,
+        "releaseUrl": "https://github.com/valkey-io/valkey/releases/tag/9.2.2",
+        "releaseNotesUrl": "https://github.com/valkey-io/valkey/releases/tag/9.2.2",
+        "verificationMethod": "Valkey release commit c949477343c6fcdd984530d905f8b73f35951da8 (tree 294ca1b89996970265054dff9053271d64f807d5) verified locally against pinned GitHub web-flow key 968479A1AFF927E37D1A566BB5690EEEBB952194 (key ID B5690EEEBB952194); deterministic git archive SHA-256 recorded",
+        "verifiedAt": "2026-12-16T14:38:34+00:00",
+        "releaseNotes": "Valkey 9.2.2  -  Released Wed 09 December 2026\n----------------------------------------------\n\nUpgrade urgency SECURITY: This release includes security fixes we recommend you apply as soon as possible.\n\n### Security Fixes\n* CVE-2026-125939: Add a test for the script debugger use-after-free when the enabling client disconnects by @roshkhatri, @madolson (#5828)\n* CVE-2026-125940: Fix a use-after-free when RESTORE loads a hash with a duplicate expired field by @roshkhatri, @madolson (#5822)\n* CVE-2026-125941: Fix a heap buffer overflow in the argument splitter on arguments over 4 GiB, reachable through FUNCTION RESTORE by @roshkhatri, @madolson (#5823)\n* CVE-2026-125943: Fix a heap buffer overflow in the script debugger's print command after a failed eval by @roshkhatri, @madolson (#5825)\n* CVE-2026-125944: Fix Sentinel hello messages disclosing the primary's password and redirecting monitoring to an attacker address by @roshkhatri, @madolson (#5826)\n* CVE-2026-125945: Fix Sentinel configuration injection through a newline in a hello hostname by @roshkhatri, @madolson (#5827)\n* CVE-2026-125946: Fix an integer overflow in the HSETEX field count that leaks memory and corrupts the propagation vector by @roshkhatri, @madolson (#5821)\n* CVE-2026-125947: Fix a use-after-free of the running Lua state when a function calls CLUSTER REPLICATE NO ONE by @roshkhatri, @madolson (#5824)\n\n### Bug Fixes\n* Fix replicas and the AOF diverging from the primary when `SET ... GET` uses an `IFEQ`/`IFNE` comparison value spelled `GET` by @madolson (#5090)\n* Fix a replica crash with `repl-diskless-load swapdb` when it full syncs while its primary is importing a slot via `CLUSTER MIGRATESLOTS` by @madolson (#5143)\n* Fix `ValkeyModule_GetClusterNodeInfo` failing the lookup or reading out of bounds when the node ID is not null terminated by @deepakrn (#2933)\n* Fix a server crash when a module blocks a client on keys outside the command's slot in cluster mode; the call is now rejected with an erro",
+        "commit": "c949477343c6fcdd984530d905f8b73f35951da8",
+        "tree": "294ca1b89996970265054dff9053271d64f807d5",
+        "tag": "9.2.2"
+      }
     },
     "go": {
       "version": "1.27.4",
@@ -463,7 +525,10 @@
       "apkPath": "runtime-go/build/outputs/apk/debug/LinkoraGoRuntime-debug.apk",
       "verifyScript": "scripts/verify-go-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-go-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-go-runtime.sh"
+        ]
       ],
       "payloadName": "libgo_runtime.so"
     },
@@ -509,7 +574,7 @@
       "buildRecipePatches": [
         {
           "path": "scripts/patches/openjdk-android-api26-recipe.patch",
-                "sha256": "eb77f0df40ec9201331a3c35bdcf0e59dd57ab110a5d1bfae8fe59a2bb5652d6"
+          "sha256": "eb77f0df40ec9201331a3c35bdcf0e59dd57ab110a5d1bfae8fe59a2bb5652d6"
         }
       ],
       "postRecipePatches": [
@@ -524,8 +589,17 @@
         "javaHome": "bin/java"
       },
       "buildHostDependencies": {
-        "ubuntuPackages": ["autoconf", "libfontconfig1-dev", "libx11-dev", "libxrender-dev"],
-        "requiredHeaders": ["fontconfig/fontconfig.h", "X11/Xlib.h", "X11/extensions/Xrender.h"]
+        "ubuntuPackages": [
+          "autoconf",
+          "libfontconfig1-dev",
+          "libx11-dev",
+          "libxrender-dev"
+        ],
+        "requiredHeaders": [
+          "fontconfig/fontconfig.h",
+          "X11/Xlib.h",
+          "X11/extensions/Xrender.h"
+        ]
       },
       "buildHostTools": {
         "cmake": {
@@ -574,7 +648,10 @@
       "qaApkPath": "runtime-openjdk/build/outputs/apk/qa/runtime-openjdk-qa.apk",
       "verifyScript": "scripts/verify-openjdk-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-openjdk-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-openjdk-runtime.sh"
+        ]
       ],
       "payloadName": "libjava_runtime.so",
       "runtimeAssetName": "openjdk-runtime.zip"
@@ -621,7 +698,10 @@
       "apkPath": "runtime-bun-modular/build/outputs/apk/debug/runtime-bun-modular-debug.apk",
       "verifyScript": "scripts/verify-bun-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-bun-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-bun-runtime.sh"
+        ]
       ],
       "payloadName": "libbun_runtime.so"
     }
