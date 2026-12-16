@@ -30,15 +30,35 @@ class RuntimeCiSelectTest(unittest.TestCase):
         self.assertEqual(selected, ["sqlite"])
 
     def test_scheduled_monitor_selects_only_validated_scheduled_runtimes(self):
+        import copy
+
         config = load_config()
-        selected = scheduled_monitor_runtimes(config)
         expected_released = ["bun", "nginx", "node", "openjdk", "php", "postgresql", "python", "sqlite", "valkey"]
-        self.assertEqual(selected, expected_released)
+        for runtime_id in expected_released:
+            self.assertTrue(config["runtimes"][runtime_id]["releasePolicy"]["scheduled"], runtime_id)
+        self.assertFalse(config["runtimes"]["go"]["releasePolicy"]["scheduled"])
+
+        selected = scheduled_monitor_runtimes(config)
+        expected_live = sorted(
+            runtime_id
+            for runtime_id, runtime in config["runtimes"].items()
+            if runtime["releasePolicy"].get("scheduled")
+            and runtime["releasePolicy"].get("validationStatus") == "validated"
+        )
+        self.assertEqual(selected, expected_live)
         self.assertNotIn("go", selected)
         for runtime_id in selected:
             policy = config["runtimes"][runtime_id]["releasePolicy"]
             self.assertTrue(policy["scheduled"])
             self.assertEqual("validated", policy["validationStatus"])
+
+        all_validated = copy.deepcopy(config)
+        for runtime_id in expected_released:
+            all_validated["runtimes"][runtime_id]["releasePolicy"]["validationStatus"] = "validated"
+        self.assertEqual(scheduled_monitor_runtimes(all_validated), expected_released)
+
+        all_validated["runtimes"]["sqlite"]["releasePolicy"]["validationStatus"] = "unvalidated"
+        self.assertNotIn("sqlite", scheduled_monitor_runtimes(all_validated))
 
     def test_shared_candidate_pipeline_selects_all_automated_runtimes(self):
         config = load_config()
