@@ -206,12 +206,12 @@
       "version": "3.54.1",
       "apkVersionCode": 1,
       "packageName": "top.linkora.runtime.sqlite",
-      "supportedSeries": "3.54",
+      "supportedSeries": "3",
       "releasePolicy": {
         "scheduled": true,
         "channel": "stable-and-security",
         "allowMajorUpgrade": false,
-        "allowMinorUpgrade": false,
+        "allowMinorUpgrade": true,
         "allowPatchUpgrade": true,
         "validationStatus": "validated"
       },
