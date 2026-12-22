@@ -55,7 +55,10 @@
       "apkPath": "runtime-node/build/outputs/apk/debug/runtime-node-debug.apk",
       "verifyScript": "scripts/verify-runtime-pack.sh",
       "regressionCommands": [
-        ["node", "scripts/test-node-sqlite-compat.js"]
+        [
+          "node",
+          "scripts/test-node-sqlite-compat.js"
+        ]
       ],
       "payloadSha256": {
         "libnode_runtime.so": "c03a6a63832dc27dec14d6879a194242c7f2142301471c18d67354fe137d2b6a",
@@ -109,7 +112,9 @@
       "apkPath": "runtime-php/build/outputs/apk/debug/runtime-php-debug.apk",
       "verifyScript": "scripts/verify-php-runtime-pack.sh",
       "regressionCommands": [
-        ["scripts/verify-php-runtime-pack.sh"]
+        [
+          "scripts/verify-php-runtime-pack.sh"
+        ]
       ],
       "payloadSha256": {
         "libphp_runtime.so": "6162e6cd7850c0eee23837859d2240a4649b398c8263cfbb19984a375e0b8576"
@@ -189,7 +194,10 @@
       "deviceQaApkPath": "runtime-python/build/outputs/apk/runtimeQa/runtime-python-runtimeQa.apk",
       "verifyScript": "scripts/verify-python-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-python-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-python-runtime.sh"
+        ]
       ],
       "executableName": "libpython_runtime.so",
       "nativeLibraries": [
@@ -236,13 +244,16 @@
       "apkPath": "runtime-sqlite/build/outputs/apk/debug/runtime-sqlite-debug.apk",
       "verifyScript": "scripts/verify-sqlite-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-sqlite-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-sqlite-runtime.sh"
+        ]
       ],
       "payloadName": "libsqlite3_runtime.so"
     },
     "nginx": {
-      "version": "1.30.8",
-      "apkVersionCode": 1030008,
+      "version": "1.30.9",
+      "apkVersionCode": 1030009,
       "packageName": "top.linkora.runtime.nginx",
       "supportedSeries": "1.30",
       "releasePolicy": {
@@ -251,13 +262,13 @@
         "allowMajorUpgrade": false,
         "allowMinorUpgrade": false,
         "allowPatchUpgrade": true,
-        "validationStatus": "validated"
+        "validationStatus": "unvalidated"
       },
       "releaseVerification": {
         "kind": "nginx-openpgp-signature",
         "indexUrl": "https://nginx.org/en/download.html",
-        "signingKeyUrl": "https://nginx.org/keys/pluknet.key",
-        "signingFingerprint": "D6786CE303D9A9022998DC6CC8464D549AF75C0A",
+        "signingKeyUrl": "https://nginx.org/keys/arut.key",
+        "signingFingerprint": "43387825DDB1BB97EC36BA5D007C8D7C15D87369",
         "trustedSigningKeys": [
           {
             "url": "https://nginx.org/keys/pluknet.key",
@@ -283,9 +294,9 @@
       },
       "ciTimeoutMinutes": 60,
       "source": {
-        "url": "https://nginx.org/download/nginx-1.30.8.tar.gz",
-        "sha256": "f867314ada32e717b949930859656c48a72dc6657aec598db58af2f98a40e1c1",
-        "signatureUrl": "https://nginx.org/download/nginx-1.30.8.tar.gz.asc"
+        "url": "https://nginx.org/download/nginx-1.30.9.tar.gz",
+        "sha256": "ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039",
+        "signatureUrl": "https://nginx.org/download/nginx-1.30.9.tar.gz.asc"
       },
       "android": {
         "ndkRevision": "28.2.13676358",
@@ -302,9 +313,20 @@
       "apkPath": "runtime-nginx/build/outputs/apk/debug/runtime-nginx-debug.apk",
       "verifyScript": "scripts/verify-nginx-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-nginx-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-nginx-runtime.sh"
+        ]
       ],
-      "payloadName": "libnginx_runtime.so"
+      "payloadName": "libnginx_runtime.so",
+      "releaseMetadata": {
+        "date": "unknown",
+        "security": true,
+        "releaseUrl": "https://nginx.org/en/CHANGES-1.30",
+        "verificationMethod": "NGINX source archive detached OpenPGP signature verified against nginx.org key 43387825DDB1BB97EC36BA5D007C8D7C15D87369 (https://nginx.org/keys/arut.key); SHA-256 recorded from the verified archive",
+        "verifiedAt": "2026-12-22T15:51:10+00:00",
+        "releaseNotes": "09 Dec 2026\n\n    *) Security: use-after-free might occur in a worker process if a\n       subrequest was created while discarding the request body\n       (CVE-2026-137663).\n\n    *) Security: a segmentation fault might occur in a worker process when\n       using TLSv1.3 if a connection switched to the keepalive state with a\n       pending write operation (CVE-2026-141128).\n\n    *) Security: a buffer overflow might occur in a worker process when\n       using the \"underscores_in_headers\" directive while proxying a\n       specially crafted request to FastCGI, SCGI, or uwsgi backends\n       (CVE-2026-141132).\n\n    *) Security: uninitialized memory of a worker process might be disclosed\n       to a client via the $document_root variable if the \"root\" or \"alias\"\n       directives used variables that might contain null characters\n       (CVE-2026-141133).\n       Thanks to memN0ps (Palo Alto Networks Unit 42).\n\n    *) Security: use-after-free might occur in a worker process when using\n       HTTP/3 with OCSP stapling or the \"ssl_ocsp\" directive\n       (CVE-2026-141135).\n\n    *) Security: a buffer overflow might occur in a worker process while\n       processing a specially crafted mp4 file with the ngx_http_mp4_module\n       (CVE-2026-141138)."
+      }
     },
     "postgresql": {
       "version": "18.7",
@@ -354,17 +376,50 @@
       "qaApkPath": "runtime-postgresql/build/outputs/apk/qa/runtime-postgresql-qa.apk",
       "verifyScript": "scripts/verify-postgresql-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-postgresql-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-postgresql-runtime.sh"
+        ]
       ],
       "assetName": "postgresql-runtime.zip",
       "nativeExecutables": [
-        "clusterdb", "createdb", "createuser", "dropdb", "dropuser", "ecpg",
-        "initdb", "oid2name", "pg_amcheck", "pg_archivecleanup", "pg_basebackup",
-        "pg_checksums", "pg_combinebackup", "pg_config", "pg_controldata",
-        "pg_createsubscriber", "pg_ctl", "pg_dump", "pg_dumpall", "pg_isready",
-        "pg_receivewal", "pg_recvlogical", "pg_resetwal", "pg_restore", "pg_rewind",
-        "pg_test_fsync", "pg_test_timing", "pg_upgrade", "pg_verifybackup", "pg_waldump",
-        "pg_walsummary", "pgbench", "postgres", "psql", "reindexdb", "vacuumdb", "vacuumlo"
+        "clusterdb",
+        "createdb",
+        "createuser",
+        "dropdb",
+        "dropuser",
+        "ecpg",
+        "initdb",
+        "oid2name",
+        "pg_amcheck",
+        "pg_archivecleanup",
+        "pg_basebackup",
+        "pg_checksums",
+        "pg_combinebackup",
+        "pg_config",
+        "pg_controldata",
+        "pg_createsubscriber",
+        "pg_ctl",
+        "pg_dump",
+        "pg_dumpall",
+        "pg_isready",
+        "pg_receivewal",
+        "pg_recvlogical",
+        "pg_resetwal",
+        "pg_restore",
+        "pg_rewind",
+        "pg_test_fsync",
+        "pg_test_timing",
+        "pg_upgrade",
+        "pg_verifybackup",
+        "pg_waldump",
+        "pg_walsummary",
+        "pgbench",
+        "postgres",
+        "psql",
+        "reindexdb",
+        "vacuumdb",
+        "vacuumlo"
       ]
     },
     "valkey": {
@@ -413,7 +468,10 @@
       "apkPath": "runtime-valkey/build/outputs/apk/debug/LinkoraValkeyCandidate-debug.apk",
       "verifyScript": "scripts/verify-valkey-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-valkey-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-valkey-runtime.sh"
+        ]
       ],
       "payloadName": "libvalkey_runtime.so"
     },
@@ -463,7 +521,10 @@
       "apkPath": "runtime-go/build/outputs/apk/debug/LinkoraGoRuntime-debug.apk",
       "verifyScript": "scripts/verify-go-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-go-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-go-runtime.sh"
+        ]
       ],
       "payloadName": "libgo_runtime.so"
     },
@@ -509,7 +570,7 @@
       "buildRecipePatches": [
         {
           "path": "scripts/patches/openjdk-android-api26-recipe.patch",
-                "sha256": "eb77f0df40ec9201331a3c35bdcf0e59dd57ab110a5d1bfae8fe59a2bb5652d6"
+          "sha256": "eb77f0df40ec9201331a3c35bdcf0e59dd57ab110a5d1bfae8fe59a2bb5652d6"
         }
       ],
       "postRecipePatches": [
@@ -524,8 +585,17 @@
         "javaHome": "bin/java"
       },
       "buildHostDependencies": {
-        "ubuntuPackages": ["autoconf", "libfontconfig1-dev", "libx11-dev", "libxrender-dev"],
-        "requiredHeaders": ["fontconfig/fontconfig.h", "X11/Xlib.h", "X11/extensions/Xrender.h"]
+        "ubuntuPackages": [
+          "autoconf",
+          "libfontconfig1-dev",
+          "libx11-dev",
+          "libxrender-dev"
+        ],
+        "requiredHeaders": [
+          "fontconfig/fontconfig.h",
+          "X11/Xlib.h",
+          "X11/extensions/Xrender.h"
+        ]
       },
       "buildHostTools": {
         "cmake": {
@@ -574,7 +644,10 @@
       "qaApkPath": "runtime-openjdk/build/outputs/apk/qa/runtime-openjdk-qa.apk",
       "verifyScript": "scripts/verify-openjdk-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-openjdk-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-openjdk-runtime.sh"
+        ]
       ],
       "payloadName": "libjava_runtime.so",
       "runtimeAssetName": "openjdk-runtime.zip"
@@ -621,7 +694,10 @@
       "apkPath": "runtime-bun-modular/build/outputs/apk/debug/runtime-bun-modular-debug.apk",
       "verifyScript": "scripts/verify-bun-runtime.sh",
       "regressionCommands": [
-        ["bash", "scripts/test-bun-runtime.sh"]
+        [
+          "bash",
+          "scripts/test-bun-runtime.sh"
+        ]
       ],
       "payloadName": "libbun_runtime.so"
     }
